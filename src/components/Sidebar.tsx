@@ -102,7 +102,7 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
         </div>
       )}
       <div className="flex items-center gap-1.5">
-      <div className="flex flex-1 rounded-lg border border-line p-0.5 text-[0.75rem]">
+      <div className="flex flex-1 segmented rounded-lg p-0.5 text-[0.75rem]">
         {(["uk", "en"] as const).map((code) => (
           <button
             key={code}

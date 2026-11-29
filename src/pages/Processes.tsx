@@ -353,7 +353,7 @@ function Toolbar() {
   }, [listing]);
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]" role="tablist">
+      <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]" role="tablist">
         {(["tree", "list"] as const).map((id) => (
           <button
             key={id}

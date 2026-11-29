@@ -486,7 +486,7 @@ export function Leftovers() {
 
   return (
     <div className="flex min-h-full flex-col gap-4">
-      <div className="flex gap-1 rounded-lg border border-line p-0.5 text-[0.8125rem]" role="tablist">
+      <div className="flex gap-1 segmented rounded-lg p-0.5 text-[0.8125rem]" role="tablist">
         {(["found", "quarantine"] as const).map((id) => (
           <button
             key={id}

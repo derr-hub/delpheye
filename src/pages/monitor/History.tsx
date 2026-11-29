@@ -264,7 +264,7 @@ export function HistoryTab() {
     <div className="grid gap-4 pb-6" data-testid="history-tab">
       <div className="flex flex-wrap items-center gap-3">
         <p className="min-w-0 flex-1 text-[0.75rem] leading-relaxed text-muted">{t("history.lead")}</p>
-        <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]">
+        <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]">
           {RANGES.map((r) => (
             <button key={r} onClick={() => setRange(r)} className={`rounded-md px-3 py-1 ${range === r ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid={`history-range-${r}`}>
               {t("history.days", { count: r })}

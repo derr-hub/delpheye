@@ -244,7 +244,7 @@ function MapTab({ folder }: { folder: Folder }) {
           );
         })}
         <span className="num ml-auto text-muted">{fmt.bytes(folder.item.size)}</span>
-        <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]">
+        <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]">
           {(["rings", "city"] as const).map((v) => (
             <button key={v} onClick={() => setView(v)} className={`rounded-md px-2.5 py-1 ${view === v ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid={`disk-view-${v}`}>
               {t(`disk.city.view.${v}`)}
@@ -392,7 +392,7 @@ function DupesTab() {
             <p className="max-w-[70ch] text-[0.75rem] leading-relaxed text-muted">{t("disk.dupesIntro")}</p>
           )}
         </div>
-        <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]" role="radiogroup" aria-label={t("disk.dupesMinSize")}>
+        <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]" role="radiogroup" aria-label={t("disk.dupesMinSize")}>
           {DUPES_SIZES.map((size) => (
             <button
               key={size}
@@ -548,7 +548,7 @@ export function Disk() {
           {t(`disk.method.${summary.method}`)}
         </span>
         {drives.length > 1 && (
-          <div className="flex shrink-0 rounded-lg border border-line p-0.5 text-[0.75rem]" role="tablist" aria-label={t("disk.otherDrive")}>
+          <div className="flex shrink-0 segmented rounded-lg p-0.5 text-[0.75rem]" role="tablist" aria-label={t("disk.otherDrive")}>
             {drives.map((d) => {
               const current = d.mount.toLowerCase() === summary.root.toLowerCase();
               return (
@@ -593,7 +593,7 @@ export function Disk() {
       <TrashResult />
       <ErrorLine error={error} />
 
-      <div className="flex gap-1 rounded-lg border border-line p-0.5 text-[0.8125rem]" role="tablist">
+      <div className="flex gap-1 segmented rounded-lg p-0.5 text-[0.8125rem]" role="tablist">
         {TABS.map((id) => (
           <button
             key={id}

@@ -175,16 +175,19 @@ function App() {
         setCalm(payload);
       });
     // A quiet look for a newer release, at most once a day.
-    window.setTimeout(() => checkForUpdate(true), 8000);
+    // At every start: a newer release is offered in the middle of the window.
+    window.setTimeout(() => checkForUpdate(true, true), 4000);
   }, []);
 
   /** The new heading flies from where its name was clicked to its own place, in a straight line. */
   const flyIn = (el: HTMLSpanElement | null) => {
     if (!el) return;
-    const o = takeOrigin();
+    // Until a new motion is chosen: the heading only fades in where it stands, nothing travels sideways.
+    takeOrigin();
+    const o = null as { rect: DOMRect; size: number } | null;
     if (still()) return;
     if (!o) {
-      el.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
       return;
     }
     const to = el.getBoundingClientRect();

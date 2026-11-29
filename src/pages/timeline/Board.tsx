@@ -157,10 +157,26 @@ export function Board({
       .sort((a, b) => b.score - a.score);
   }, [runs, view.from, view.to]);
   const [allRuns, setAllRuns] = useState(false);
+  /** How many rows of programs the line shows; the person chooses, kept between runs. */
+  const [runRows, setRunRows] = useState(() => {
+    try {
+      return Math.min(6, Math.max(1, Number(localStorage.getItem("timeline.runRows")) || 3));
+    } catch {
+      return 3;
+    }
+  });
+  const pickLines = (n: number) => {
+    setRunRows(n);
+    try {
+      localStorage.setItem("timeline.runRows", String(n));
+    } catch {
+      /* this session only */
+    }
+  };
   const works = useMemo(() => {
     const least = span > 20 * 86_400 ? 1800 : span > 3 * 86_400 ? 300 : span > 86_400 ? 90 : 15;
     const list = ranked.filter((x) => x.score >= least).map((x) => x.r);
-    const taken: [number, number][][] = [[], [], []];
+    const taken: [number, number][][] = Array.from({ length: runRows }, () => []);
     const out: { r: Run; row: number }[] = [];
     for (const r of list.slice(0, 160)) {
       const pad = span / 260;
@@ -170,7 +186,7 @@ export function Board({
       out.push({ r, row });
     }
     return { out, rows: Math.max(1, taken.filter((x) => x.length).length) };
-  }, [ranked, span]);
+  }, [ranked, span, runRows]);
   const empty = useMemo(() => new Set(LANES.filter((l) => !events.some((e) => laneOf(e).id === l.id)).map((l) => l.id)), [events]);
   const past = useMemo(() => awake(events, extent.to), [events, extent.to]);
 
@@ -380,7 +396,17 @@ export function Board({
           <ChevronRight size={14} className="shrink-0 text-muted group-hover:text-fg" />
         </button>
         <Modal open={allRuns} onClose={() => setAllRuns(false)} width="max-w-[46rem]">
-          <h2 className="font-display text-[1.125rem] font-semibold">{t("timeline.runs.title")}</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="font-display text-[1.125rem] font-semibold">{t("timeline.runs.title")}</h2>
+            <span className="ml-auto text-[0.6875rem] text-muted">{t("timeline.runs.lines")}</span>
+            <div className="segmented flex rounded-lg p-0.5 text-[0.75rem]" data-testid="runs-lines">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <button key={n} onClick={() => pickLines(n)} aria-pressed={runRows === n} className={`num rounded-md px-2.5 py-1 ${runRows === n ? "is-on text-fg" : "text-muted hover:text-fg"}`}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="text-[0.75rem] text-muted">{t("timeline.runs.lead")}</p>
           <div className="mt-3 max-h-[60vh] overflow-y-auto" data-testid="runs-list">
             <table className="w-full text-[0.75rem]">
@@ -571,20 +597,25 @@ ${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45
             const color = r.game ? "#7a4fd0" : "#2f6fb0";
             // Open the whole time, used only in its spans: a faint band, and solid pieces where it was in front.
             const used = r.spans?.length ? r.spans : null;
+            // Only the time it was used is drawn; open and idle leaves the line empty. The name goes on the first piece wide enough.
+            const pieces = (used ?? [[r.start, r.end] as [number, number]]).map(([s0, s1]) => [Math.max(a, x(s0)), Math.min(a + width, x(s1))] as const).filter(([p, q]) => q - p >= 0.6);
+            const lead = pieces.find(([p, q]) => q - p > 26) ?? pieces[0];
+            const la = lead ? lead[0] : a;
+            const lroom = lead ? Math.floor((lead[1] - lead[0] - 30) / 6.1) : 0;
             return (
               <g key={`${r.exe}${r.start}`} data-run={i} className="tl-block cursor-pointer" data-used={used ? used.length : undefined}>
                 <title>{used ? t("timeline.row.runUsed", { name, open: length(r.end - r.start), used: length(r.front) }) : `${name} · ${length(r.end - r.start)}`}</title>
                 {on && <rect x={a - 2.5} y={y - 1.5} width={width + 5} height={29} rx={9} fill="none" stroke="var(--color-accent)" strokeWidth={2} />}
-                <rect x={a} y={y + 1} width={width} height={24} rx={Math.min(7, width / 2)} fill={color} fillOpacity={used ? 0.22 : 0.85} stroke={used ? color : undefined} strokeOpacity={0.55} />
+                <rect x={a} y={y + 1} width={width} height={24} rx={Math.min(7, width / 2)} fill={used ? "transparent" : color} fillOpacity={used ? 1 : 0.85} />
                 {used?.map(([s0, s1]) => {
                   const p = Math.max(a, x(s0));
                   const q = Math.min(a + width, x(s1));
                   return q - p >= 0.6 ? <rect key={s0} x={p} y={y + 1} width={Math.max(1.5, q - p)} height={24} rx={Math.min(5, (q - p) / 2)} fill={color} fillOpacity={0.9} pointerEvents="none" /> : null;
                 })}
-                {width > 26 && <Icon x={a + 8} y={y + 6} width={14} height={14} color="#fff" strokeWidth={2} />}
-                {room >= 4 && (
-                  <text x={a + 27} y={y + 17} className="tl-label text-[0.6875rem] font-medium" fill="#fff" pointerEvents="none">
-                    {name.length > room ? `${name.slice(0, room - 1)}…` : name}
+                {lead && lead[1] - lead[0] > 26 && <Icon x={la + 8} y={y + 6} width={14} height={14} color="#fff" strokeWidth={2} pointerEvents="none" />}
+                {(used ? lroom : room) >= 4 && (
+                  <text x={(used ? la : a) + 27} y={y + 17} className="tl-label text-[0.6875rem] font-medium" fill="#fff" pointerEvents="none">
+                    {name.length > (used ? lroom : room) ? `${name.slice(0, (used ? lroom : room) - 1)}…` : name}
                   </text>
                 )}
               </g>
@@ -708,7 +739,7 @@ ${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45
           {cx >= 0 && cx <= w && <line x1={cx} x2={cx} y1={AXIS_H - 10} y2={rows.h} stroke="var(--color-accent)" strokeWidth={1.5} pointerEvents="none" />}
         </svg>
         {cx >= 0 && cx <= w && (
-          <div className="num pointer-events-none absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-md bg-accent px-1.5 py-0.5 text-[0.625rem] font-semibold text-bg" style={{ left: Math.min(Math.max(cx, 46), w - 46) }}>
+          <div className="btn-lit num pointer-events-none absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-md bg-accent px-1.5 py-0.5 text-[0.625rem] font-semibold text-bg" style={{ left: Math.min(Math.max(cx, 46), w - 46) }}>
             {stamp}
           </div>
         )}

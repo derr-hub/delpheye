@@ -11,6 +11,8 @@ interface State {
   /** 0–1 while downloading. */
   progress: number;
   error: string | null;
+  /** Found by the look at start: the dialog opens by itself, in the middle of the window. */
+  ask: boolean;
 }
 
 /** Release notes hold Ukrainian, a line "---", then English; this picks the reader's language. */
@@ -20,16 +22,17 @@ export function notesFor(notes: string, lang: string): string {
   return (lang.startsWith("en") ? en : uk).trim();
 }
 
-export const useUpdate = create<State>(() => ({ phase: "idle", version: null, notes: null, progress: 0, error: null }));
+export const useUpdate = create<State>(() => ({ phase: "idle", version: null, notes: null, progress: 0, error: null, ask: false }));
 
 let pending: Update | null = null;
 const LAST_CHECK = "delpheye.updateChecked";
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Asks GitHub whether a newer release exists. `quiet` checks at most once a day and stays silent on errors. */
-export async function checkForUpdate(quiet = false) {
+export async function checkForUpdate(quiet = false, atStart = false) {
   if (!("__TAURI_INTERNALS__" in window) || import.meta.env.DEV) return;
-  if (quiet) {
+  // At every start DelphEye looks; later quiet looks stay once a day.
+  if (quiet && !atStart) {
     try {
       const last = Number(localStorage.getItem(LAST_CHECK) ?? 0);
       if (Date.now() - last < DAY) return;
@@ -41,10 +44,29 @@ export async function checkForUpdate(quiet = false) {
   useUpdate.setState({ phase: "checking", error: null });
   try {
     pending = await check();
-    useUpdate.setState(pending ? { phase: "available", version: pending.version, notes: pending.body ?? null } : { phase: "none" });
+    useUpdate.setState(pending ? { phase: "available", version: pending.version, notes: pending.body ?? null, ask: atStart && !skipped(pending.version) } : { phase: "none" });
   } catch (e) {
     useUpdate.setState(quiet ? { phase: "idle" } : { phase: "error", error: String(e) });
   }
+}
+
+const SKIP = "delpheye.updateLater";
+/** "Later" once for a version: asked again at the next start, not again in this session. */
+function skipped(version: string) {
+  try {
+    return sessionStorage.getItem(SKIP) === version;
+  } catch {
+    return false;
+  }
+}
+export function later() {
+  const v = useUpdate.getState().version;
+  try {
+    if (v) sessionStorage.setItem(SKIP, v);
+  } catch {
+    /* fine */
+  }
+  useUpdate.setState({ ask: false });
 }
 
 /** Downloads and installs the update, then restarts into the new version. */

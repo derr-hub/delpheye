@@ -778,7 +778,7 @@ export function Security() {
   const Icon = SECTION_ICON[shown ?? active];
   const scores = sectionScores(report);
   const toggle = (
-    <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]">
+    <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]">
       {(["3d", "cards"] as const).map((v) => (
         <button key={v} onClick={() => setView(v)} className={`rounded-md px-2.5 py-1 ${view === v ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid={`security-view-${v}`}>
           {t(`security.view.${v}`)}

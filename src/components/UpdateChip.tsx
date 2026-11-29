@@ -3,15 +3,20 @@ import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpCircle, Loader2 } from "lucide-react";
 import { useApp } from "../lib/app";
-import { checkForUpdate, installUpdate, notesFor, useUpdate } from "../lib/update";
+import { checkForUpdate, installUpdate, later, notesFor, useUpdate } from "../lib/update";
 import { Button, Modal } from "./ui";
 
 /** The version at the foot of the navigation; it turns into an invitation when a newer release exists. */
 export function UpdateChip() {
   const { t, i18n } = useTranslation();
   const version = useApp((s) => s.status?.version);
-  const { phase, version: next, notes, progress, error } = useUpdate();
-  const [open, setOpen] = useState(false);
+  const { phase, version: next, notes, progress, error, ask } = useUpdate();
+  const [asked, setOpen] = useState(false);
+  const open = asked || ask;
+  const close = () => {
+    setOpen(false);
+    if (ask) later();
+  };
 
   return (
     <>
@@ -53,7 +58,7 @@ export function UpdateChip() {
         )}
       </AnimatePresence>
 
-      <Modal open={open} onClose={() => phase !== "downloading" && setOpen(false)}>
+      <Modal open={open} onClose={() => phase !== "downloading" && close()}>
         <h2 className="font-display text-[1.125rem] font-semibold">{t("update.title", { version: next })}</h2>
         <p className="mt-1 text-[0.75rem] text-muted">{t("update.current", { version })}</p>
         {notes && <div className="mt-3 max-h-56 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-bg/50 px-3 py-2 text-[0.75rem] leading-relaxed">{notesFor(notes, i18n.language)}</div>}
@@ -65,7 +70,7 @@ export function UpdateChip() {
         )}
         {phase === "error" && <p className="mt-3 text-[0.75rem] text-risk">{t("update.error", { message: error })}</p>}
         <div className="mt-6 flex justify-end gap-2">
-          <Button onClick={() => setOpen(false)} disabled={phase === "downloading"}>
+          <Button onClick={close} disabled={phase === "downloading"}>
             {t("update.later")}
           </Button>
           <Button variant="primary" onClick={installUpdate} disabled={phase === "downloading" || phase === "ready"} data-testid="update-install">

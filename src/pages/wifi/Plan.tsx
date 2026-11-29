@@ -468,7 +468,7 @@ export function Plan() {
           {tool === "measure" && (
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {phoneLive && (
-                <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]">
+                <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]">
                   {(["laptop", "phone"] as const).map((s) => (
                     <button key={s} onClick={() => setSource(s)} className={`rounded-md px-2.5 py-1 ${source === s ? "bg-raised text-fg" : "text-muted"}`}>
                       {t(`wifi.plan.source.${s}`)}
@@ -516,7 +516,7 @@ export function Plan() {
               <MapPinned size={15} className="text-accent" />
               {t("wifi.plan.heatTitle")}
               {walk.length >= 2 && (
-                <div className="ml-auto flex rounded-lg border border-line p-0.5 text-[0.6875rem] font-normal">
+                <div className="ml-auto flex segmented rounded-lg p-0.5 text-[0.6875rem] font-normal">
                   {(["laptop", "phone"] as const).map((l) => (
                     <button key={l} onClick={() => setLayer(l)} className={`rounded-md px-2 py-0.5 ${layer === l ? "bg-raised text-fg" : "text-muted"}`} data-testid={`plan-layer-${l}`}>
                       {t(`wifi.plan.source.${l}`)}

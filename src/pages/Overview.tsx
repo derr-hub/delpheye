@@ -13,11 +13,6 @@ import { checkSlowdown } from "../components/Slowdown";
 import { Snail } from "lucide-react";
 import { useSecurity } from "../lib/security";
 
-const LEVEL_COLOR: Record<HealthLevel, string> = {
-  good: "var(--color-safe)",
-  warn: "var(--color-warn)",
-  bad: "var(--color-risk)",
-};
 const LEVEL_KEY: Record<HealthLevel, string> = {
   good: "overview.healthGood",
   warn: "overview.healthWarn",
@@ -122,6 +117,27 @@ function StatusNotes({ notes, securityRun }: ReturnType<typeof useStatusNotes>) 
   );
 }
 
+/**
+ * The state's colour, from the score: deep red at the bottom, through red and amber, to green at the top.
+ * Smooth, so 72 and 78 look a little different, and the same everywhere it is shown.
+ */
+export function scoreColor(score: number): string {
+  const stops: [number, [number, number, number]][] = [
+    [0, [122, 28, 40]],
+    [35, [217, 72, 82]],
+    [62, [241, 180, 91]],
+    [85, [75, 199, 176]],
+    [100, [75, 199, 176]],
+  ];
+  const v = Math.max(0, Math.min(100, score));
+  const i = Math.max(0, stops.findIndex(([at]) => at >= v) - 1);
+  const [a, ca] = stops[i];
+  const [b, cb] = stops[Math.min(stops.length - 1, i + 1)];
+  const k = b === a ? 0 : (v - a) / (b - a);
+  const c = ca.map((x, j) => Math.round(x + (cb[j] - x) * k));
+  return `rgb(${c[0]} ${c[1]} ${c[2]})`;
+}
+
 export function Overview() {
   const { t } = useTranslation();
   const fmt = useFmt();
@@ -143,9 +159,13 @@ export function Overview() {
     );
   }
 
-  const { score, level: metricsLevel } = healthScore(m, history.cpu);
-  // The headline never says "all good" while the notes below it show a problem.
-  const level: HealthLevel = status.notes.some((n) => n.tone === "bad") ? (metricsLevel === "bad" ? "bad" : "warn") : status.notes.some((n) => n.tone === "warn") && metricsLevel === "good" ? "warn" : metricsLevel;
+  const { score: live } = healthScore(m, history.cpu);
+  // The number and the words come from the same things: what is wrong now and what the notes below say.
+  // A serious note costs 25 points, a warning 12; so "needs attention" can never stand beside 100.
+  const bad = status.notes.filter((n) => n.tone === "bad").length;
+  const warns = status.notes.filter((n) => n.tone === "warn").length;
+  const score = Math.max(0, Math.round(live - Math.min(60, bad * 25 + warns * 12)));
+  const level: HealthLevel = score >= 85 ? "good" : score >= 55 ? "warn" : "bad";
   const reclaimable = report?.categories.filter(isVisible).reduce((sum, c) => sum + c.bytes, 0) ?? 0;
   const memPct = (m.memUsed / Math.max(m.memTotal, 1)) * 100;
   const swapPct = m.swapTotal ? (m.swapUsed / m.swapTotal) * 100 : 0;
@@ -161,7 +181,7 @@ export function Overview() {
     >
       {/* Health */}
       <Card className="col-span-6 flex items-center gap-7" attention={level !== "good"}>
-        <Ring value={score} color={LEVEL_COLOR[level]}>
+        <Ring value={score} color={scoreColor(score)}>
           <span className="font-display text-[2.5rem] font-semibold leading-none">
             <AnimatedNumber value={score} />
           </span>
@@ -169,7 +189,7 @@ export function Overview() {
         </Ring>
         <div className="min-w-0 flex-1">
           <div className="text-[0.8125rem] text-muted">{t("overview.health")}</div>
-          <div className="font-display text-[1.625rem] font-semibold" style={{ color: LEVEL_COLOR[level] }}>
+          <div className="font-display text-[1.625rem] font-semibold" style={{ color: scoreColor(score) }}>
             {t(LEVEL_KEY[level])}
           </div>
           <StatusNotes {...status} />

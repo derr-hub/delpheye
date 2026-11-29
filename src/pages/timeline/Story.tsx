@@ -107,7 +107,7 @@ export function Story({
             setPlaying(!playing);
           }}
           disabled={!beats.length}
-          className="flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-[0.75rem] font-semibold text-bg disabled:opacity-40"
+          className="btn-lit flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-[0.75rem] font-semibold text-bg disabled:opacity-40"
           data-testid="story-play"
         >
           {playing ? <Pause size={13} /> : <Play size={13} />}

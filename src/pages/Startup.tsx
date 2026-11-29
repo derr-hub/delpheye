@@ -468,7 +468,7 @@ export function Startup() {
         </p>
       )}
 
-      <div className="flex gap-1 rounded-lg border border-line p-0.5 text-[0.8125rem]" role="tablist">
+      <div className="flex gap-1 segmented rounded-lg p-0.5 text-[0.8125rem]" role="tablist">
         {TABS.map((id) => (
           <button
             key={id}
@@ -487,7 +487,7 @@ export function Startup() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]">
+        <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]">
           {FILTERS.map((id) => (
             <button
               key={id}

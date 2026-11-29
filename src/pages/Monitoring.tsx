@@ -963,7 +963,7 @@ export function Monitoring() {
   }, []);
   return (
     <div className="flex flex-col gap-4 pb-2">
-      <div className="flex gap-1 rounded-lg border border-line p-0.5 text-[0.8125rem]" role="tablist">
+      <div className="flex gap-1 segmented rounded-lg p-0.5 text-[0.8125rem]" role="tablist">
         {(["sensors", "stability", "history"] as const).map((id) => (
           <button
             key={id}
