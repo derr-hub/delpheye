@@ -1,8 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { EyeMark } from "./EyeMark";
+import { LiveEye, useEyeData } from "./LiveEye";
 import { openEye, useEye } from "../lib/eye";
-import { useMonitor } from "../lib/monitor";
-import { useMetrics } from "../lib/metrics";
 import { Minus, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useApp } from "../lib/app";
@@ -28,17 +26,14 @@ export function Logo({ size = 18 }: { size?: number }) {
   );
 }
 
-/** The Eye in the title bar: small and quiet, coloured like the system's state; a click opens it. */
+/** The Eye in the title bar: a small Living Eye, quiet unless something is wrong; a click opens the assistant. */
 function TitleEye() {
   const { t } = useTranslation();
   const open = useEye((s) => s.open);
-  const th = useMonitor((s) => s.frame?.throttle);
-  const mem = useMetrics((s) => (s.current ? s.current.memUsed / Math.max(1, s.current.memTotal) : 0));
-  const level = th?.state === "thermal" || (th?.temp ?? 0) >= 92 || mem >= 0.92 ? "bad" : (th?.temp ?? 0) >= 85 || mem >= 0.85 ? "warn" : "ok";
-  const color = level === "bad" ? "var(--color-risk)" : level === "warn" ? "var(--color-warn)" : "var(--color-accent)";
+  const data = useEyeData();
   return (
-    <button onClick={() => openEye(!open)} title={t("eye.title")} aria-label={t("eye.title")} aria-pressed={open} className="flex h-7 w-7 items-center justify-center rounded-full text-fg/80 hover:bg-raised" data-testid="title-eye">
-      <EyeMark size={20} color={color} pulse={level} wide={level === "ok" ? 0.4 : 0.15} look={{ x: level === "ok" ? 0 : 0.8, y: 0 }} />
+    <button onClick={() => openEye(!open)} title={t("eye.title")} aria-label={t("eye.title")} aria-pressed={open} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-raised" data-testid="title-eye">
+      <LiveEye data={data} mini className="pointer-events-none h-6 w-6" />
     </button>
   );
 }

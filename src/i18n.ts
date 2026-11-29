@@ -23,6 +23,7 @@ const uk = {
   window: { minimize: "Згорнути", maximize: "Розгорнути", close: "Закрити" },
   app: { admin: "Адміністратор", sandbox: "Пісочниця" },
   eye: {
+    live: { cpu: "Процесор", ram: "Пам'ять", disk: "Диск", net: "Мережа", guard: "Захист", heat: "Перегрів", free: "вільно", used: "зайнято", down: "Завантаження", up: "Відвантаження", hardening: "Налаштування захисту", firewall: "Брандмауер", taken: "{{pct}} % зайнято", threat: "загроза", ok: "ціло", notChecked: "не перевірено" },
     title: "Око",
     close: "Закрити",
     hello: "Привіт! Я Око. Спитай про комп'ютер або попроси щось зробити: знайти моди гри, створити папки, впорядкувати робочий стіл, запустити виділений файл. Перед будь-якою зміною я покажу план і зачекаю на твоє «Так».",
@@ -3149,6 +3150,7 @@ const en: typeof uk = {
   window: { minimize: "Minimize", maximize: "Maximize", close: "Close" },
   app: { admin: "Administrator", sandbox: "Sandbox" },
   eye: {
+    live: { cpu: "Processor", ram: "Memory", disk: "Disk", net: "Network", guard: "Protection", heat: "Overheating", free: "free", used: "used", down: "Download", up: "Upload", hardening: "Protection settings", firewall: "Firewall", taken: "{{pct}} % used", threat: "threat", ok: "intact", notChecked: "not checked" },
     title: "Eye",
     close: "Close",
     hello: "Hi! I'm the Eye. Ask about the computer or ask me to do something: find a game's mods, make folders, tidy the Desktop, run the selected file. Before any change I show a plan and wait for your \"Yes\".",

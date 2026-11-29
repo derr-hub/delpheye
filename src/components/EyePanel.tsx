@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowUp, Check, Download, FolderOpen, FolderTree, Loader2, Play, Settings2, Trash2, Undo2, X } from "lucide-react";
-import { EyeMark } from "./EyeMark";
+import { LiveEye, useEyeData } from "./LiveEye";
 import { Button, Switch } from "./ui";
 import { openEye, openPath, patch, saveSettings, useEye, type Card, type Provider, type Tone } from "../lib/eye";
 import { ask, confirm, memory, undo, type Note } from "../lib/eyeBrain";
@@ -340,6 +340,7 @@ function SettingsView() {
 export function EyePanel() {
   const { t } = useTranslation();
   const { open, turns, busy, settings } = useEye();
+  const eye = useEyeData();
   const [text, setText] = useState("");
   const [setup, setSetup] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -363,9 +364,7 @@ export function EyePanel() {
           data-testid="eye-panel"
         >
           <header className="flex items-center gap-2.5 border-b border-line/60 px-4 py-3">
-            <span className="text-accent">
-              <EyeMark size={26} pulse={turns.length} wide={busy ? 0.9 : 0.4} />
-            </span>
+            <LiveEye data={eye} mini className="h-8 w-8" />
             <div className="min-w-0 flex-1">
               <div className="text-[0.875rem] font-semibold">{t("eye.title")}</div>
               <div className="text-[0.6875rem] text-muted">{settings.mode === "simple" ? t("eye.set.simple") : settings.brain === "local" ? t("eye.set.local") : t(`eye.provider.${settings.provider}`)}</div>

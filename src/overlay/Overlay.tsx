@@ -6,7 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { AlertTriangle, BellRing, Cpu, Eye, EyeOff, Gauge, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
 import type { Headphones, OverlaySettings, PhonesNow, Tick } from "../lib/overlay";
 import { OPEN_KEY, PHONES_KEY, TOGGLE_KEY } from "../lib/overlay";
-import { EyeMark } from "../components/EyeMark";
+import { LiveEye, useEyeData } from "../components/LiveEye";
 
 const SPRING = { type: "spring", stiffness: 380, damping: 30, mass: 0.9 } as const;
 const GREEN = "#4ade80";
@@ -131,6 +131,7 @@ function Phones({ now }: { now: PhonesNow | null }) {
 }
 
 export function Overlay() {
+  const eye = useEyeData();
   const { t } = useTranslation();
   const [settings, setSettings] = useState<OverlaySettings | null>(null);
   const [cpu, setCpu] = useState<number | null>(null);
@@ -381,7 +382,7 @@ export function Overlay() {
                 <div className="mt-3 flex gap-2">
                   {/* The Eye beside the island: opens DelphEye with the Eye ready to listen. */}
                   <button onClick={() => invoke("overlay_open_main", { page: "eye" })} className="flex items-center justify-center rounded-full bg-white/10 px-3 py-2 text-[#64b9f5] hover:bg-white/15" title={t("overlay.askEye")} data-testid="overlay-eye">
-                    <EyeMark size={18} />
+                    <LiveEye data={eye} mini className="pointer-events-none h-5 w-5" />
                   </button>
                   <button onClick={() => invoke("overlay_open_main", { page: null })} className="flex-1 rounded-full bg-white py-2 text-[0.75rem] font-semibold text-black hover:bg-white/85" data-testid="overlay-open-main">
                     {t("overlay.openApp")}

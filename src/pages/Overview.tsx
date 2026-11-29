@@ -1,15 +1,15 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowRight, ArrowUp, Brush, Cpu, HardDrive, Hourglass, ListTree, MemoryStick, MonitorCog, Network, ShieldHalf } from "lucide-react";
 import type { TFunction } from "i18next";
-import { AnimatedNumber, Bar, Card, Ring, Sparkline, loadColor } from "../components/ui";
+import { AnimatedNumber, Bar, Card, Sparkline, loadColor } from "../components/ui";
 import { go } from "../lib/app";
 import { isVisible, useCleanup } from "../lib/cleanup";
 import { formatUptime, useFmt } from "../lib/format";
 import { healthScore, useMetrics, type HealthLevel } from "../lib/metrics";
 import { find, runQuick, useMonitor } from "../lib/monitor";
-import { EyeMark } from "../components/EyeMark";
+import { LiveEye, useEyeData } from "../components/LiveEye";
 import { openEye } from "../lib/eye";
 import { HelpCard } from "../components/HelpCard";
 import { checkSlowdown } from "../components/Slowdown";
@@ -181,6 +181,9 @@ function Arc({ value, max, label, sub }: { value: number | null; max: number; la
   );
 }
 
+const SECTOR_PAGE = { cpu: "monitoring", ram: "processes", disk: "disk", net: "network", guard: "security" } as const;
+const openSector = (id: keyof typeof SECTOR_PAGE) => go(SECTOR_PAGE[id]);
+
 export function Overview() {
   const { t } = useTranslation();
   const fmt = useFmt();
@@ -191,6 +194,8 @@ export function Overview() {
   const clock = useMonitor((s) => s.frame?.throttle?.mhz ?? null);
   const hot = useMonitor((s) => s.frame?.throttle?.state === "thermal" || (s.frame?.throttle?.temp ?? 0) >= 92);
   const status = useStatusNotes();
+  const eye = useEyeData();
+  const sectorNames = useMemo(() => ({ cpu: t("eye.live.cpu"), ram: t("eye.live.ram"), disk: t("eye.live.disk"), net: t("eye.live.net"), guard: t("eye.live.guard") }), [t]);
   const frame = useMonitor((s) => s.frame);
   const cpuTemp = useMonitor((s) => s.frame?.throttle?.temp ?? null);
   // The card for graphics shows the card that does the work: a discrete one if there is one.
@@ -229,27 +234,25 @@ export function Overview() {
       className="grid grid-cols-12 gap-4"
     >
       {/* Health */}
-      <Card className="leaf col-span-12 flex flex-col gap-5 lg:col-span-5 lg:row-span-2" attention={level !== "good"}>
-        <div className="flex items-center gap-6">
-        <Ring value={score} color={scoreColor(score)}>
-          <span className="font-display text-[2.5rem] font-semibold leading-none">
-            <AnimatedNumber value={score} />
-          </span>
-          <span className="mt-1 text-[0.6875rem] text-muted">/ 100</span>
-        </Ring>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <div className="text-[0.8125rem] text-muted">{greeting(t)}</div>
-            {/* The Eye, large here: it looks toward what needs attention, and a click lets you ask it. */}
-            <button onClick={() => openEye()} className="-mr-1 -mt-1 rounded-full p-1 hover:bg-raised/70" title={t("overview.askEye")} data-testid="overview-eye">
-              <EyeMark size={56} color={scoreColor(score)} pulse={level} wide={Math.min(1, m.cpuUsage / 80)} look={{ x: hot || memPct >= 90 ? 0.9 : 0, y: hot ? -0.4 : memPct >= 90 ? -0.4 : 0 }} />
-            </button>
-          </div>
-          <div className="text-[0.8125rem] text-muted">{t("overview.health")}</div>
-          <div className="font-display text-[1.625rem] font-semibold" style={{ color: scoreColor(score) }}>
-            {t(LEVEL_KEY[level])}
-          </div>
+      <Card className="leaf col-span-12 flex flex-col gap-4 lg:col-span-5" attention={level !== "good"}>
+        {/* The Living Eye: the computer as an iris; a click on a sector opens it, a click on the pupil asks the Eye. */}
+        <div className="relative -mx-2 -mt-2" data-testid="overview-eye">
+          <LiveEye data={eye} names={sectorNames} onSector={openSector} className="mx-auto aspect-[6/5] w-full max-w-[30rem]" />
+          <button onClick={() => openEye()} className="absolute left-1/2 top-1/2 h-[18%] w-[18%] -translate-x-1/2 -translate-y-1/2 rounded-full" title={t("overview.askEye")} aria-label={t("overview.askEye")} />
         </div>
+        <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[0.8125rem] text-muted">{greeting(t)}</div>
+            <div className="font-display text-[1.75rem] font-semibold leading-tight" style={{ color: scoreColor(score) }}>
+              {t(LEVEL_KEY[level])}
+            </div>
+          </div>
+          <div className="shrink-0 text-right" title={t("overview.health")}>
+            <span className="num font-display text-[2rem] font-semibold leading-none" style={{ color: scoreColor(score) }}>
+              <AnimatedNumber value={score} />
+            </span>
+            <span className="text-[0.75rem] text-muted"> / 100</span>
+          </div>
         </div>
         <div className="min-w-0">
           <StatusNotes {...status} />
@@ -274,8 +277,10 @@ export function Overview() {
         </dl>
       </Card>
 
+      {/* The parts, beside the Eye, in a column of their own so neither side leaves empty space. */}
+      <div className="col-span-12 grid content-start gap-4 sm:grid-cols-12 lg:col-span-7">
       {/* Processor: load now, and how hot it runs, on an arc. */}
-      <Card className="col-span-12 sm:col-span-6 lg:col-span-4" title={t("overview.cpu")} icon={<Cpu size={15} />} to="monitoring" attention={hot}>
+      <Card className="sm:col-span-7" title={t("overview.cpu")} icon={<Cpu size={15} />} to="monitoring" attention={hot}>
         <div className="flex items-start gap-4">
           <div className="min-w-0 flex-1">
             <div className="truncate text-[0.75rem] text-muted" title={info?.cpuBrand}>
@@ -298,7 +303,7 @@ export function Overview() {
       </Card>
 
       {/* Memory */}
-      <Card className="col-span-12 sm:col-span-6 lg:col-span-3" title={t("overview.memory")} icon={<MemoryStick size={15} />} attention={memPct >= 90}>
+      <Card className="sm:col-span-5" title={t("overview.memory")} icon={<MemoryStick size={15} />} attention={memPct >= 90}>
         <div className="text-[0.75rem] text-muted">{t("overview.of", { value: fmt.bytes(m.memTotal) })}</div>
         <Dot ok={memPct < 90} text={memPct < 90 ? t("overview.state.ok") : t("overview.state.full")} />
         <div className="mt-4 flex items-baseline gap-1">
@@ -314,7 +319,7 @@ export function Overview() {
       </Card>
 
       {/* Graphics */}
-      <Card className="col-span-12 sm:col-span-6 lg:col-span-4" title={t("overview.gpu")} icon={<MonitorCog size={15} />} to="monitoring">
+      <Card className="sm:col-span-7" title={t("overview.gpu")} icon={<MonitorCog size={15} />} to="monitoring">
         <div className="flex items-start gap-4">
           <div className="min-w-0 flex-1">
             <div className="truncate text-[0.75rem] text-muted">{gpu?.name ?? t("overview.noGpu")}</div>
@@ -332,7 +337,7 @@ export function Overview() {
       </Card>
 
       {/* Disks */}
-      <Card className="col-span-12 sm:col-span-6 lg:col-span-3 flex flex-col" title={t("overview.disks")} icon={<HardDrive size={15} />} to="disk" attention={m.disks.some((d) => d.total > 0 && d.available / d.total < 0.05)}>
+      <Card className="flex flex-col sm:col-span-5" title={t("overview.disks")} icon={<HardDrive size={15} />} to="disk" attention={m.disks.some((d) => d.total > 0 && d.available / d.total < 0.05)}>
         <ul className="space-y-3">
           {m.disks.slice(0, 3).map((d) => {
             const usedPct = d.total ? ((d.total - d.available) / d.total) * 100 : 0;
@@ -355,7 +360,7 @@ export function Overview() {
       </Card>
 
       {/* Network: one wide wave of what goes in and out. */}
-      <Card className="col-span-12 lg:col-span-7" title={t("overview.network")} icon={<Network size={15} />} to="network" aside={
+      <Card className="sm:col-span-12" title={t("overview.network")} icon={<Network size={15} />} to="network" aside={
         <span className="num flex gap-3 text-[0.75rem]">
           <span className="flex items-center gap-1"><ArrowDown size={12} className="text-accent" />{fmt.bytes(m.netRx)}{t("units.perSec")}</span>
           <span className="flex items-center gap-1"><ArrowUp size={12} className="text-safe" />{fmt.bytes(m.netTx)}{t("units.perSec")}</span>
@@ -368,8 +373,10 @@ export function Overview() {
         </div>
       </Card>
 
+      </div>
+
       {/* Top processes */}
-      <Card className="col-span-12 lg:col-span-5" title={t("overview.topProcesses")} icon={<ListTree size={15} />} to="processes">
+      <Card className="col-span-12" title={t("overview.topProcesses")} icon={<ListTree size={15} />} to="processes">
         <ul className="space-y-2 text-[0.8125rem]">
           {m.topProcesses.slice(0, 5).map((p) => (
             <li key={p.name} className="flex items-center gap-3">
