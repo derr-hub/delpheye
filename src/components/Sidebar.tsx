@@ -83,7 +83,8 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
                     transition={{ type: "spring", stiffness: 420, damping: 34 }}
                   />
                 )}
-                <Icon size={17} className={`relative ${active ? "text-accent" : ""}`} />
+                {/* Lines everywhere; the chosen section's icon fills with a light wash of the accent, as in Apple's sidebars. */}
+                <Icon size={17} className={`relative transition-[fill-opacity] duration-200 ${active ? "text-accent" : ""}`} fill="currentColor" fillOpacity={active ? 0.22 : 0} />
                 <span className="relative min-w-0 truncate whitespace-nowrap">{t(`nav.${id}`)}</span>
                 {id === "watcher" && fresh > 0 && (
                   <span className="num relative ml-auto rounded-full bg-warn px-1.5 text-[0.625rem] font-semibold text-bg" data-testid="watcher-badge">

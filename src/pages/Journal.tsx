@@ -131,18 +131,59 @@ export function Journal() {
   if (!entries) return null;
   if (entries.length === 0) {
     return (
-      <div className="grid gap-6 pb-2">
-      <RestorePoints />
-      <div className="flex flex-col items-center justify-center py-10 text-center">
-        <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-line bg-surface text-muted">
-          <History size={28} />
+      <div className="grid items-start gap-4 pb-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid gap-4">
+          <RestorePoints />
+          <div className="rounded-card border border-line bg-surface p-5" data-testid="journal-empty">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-raised text-muted">
+                <History size={18} />
+              </span>
+              <div>
+                <h2 className="text-[0.875rem] font-semibold">{t("journal.empty")}</h2>
+                <p className="mt-1 text-[0.75rem] leading-relaxed text-muted">{t("journal.emptyText")}</p>
+              </div>
+            </div>
+            <ul className="mt-4 grid gap-1.5 text-[0.75rem] text-muted">
+              {(["cleanup", "startup", "quarantine", "updates"] as const).map((k) => (
+                <li key={k} className="flex gap-2">
+                  <span className="mt-[0.45rem] h-1 w-1 shrink-0 rounded-full bg-line-strong" />
+                  {t(`journal.goesIn.${k}`)}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4">
+              <ErrorLogLink />
+            </div>
+          </div>
         </div>
-        <h2 className="font-display text-[1.125rem] font-semibold">{t("journal.empty")}</h2>
-        <p className="mt-2 max-w-[48ch] text-[0.8125rem] leading-relaxed text-muted">{t("journal.emptyText")}</p>
-        <div className="mt-6">
-          <ErrorLogLink />
+        {/* What DelphEye does by itself, so an empty journal does not read as "nothing happens". */}
+        <div className="rounded-card border border-line bg-surface p-5" data-testid="journal-auto">
+          <h2 className="text-[0.875rem] font-semibold">{t("journal.auto.title")}</h2>
+          <p className="mt-1 text-[0.75rem] leading-relaxed text-muted">{t("journal.auto.lead")}</p>
+          <ul className="mt-4 grid gap-3">
+            {(
+              [
+                ["watch", ShieldHalf],
+                ["record", History],
+                ["snapshot", ArchiveRestore],
+                ["restore", Undo2],
+                ["update", Rocket],
+              ] as const
+            ).map(([k, Icon]) => (
+              <li key={k} className="flex gap-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                  <Icon size={15} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[0.8125rem]">{t(`journal.auto.${k}.title`)}</span>
+                  <span className="block text-[0.6875rem] leading-relaxed text-muted">{t(`journal.auto.${k}.text`)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 text-[0.6875rem] text-muted">{t("journal.auto.never")}</p>
         </div>
-      </div>
       </div>
     );
   }

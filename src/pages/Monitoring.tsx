@@ -230,10 +230,24 @@ function MemoryCard({ hw }: { hw: Hardware }) {
 function PastLink({ tracks }: { tracks: string[] }) {
   const { t } = useTranslation();
   return (
-    <button onClick={() => goPast(tracks)} title={t("monitor.pastHint")} className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.6875rem] text-muted hover:bg-raised hover:text-fg" data-testid="past-link">
+    <button onClick={() => goPast(tracks)} title={t("monitor.pastHint")} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[0.6875rem] text-muted hover:bg-raised hover:text-fg" data-testid="past-link">
       <History size={12} />
       {t("monitor.past")}
     </button>
+  );
+}
+
+/** A group of parts that belong together, under a quiet heading. */
+function Group({ id, hint, children }: { id: "work" | "heat" | "power"; hint: string; children: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <section className="grid gap-3" data-testid={`monitor-group-${id}`}>
+      <div className="flex items-baseline gap-3 px-1 pt-1">
+        <h2 className="text-[0.8125rem] font-semibold">{t(`monitor.groups.${id}`)}</h2>
+        <span className="truncate text-[0.6875rem] text-muted">{hint}</span>
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -439,28 +453,42 @@ function SensorsTab() {
   return (
     <div className="space-y-4">
       {!frame.elevated && <AdminBanner text={t("monitor.adminText")} />}
-      <motion.div initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.04 } } }} className="grid grid-cols-3 gap-4">
-        {cpu && <CpuCard hw={cpu} frame={frame} />}
-        {gpus.map((gpu) => (
-          <GpuCard key={gpu.id} hw={gpu} />
-        ))}
-        {memory && <MemoryCard hw={memory} />}
-        {battery && <BatteryCard hw={battery} />}
-        <FansCard frame={frame} />
-        {frame.disks.length > 0 && <DisksCard frame={frame} />}
-      </motion.div>
+      {/* Grouped by what the parts do together: they work, they heat up, they are fed and keep data. */}
+      <Group id="work" hint={t("monitor.groups.workHint")}>
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(19rem,1fr))]">
+          {cpu && <CpuCard hw={cpu} frame={frame} />}
+          {gpus.map((gpu) => (
+            <GpuCard key={gpu.id} hw={gpu} />
+          ))}
+          {memory && <MemoryCard hw={memory} />}
+        </div>
+      </Group>
 
-      {temps.length > 0 && (
-        <Card title={t("monitor.tempChart")} icon={<Gauge size={15} />}>
-          <LineChart series={temps} format={(v) => `${Math.round(v)}°`} label={t("monitor.tempChart")} minRange={10} height={190} />
-          <p className="mt-1 text-right text-[0.6875rem] text-muted">{t("monitor.lastMinutes")}</p>
-        </Card>
-      )}
-      {fanSeries.length > 0 && (
-        <Card title={t("monitor.fanChart")} icon={<Fan size={15} />}>
-          <LineChart series={fanSeries} format={(v) => `${Math.round(v)}`} label={t("monitor.fanChart")} minRange={400} floor={0} height={170} />
-        </Card>
-      )}
+      <Group id="heat" hint={t("monitor.groups.heatHint")}>
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          {temps.length > 0 ? (
+            <Card title={t("monitor.tempChart")} icon={<Gauge size={15} />}>
+              <LineChart series={temps} format={(v) => `${Math.round(v)}°`} label={t("monitor.tempChart")} minRange={10} height={190} />
+              <p className="mt-1 text-right text-[0.6875rem] text-muted">{t("monitor.lastMinutes")}</p>
+            </Card>
+          ) : (
+            <div />
+          )}
+          <FansCard frame={frame} />
+        </div>
+        {fanSeries.length > 0 && (
+          <Card title={t("monitor.fanChart")} icon={<Fan size={15} />}>
+            <LineChart series={fanSeries} format={(v) => `${Math.round(v)}`} label={t("monitor.fanChart")} minRange={400} floor={0} height={170} />
+          </Card>
+        )}
+      </Group>
+
+      <Group id="power" hint={t("monitor.groups.powerHint")}>
+        <div className="grid gap-4 md:grid-cols-2">
+          {battery && <BatteryCard hw={battery} />}
+          {frame.disks.length > 0 && <DisksCard frame={frame} />}
+        </div>
+      </Group>
 
       <h2 className="px-1 pt-2 text-[0.6875rem] uppercase tracking-wider text-muted">{t("monitor.allSensors")}</h2>
       <AllSensors frame={frame} />

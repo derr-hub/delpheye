@@ -176,7 +176,8 @@ function List() {
     );
 
   return (
-    <div className="mx-auto max-w-[51.25rem] pb-6">
+    <div className="grid items-start gap-4 pb-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="min-w-0">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-[1.125rem] font-semibold">{t("updates.found", { count: list.length })}</h2>
@@ -219,7 +220,25 @@ function List() {
         </ul>
       </div>
 
-      <div className="mt-4 grid gap-3 text-[0.75rem] leading-relaxed text-muted sm:grid-cols-2">
+      </div>
+
+      {/* Beside the list: what kind of things will update, and how it is done. */}
+      <aside className="grid gap-3 text-[0.75rem] leading-relaxed text-muted lg:sticky lg:top-16">
+        <div className="rounded-card border border-line bg-surface px-4 py-3.5" data-testid="updates-kinds">
+          <div className="mb-2 text-[0.8125rem] font-medium text-fg">{t("updates.kinds.title")}</div>
+          {(["apps", "runtimes"] as const).map((k) => {
+            const n = list.filter((p) => kindOf(p.name) === k).length;
+            return n ? (
+              <div key={k} className="flex items-baseline justify-between gap-3 border-t border-line/60 py-1.5 first-of-type:border-t-0">
+                <span>
+                  <span className="text-fg">{t(`updates.kinds.${k}`)}</span>
+                  <span className="block text-[0.6875rem]">{t(`updates.kinds.${k}Why`)}</span>
+                </span>
+                <span className="num text-[0.9375rem] font-semibold text-fg">{n}</span>
+              </div>
+            ) : null;
+          })}
+        </div>
         <p className="rounded-card border border-line bg-surface px-4 py-3">{t("updates.howItWorks")}</p>
         <div className="rounded-card border border-line bg-surface px-4 py-3">
           <div className="mb-1 flex items-center gap-1.5 text-fg">
@@ -234,7 +253,7 @@ function List() {
             {t("updates.driversOpen")}
           </button>
         </div>
-      </div>
+      </aside>
 
       <Modal open={confirm !== null} onClose={() => setConfirm(null)}>
         <h2 className="font-display text-[1.125rem] font-semibold">{t("updates.confirmTitle", { count: confirm?.length ?? 0 })}</h2>
@@ -258,6 +277,11 @@ function List() {
       </Modal>
     </div>
   );
+}
+
+/** Libraries and runtimes other programs need, or a program of its own. */
+function kindOf(name: string): "apps" | "runtimes" {
+  return /runtime|redistributable|\.net|sdk|java|visual c\+\+|directx|webview|gameinput|openal|vcredist/i.test(name) ? "runtimes" : "apps";
 }
 
 export function Updates() {
