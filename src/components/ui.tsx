@@ -206,9 +206,9 @@ export function AnimatedBytes({ value }: { value: number }) {
 }
 
 const BUTTON_VARIANTS = {
-  primary: "bg-accent text-bg hover:bg-accent-hover",
-  danger: "bg-risk text-bg hover:bg-risk-hover",
-  ghost: "border border-line text-fg hover:bg-raised",
+  primary: "btn-lit bg-accent text-bg hover:bg-accent-hover",
+  danger: "btn-lit bg-risk text-bg hover:bg-risk-hover",
+  ghost: "btn-raised bg-raised/70 text-fg hover:bg-raised",
   quiet: "text-muted hover:bg-raised hover:text-fg",
 };
 
