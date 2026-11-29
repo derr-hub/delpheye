@@ -273,7 +273,7 @@ export function Overview() {
             <div className="truncate text-[0.75rem] text-muted" title={info?.cpuBrand}>
               {info?.cpuBrand}
             </div>
-            <Dot ok={!hot} text={hot ? t("overview.state.hot") : t("overview.state.ok")} />
+            <Dot ok={!hot && (cpuTemp ?? 0) < 85} text={hot || (cpuTemp ?? 0) >= 85 ? t("overview.state.hot") : t("overview.state.ok")} />
             <div className="mt-4 flex items-baseline gap-1">
               <span className="font-display text-[1.75rem] font-semibold leading-none">
                 <AnimatedNumber value={m.cpuUsage} />
@@ -310,7 +310,7 @@ export function Overview() {
         <div className="flex items-start gap-4">
           <div className="min-w-0 flex-1">
             <div className="truncate text-[0.75rem] text-muted">{gpu?.name ?? t("overview.noGpu")}</div>
-            <Dot ok={(gpuTemp ?? 0) < 87} text={(gpuTemp ?? 0) < 87 ? t("overview.state.ok") : t("overview.state.hot")} />
+            <Dot ok={(gpuTemp ?? 0) < 85} text={(gpuTemp ?? 0) < 85 ? t("overview.state.ok") : t("overview.state.hot")} />
             <div className="mt-4 flex items-baseline gap-1">
               <span className="font-display text-[1.75rem] font-semibold leading-none">{gpuLoad !== null ? <AnimatedNumber value={gpuLoad} /> : "—"}</span>
               <span className="text-muted">%</span>
