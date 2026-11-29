@@ -237,23 +237,23 @@ export function Timeline() {
       </div>
     );
 
-  const tool = (on: boolean) => `flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[0.75rem] ${on ? "border-accent/60 bg-accent/10 text-fg" : "border-line text-muted hover:bg-raised hover:text-fg"}`;
+  // Toolbar buttons: raised like any button; a turned-on one takes the accent's tint, not a frame.
+  const tool = (on: boolean) => `btn-raised flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.75rem] transition-colors ${on ? "bg-accent/15 text-fg [&>svg]:text-accent" : "bg-raised/60 text-muted hover:bg-raised hover:text-fg"}`;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 pb-6" data-testid="timeline-page">
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6" role="tablist">
-        {SECTIONS.map(([k, Icon]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`relative overflow-hidden rounded-xl border px-3.5 py-2.5 text-left transition-colors ${tab === k ? "border-accent/60" : "border-line bg-surface hover:bg-raised"}`} data-testid={`timeline-tab-${k}`}>
-            {tab === k && <motion.span layoutId="timeline-tab" className="absolute inset-0 bg-accent/10" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
-            <span className="relative flex items-center gap-2.5">
-              <Icon size={17} className={tab === k ? "text-accent" : "text-muted"} />
-              <span className="min-w-0">
-                <span className="block text-[0.8125rem] font-semibold leading-tight">{t(`timeline.tab.${k}`)}</span>
-                <span className="block truncate text-[0.6875rem] text-muted">{t(`timeline.tabHint.${k}`)}</span>
-              </span>
-            </span>
-          </button>
-        ))}
+      <div>
+        {/* One segmented bar, as on both systems; what the chosen part is for stands under it. */}
+        <div className="flex gap-0.5 overflow-x-auto rounded-xl p-1" role="tablist">
+          {SECTIONS.map(([k, Icon]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`relative flex h-9 min-w-[7.5rem] flex-1 items-center justify-center gap-2 rounded-lg px-3 text-[0.8125rem] transition-colors ${tab === k ? "font-medium text-fg" : "text-muted hover:text-fg"}`} data-testid={`timeline-tab-${k}`}>
+              {tab === k && <motion.span layoutId="timeline-tab" className="absolute inset-0 rounded-lg" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
+              <Icon size={16} className={`relative shrink-0 ${tab === k ? "text-accent" : ""}`} />
+              <span className="relative whitespace-nowrap">{t(`timeline.tab.${k}`)}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-1.5 px-1 text-[0.6875rem] text-muted" data-testid="timeline-tab-hint">{t(`timeline.tabHint.${tab}`)}</p>
       </div>
 
       {tab === "compare" ? (
@@ -281,7 +281,7 @@ export function Timeline() {
       ) : (
         <>
           {help && (
-            <div className="rounded-card border border-accent/30 bg-accent/5 px-5 py-4" data-testid="timeline-help-card">
+            <div className="rounded-card border border-line bg-surface px-5 py-4" data-testid="timeline-help-card">
               <div className="flex items-start gap-4">
                 <p className="flex-1 text-[0.8125rem] leading-relaxed">{t("timeline.help.lead")}</p>
                 <button onClick={closeHelp} className="shrink-0 text-[0.75rem] font-medium text-accent">
@@ -315,19 +315,19 @@ export function Timeline() {
                   setPicked(null);
                   setPlaying(!playing);
                 }}
-                className="flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-[0.75rem] font-semibold text-bg"
+                className="btn-lit flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-[0.75rem] font-semibold text-bg hover:bg-accent-hover"
                 data-testid="timeline-play"
               >
                 {playing ? <Pause size={13} /> : <Play size={13} />}
                 {t(playing ? "timeline.stop" : "timeline.play")}
               </button>
-              <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]">
+              <div className="segmented flex rounded-lg p-0.5 text-[0.75rem]">
                 {PRESETS.map(([k, w]) => (
-                  <button key={k} onClick={() => preset(w)} className={`rounded-md px-2.5 py-1 ${Math.abs(view.to - view.from - w) < 60 ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid={`timeline-${k}`}>
+                  <button key={k} onClick={() => preset(w)} className={`rounded-md px-2.5 py-1 ${Math.abs(view.to - view.from - w) < 60 ? "is-on text-fg" : "text-muted hover:text-fg"}`} data-testid={`timeline-${k}`}>
                     {t(`timeline.preset.${k}`)}
                   </button>
                 ))}
-                <button onClick={() => send(extent)} className={`rounded-md px-2.5 py-1 ${Math.abs(view.from - extent.from) < 60 ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid="timeline-all">
+                <button onClick={() => send(extent)} className={`rounded-md px-2.5 py-1 ${Math.abs(view.from - extent.from) < 60 ? "is-on text-fg" : "text-muted hover:text-fg"}`} data-testid="timeline-all">
                   {t("timeline.preset.all")}
                 </button>
               </div>

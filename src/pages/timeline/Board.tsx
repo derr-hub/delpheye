@@ -343,7 +343,8 @@ export function Board({
   const stamp = new Date(cursor * 1000).toLocaleString(locale, span > 60 * 86_400 ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const cx = x(cursor);
   const px = (e: { clientX: number }) => e.clientX - svg.current!.getBoundingClientRect().left;
-  const head = "absolute left-0 right-3 flex items-center gap-2.5 rounded-lg border border-line/60 bg-raised/50 px-2.5 text-left transition-colors hover:bg-raised";
+  // Lane names sit flat on the board, like a list in Settings; only the hovered one rises.
+  const head = "absolute left-0 right-3 flex items-center gap-2.5 rounded-lg px-2.5 text-left transition-colors hover:bg-raised/70";
   const length = (s: number) => (s >= 5400 ? `${Math.round(s / 3600)} ${t("units.h")}` : `${Math.max(1, Math.round(s / 60))} ${t("units.m")}`);
 
   const plot = (id: TrackId, color: string, y: number, h: number) => {
@@ -513,15 +514,15 @@ ${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45
         >
           <defs>
             {LANES.map((l) => (
-              <linearGradient key={l.id} id={`tl-${l.id}`} x1="0" x2="1">
+              <linearGradient key={l.id} id={`tl-${l.id}`} x1="0" x2="0" y1="0" y2="1">
                 <stop offset="0" stopColor={l.color} stopOpacity={0.95} />
-                <stop offset="1" stopColor={l.color} stopOpacity={0.55} />
+                <stop offset="1" stopColor={l.color} stopOpacity={0.78} />
               </linearGradient>
             ))}
             {(Object.keys(SEVERITY) as Severity[]).map((k) => (
-              <linearGradient key={k} id={`tl-sev-${k}`} x1="0" x2="1">
+              <linearGradient key={k} id={`tl-sev-${k}`} x1="0" x2="0" y1="0" y2="1">
                 <stop offset="0" stopColor={SEVERITY[k]} stopOpacity={0.95} />
-                <stop offset="1" stopColor={SEVERITY[k]} stopOpacity={0.6} />
+                <stop offset="1" stopColor={SEVERITY[k]} stopOpacity={0.78} />
               </linearGradient>
             ))}
             {(["likely", "possible", "timing"] as const).map((k) => (
@@ -582,7 +583,7 @@ ${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45
                 })}
                 {width > 26 && <Icon x={a + 8} y={y + 6} width={14} height={14} color="#fff" strokeWidth={2} />}
                 {room >= 4 && (
-                  <text x={a + 27} y={y + 17} className="text-[0.6875rem] font-medium" fill="#fff" pointerEvents="none" style={{ paintOrder: "stroke", stroke: "rgba(10,16,24,0.55)", strokeWidth: 3 }}>
+                  <text x={a + 27} y={y + 17} className="tl-label text-[0.6875rem] font-medium" fill="#fff" pointerEvents="none">
                     {name.length > room ? `${name.slice(0, room - 1)}…` : name}
                   </text>
                 )}
@@ -632,6 +633,12 @@ ${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45
             <path key={l.key} d={l.d} fill="none" stroke={LINK[l.level].color} strokeWidth={l.strong ? 2 : 1.3} strokeOpacity={l.strong ? 0.95 : 0.45} strokeDasharray={LINK[l.level].dash ?? "9 5"} markerEnd={`url(#tl-arrow-${l.level})`} className={l.strong ? "tl-flow" : undefined} pointerEvents="none" />
           ))}
 
+          {(() => {
+            const serious = groups.filter((g) => g.lane === "crash" && (g.sev === "critical" || g.sev === "rising"));
+            if (!serious.length) return null;
+            const color = serious.some((g) => g.sev === "critical") ? SEVERITY.critical : SEVERITY.rising;
+            return <rect x={0} y={serious[0].y + 2} width={w} height={ROW - 4} rx={8} fill={color} fillOpacity={0.06} pointerEvents="none" data-testid="crash-glow" />;
+          })()}
           {groups.map((g, i) => {
             const lane = LANES.find((l) => l.id === g.lane)!;
             const on = !!picked && g.items.some((e) => e.id === picked.id);
@@ -669,7 +676,9 @@ ${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45
                   {(on || passing) && <rect x={g.x - 3} y={g.y + 3} width={g.w + 6} height={ROW - 6} rx={10} fill="none" stroke={on ? "var(--color-accent)" : lane.color} strokeWidth={2} className={passing ? "tl-pulse" : undefined} />}
                   {on && lane.id === "crash" && <rect x={g.x - 3} y={g.y + 3} width={g.w + 6} height={ROW - 6} rx={10} fill="none" stroke="#ef5a60" strokeWidth={2} className="tl-wave" />}
                   <rect x={g.x} y={g.y + 6} width={g.w} height={ROW - 12} rx={7} fill={g.sev ? `url(#tl-sev-${g.sev})` : `url(#tl-${lane.id})`} />
-                  <rect x={g.x + 0.5} y={g.y + 6.5} width={g.w - 1} height={ROW - 13} rx={6.5} fill="none" stroke="#fff" strokeOpacity={0.18} />
+                  {/* Light from above, as on the cards: a lit top edge, a darker foot. */}
+                  <rect x={g.x + 0.5} y={g.y + 6.5} width={g.w - 1} height={ROW - 13} rx={6.5} fill="none" stroke="#fff" strokeOpacity={0.12} />
+                  <line x1={g.x + 6} x2={g.x + g.w - 6} y1={g.y + 7} y2={g.y + 7} stroke="#fff" strokeOpacity={0.28} />
                   <rect x={g.x} y={g.y + 6} width={3} height={ROW - 12} rx={1.5} fill="#fff" fillOpacity={0.85} />
                   <Icon x={g.x + 9} y={g.y + ROW / 2 - 7.5} width={15} height={15} color="#fff" strokeWidth={2} />
                   {room >= 4 ? (
