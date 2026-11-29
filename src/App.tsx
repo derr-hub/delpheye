@@ -38,6 +38,7 @@ import { saveWatcher, startWatcher } from "./lib/watcher";
 import { listen } from "@tauri-apps/api/event";
 import i18n from "./i18n";
 import { startPrivacy } from "./lib/privacy";
+import { Lab } from "./pages/Lab";
 import { Journal } from "./pages/Journal";
 import { Overview } from "./pages/Overview";
 import { Timeline } from "./pages/Timeline";
@@ -76,6 +77,8 @@ function PageBody({ page }: { page: Page }) {
       return <Report />;
     case "security":
       return <Security />;
+    case "lab":
+      return <Lab />;
   }
 }
 

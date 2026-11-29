@@ -1,28 +1,11 @@
 import { useRef } from "react";
 import { motion } from "motion/react";
 import { Wave } from "./Wave";
+import { EyeIcons, type IconProps } from "./icons";
+import type { ComponentType } from "react";
 import { fromHere } from "../lib/motion";
 import { useTranslation } from "react-i18next";
-import {
-  Activity,
-  Brush,
-  HardDrive,
-  History,
-  Hourglass,
-  ListTree,
-  Network,
-  LayoutDashboard,
-  ShieldCheck,
-  ShieldHalf,
-  PackageX,
-  PackageCheck,
-  Webcam,
-  Wifi,
-  BellRing,
-  Rocket,
-  MessageSquareHeart,
-  type LucideIcon,
-} from "lucide-react";
+import { ShieldCheck, MessageSquareHeart } from "lucide-react";
 
 import { ThemeMenu } from "./ThemeMenu";
 import { openFeedback } from "../lib/feedback";
@@ -30,22 +13,23 @@ import { useApp, type Page } from "../lib/app";
 import { UpdateChip } from "./UpdateChip";
 import { unread, useWatcher } from "../lib/watcher";
 
-export const PAGES: { id: Page; icon: LucideIcon }[] = [
-  { id: "overview", icon: LayoutDashboard },
-  { id: "cleanup", icon: Brush },
-  { id: "leftovers", icon: PackageX },
-  { id: "startup", icon: Rocket },
-  { id: "updates", icon: PackageCheck },
-  { id: "disk", icon: HardDrive },
-  { id: "monitoring", icon: Activity },
-  { id: "timeline", icon: Hourglass },
-  { id: "processes", icon: ListTree },
-  { id: "network", icon: Network },
-  { id: "wifi", icon: Wifi },
-  { id: "privacy", icon: Webcam },
-  { id: "security", icon: ShieldHalf },
-  { id: "watcher", icon: BellRing },
-  { id: "journal", icon: History },
+export const PAGES: { id: Page; icon: ComponentType<IconProps> }[] = [
+  { id: "overview", icon: EyeIcons.overview },
+  { id: "cleanup", icon: EyeIcons.cleanup },
+  { id: "leftovers", icon: EyeIcons.leftovers },
+  { id: "startup", icon: EyeIcons.startup },
+  { id: "updates", icon: EyeIcons.updates },
+  { id: "disk", icon: EyeIcons.disk },
+  { id: "monitoring", icon: EyeIcons.monitoring },
+  { id: "timeline", icon: EyeIcons.timeline },
+  { id: "processes", icon: EyeIcons.processes },
+  { id: "network", icon: EyeIcons.network },
+  { id: "wifi", icon: EyeIcons.wifi },
+  { id: "privacy", icon: EyeIcons.privacy },
+  { id: "security", icon: EyeIcons.security },
+  { id: "watcher", icon: EyeIcons.watcher },
+  { id: "journal", icon: EyeIcons.journal },
+  { id: "lab", icon: EyeIcons.lab },
 ];
 
 export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) => void }) {

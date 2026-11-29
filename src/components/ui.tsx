@@ -295,7 +295,7 @@ export function Modal({ open, onClose, children, width = "max-w-[28.75rem]" }: {
           <motion.div
             role="dialog"
             aria-modal="true"
-            className={`w-full ${width} rounded-card border border-line bg-surface p-6 shadow-2xl`}
+            className={`glass-float w-full ${width} rounded-card border border-line p-6`}
             initial={{ scale: 0.96, y: 8 }}
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.97, opacity: 0 }}
