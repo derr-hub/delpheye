@@ -464,8 +464,9 @@ pub fn programs_look(app: &AppHandle) {
         return;
     }
     let (front, full) = (programs::front(), full_screen());
-    // A game in front: the main window goes still so it takes nothing from the game.
-    let calm = full && front.is_some_and(|p| p != std::process::id());
+    // A game in front: the main window goes still so it takes nothing from the game. Only a game: a
+    // maximised browser or a presentation also counts as "full screen" to Windows.
+    let calm = front.is_some_and(|p| p != std::process::id()) && (d3d_full_screen() || (full && front.is_some_and(programs::is_game)));
     if CALM.swap(calm, Ordering::SeqCst) != calm {
         let _ = app.emit("calm", calm);
     }
@@ -473,6 +474,13 @@ pub fn programs_look(app: &AppHandle) {
     if !ended.is_empty() {
         line.runs.lock().unwrap().extend(ended);
     }
+}
+
+/// A DirectX program owns the whole screen: in practice, a game.
+fn d3d_full_screen() -> bool {
+    use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    // SAFETY: no arguments; only returns a value.
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
 /// A game or a presentation fills the screen: nothing slow runs now.

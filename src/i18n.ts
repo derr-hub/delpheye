@@ -1067,6 +1067,11 @@ const uk = {
     error: "Не вдалося оновити: {{message}}",
   },
   whatsnew: {
+    log: "Що нового",
+    logHint: "Усі оновлення DelphEye з описом",
+    logTitle: "Журнал оновлень",
+    logLead: "Що з'являлось у кожній версії DelphEye.",
+    yours: "у тебе зараз",
     title: "Що нового у DelphEye {{version}}",
     lead: "Натисни на будь-що, щоб одразу спробувати.",
     ok: "Чудово",
@@ -4047,6 +4052,11 @@ const en: typeof uk = {
     error: "Could not update: {{message}}",
   },
   whatsnew: {
+    log: "What's new",
+    logHint: "Every DelphEye update with its description",
+    logTitle: "Update log",
+    logLead: "What each version of DelphEye brought.",
+    yours: "you have this",
     title: "What's new in DelphEye {{version}}",
     lead: "Click anything to try it right away.",
     ok: "Great",

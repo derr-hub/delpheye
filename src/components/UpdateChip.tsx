@@ -30,6 +30,7 @@ export function UpdateChip() {
             <span className="min-w-0 flex-1 truncate">{t("update.available", { version: next })}</span>
           </motion.button>
         ) : (
+          <div key="version" className="mb-2 flex items-center">
           <motion.button
             key="version"
             initial={{ opacity: 0 }}
@@ -39,12 +40,16 @@ export function UpdateChip() {
             disabled={phase === "checking"}
             title={error ?? undefined}
             data-testid="update-check"
-            className="mb-2 flex items-center gap-1.5 px-3 text-left text-[0.6875rem] text-muted/80 hover:text-fg"
+            className="flex min-w-0 items-center gap-1.5 pl-3 text-left text-[0.6875rem] text-muted/80 hover:text-fg"
           >
             {phase === "checking" && <Loader2 size={11} className="animate-spin" />}
             <span className="num">v{version ?? "…"}</span>
-            <span>· {t(`update.${phase === "idle" ? "check" : phase === "none" ? "latest" : phase === "error" ? "failed" : "checking"}`)}</span>
+            <span className="truncate">· {t(`update.${phase === "idle" ? "check" : phase === "none" ? "latest" : phase === "error" ? "failed" : "checking"}`)}</span>
           </motion.button>
+          <button onClick={() => window.dispatchEvent(new Event("delpheye:changelog"))} title={t("whatsnew.logHint")} className="ml-auto shrink-0 px-2 text-[0.6875rem] text-muted/80 hover:text-fg" data-testid="changelog">
+            {t("whatsnew.log")}
+          </button>
+          </div>
         )}
       </AnimatePresence>
 

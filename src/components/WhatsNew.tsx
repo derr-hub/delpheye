@@ -57,6 +57,16 @@ export function WhatsNew() {
   const version = useApp((s) => s.status?.version);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<(typeof RELEASES)[string]>([]);
+  /** Every release, newest first: the update log. */
+  const [log, setLog] = useState(false);
+  useEffect(() => {
+    const show = () => {
+      setLog(true);
+      setOpen(true);
+    };
+    window.addEventListener("delpheye:changelog", show);
+    return () => window.removeEventListener("delpheye:changelog", show);
+  }, []);
 
   useEffect(() => {
     if (!version) return;
@@ -81,7 +91,43 @@ export function WhatsNew() {
     if (seen !== version && fresh.length && (seen !== null || onboarded)) setOpen(true);
   }, [version]);
   return (
-    <Modal open={open} onClose={() => setOpen(false)} width="max-w-[38.75rem]">
+    <Modal open={open} onClose={() => { setOpen(false); setLog(false); }} width="max-w-[38.75rem]">
+      {log ? (
+        <div data-testid="changelog-list">
+          <h2 className="font-display text-[1.1875rem] font-semibold">{t("whatsnew.logTitle")}</h2>
+          <p className="text-[0.75rem] text-muted">{t("whatsnew.logLead")}</p>
+          <div className="mt-4 max-h-[60vh] space-y-5 overflow-y-auto pr-1">
+            {Object.keys(RELEASES)
+              .sort((a, b) => (newer(a, b) ? -1 : 1))
+              .map((v) => (
+                <section key={v}>
+                  <h3 className="num mb-2 flex items-center gap-2 text-[0.8125rem] font-semibold">
+                    v{v}
+                    {v === version && <span className="rounded-full bg-accent/12 px-2 py-0.5 text-[0.625rem] font-medium text-accent">{t("whatsnew.yours")}</span>}
+                  </h3>
+                  <ul className="space-y-2">
+                    {RELEASES[v].map((it) => (
+                      <li key={it.id} className="flex gap-3">
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                          <it.icon size={14} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[0.8125rem] font-medium">{t(`whatsnew.items.${it.id}.title`)}</span>
+                          <span className="block text-[0.75rem] leading-relaxed text-muted">{t(`whatsnew.items.${it.id}.text`)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+          </div>
+          <div className="mt-5 flex justify-end">
+            <Button variant="primary" onClick={() => { setOpen(false); setLog(false); }}>
+              {t("whatsnew.ok")}
+            </Button>
+          </div>
+        </div>
+      ) : (
       <div data-testid="whats-new">
         <div className="flex items-center gap-3">
           <motion.span
@@ -136,6 +182,7 @@ export function WhatsNew() {
           </Button>
         </div>
       </div>
+      )}
     </Modal>
   );
 }

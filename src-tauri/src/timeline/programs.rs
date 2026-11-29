@@ -187,6 +187,11 @@ pub fn with<T>(f: impl FnOnce(&mut Tracker) -> T) -> T {
     f(TRACKER.lock().unwrap().get_or_insert_with(Tracker::default))
 }
 
+/// The process is a game: it lives in a game library's folder.
+pub fn is_game(pid: u32) -> bool {
+    crate::processes::peek(|s| s.iter().find(|x| x.pid == pid).and_then(|x| x.exe.as_ref()).is_some_and(|e| in_game_folder(&e.to_string_lossy())))
+}
+
 pub fn front() -> Option<u32> {
     // SAFETY: plain queries; the pid is written to a local.
     unsafe {

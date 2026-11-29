@@ -590,18 +590,25 @@ ${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45
             const room = Math.floor((g.w - 34) / 6.1);
             const text = `${titleOf(first, t)}${g.items.length > 1 ? ` +${g.items.length - 1}` : ""}`;
             const passing = playing && cx >= g.x - 2 && cx <= g.x + 26;
-            if (g.repeat)
+            if (g.repeat) {
+              const label = t("timeline.sev.repeats", { name: titleOf(g.items[0], t), n: g.items.length });
+              // The name only where no block covers it; the dots and the hover tell the rest.
+              const room = Math.min(g.w, 6 + label.length * 5.6);
+              const free = !groups.some((o) => o.lane === "crash" && !o.repeat && o.y === g.y && o.x < g.x + room && o.x + o.w > g.x);
               return (
                 <g key={`r${g.items[0].id}`} data-mark={i} data-sev="repeat" className="cursor-pointer" onPointerEnter={() => !drag.current && setHover({ x: g.x, y: g.y, items: g.items })} onPointerLeave={() => setHover(null)}>
                   <rect x={g.x} y={g.y + ROW - 14} width={g.w} height={6} rx={3} fill={SEVERITY.minor} fillOpacity={0.45} />
                   {g.items.map((e) => (
                     <circle key={e.id} cx={x(e.t)} cy={g.y + ROW - 11} r={2.6} fill={SEVERITY.minor} />
                   ))}
-                  <text x={g.x + 4} y={g.y + ROW - 19} className="text-[0.625rem]" fill="var(--color-muted)" pointerEvents="none">
-                    {t("timeline.sev.repeats", { name: titleOf(g.items[0], t), n: g.items.length }).slice(0, Math.max(8, Math.floor(g.w / 5.6)))}
-                  </text>
+                  {free && (
+                    <text x={g.x + 4} y={g.y + ROW - 19} className="text-[0.625rem]" fill="var(--color-muted)" pointerEvents="none">
+                      {label.slice(0, Math.max(8, Math.floor(g.w / 5.6)))}
+                    </text>
+                  )}
                 </g>
               );
+            }
             const next = groups[i + 1]?.lane === g.lane ? groups[i + 1] : null;
             const tail = g.x + g.w;
             return (
