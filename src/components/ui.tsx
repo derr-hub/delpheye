@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useSpring, useTransform, type HTMLMotionProps } from "motion/react";
 import { useFmt } from "../lib/format";
 import { go, type Page } from "../lib/app";
+import { MOTION, expandInto } from "../lib/motion";
 
 export function Card({
   title,
@@ -23,8 +24,8 @@ export function Card({
   return (
     <motion.section
       variants={{ hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 } }}
-      transition={{ duration: 0.25, ease: "easeOut" }}
-      onClick={to ? () => go(to) : undefined}
+      transition={{ duration: MOTION.appear, ease: MOTION.ease }}
+      onClick={to ? (e) => expandInto(e.currentTarget, () => go(to)) : undefined}
       className={`reveal rounded-card border border-line bg-surface p-5 transition-colors duration-200 hover:border-line-strong ${to ? "lift cursor-pointer" : ""} ${className}`}
     >
       {title && (
