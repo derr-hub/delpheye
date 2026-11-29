@@ -15,6 +15,7 @@ const RELEASES: Record<string, { id: string; icon: LucideIcon; page: Page | null
     { id: "netMap", icon: Network, page: "network" },
     { id: "cityNew", icon: Building2, page: "disk" },
     { id: "islandNew", icon: Sparkles, page: "watcher" },
+    { id: "answers", icon: Eye, page: "lab" },
   ],
   "0.4.4": [
     { id: "timeMachine", icon: Hourglass, page: "timeline" },

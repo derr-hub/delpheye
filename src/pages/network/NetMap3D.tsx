@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { useTranslation } from "react-i18next";
+import { Minus, Plus, RotateCcw, X } from "lucide-react";
 import type { NetApp, Snapshot } from "../../lib/network";
 
 /**
@@ -30,16 +31,19 @@ function spot(name: string, r: number) {
   return new THREE.Vector3(Math.sin(phi) * Math.cos(theta) * r, Math.cos(phi) * r * 0.75 + 1.2, Math.sin(phi) * Math.sin(theta) * r);
 }
 
-type Hover = { kind: "app" | "host" | "router" | "pc" | "port"; title: string; sub: string; x: number; y: number };
+type Kind = "app" | "host" | "router" | "pc" | "port";
+type Hover = { kind: Kind; title: string; sub: string; x: number; y: number };
+/** What a click on a node opens: what it is, the facts about it now, and why it is on the map. */
+type Info = { kind: Kind; title: string; lines: string[]; about: string; tone?: "warn" | "risk"; pid?: number };
 
 export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid: number) => void }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const data = useRef(snapshot);
   data.current = snapshot;
-  const pickRef = useRef(onApp);
-  pickRef.current = onApp;
   const [hover, setHover] = useState<Hover | null>(null);
+  const [info, setInfo] = useState<Info | null>(null);
+  const zoomBy = useRef<(f: number | null) => void>(() => {});
   const tr = useRef(t);
   tr.current = t;
 
@@ -216,6 +220,21 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
     };
     build();
 
+    // The camera looks at the middle of the space from a distance that fits it; the wheel and the buttons
+    // bring it closer or further, a vertical drag tilts it.
+    const target = new THREE.Vector3(0, 2.0, 0);
+    let dist = 20;
+    let ele0 = 0.3;
+    let zoom = 1;
+    let zoomTo = 1;
+    let pitch = 0;
+    let yaw = 0;
+    const place = () => {
+      const ele = Math.min(1.3, Math.max(0.02, ele0 + pitch));
+      const d = dist * zoom;
+      camera.position.set(0, target.y + Math.sin(ele) * d, Math.cos(ele) * d);
+      camera.lookAt(target);
+    };
     const resize = () => {
       const w = el.clientWidth;
       const h = el.clientHeight;
@@ -223,9 +242,18 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
       camera.aspect = w / Math.max(1, h);
       const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const fit = Math.max(8.2 / tan / camera.aspect, 6.2 / tan);
-      camera.position.set(0, fit * 0.45, fit * 0.85);
-      camera.lookAt(0, 2.0, 0);
+      const off = new THREE.Vector3(0, fit * 0.45 - target.y, fit * 0.85);
+      dist = off.length();
+      ele0 = Math.atan2(off.y, off.z);
+      place();
       camera.updateProjectionMatrix();
+    };
+    zoomBy.current = (f) => {
+      if (f === null) {
+        zoomTo = 1;
+        pitch = 0;
+        yaw = 0;
+      } else zoomTo = Math.min(1.8, Math.max(0.35, zoomTo * f));
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -234,15 +262,30 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
     const ray = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
     let hovered: THREE.Object3D | null = null;
-    let yaw = 0;
-    let dragging: { x: number; yaw: number; moved: boolean } | null = null;
+    let chosen: THREE.Object3D | null = null;
+    let dragging: { x: number; y: number; yaw: number; pitch: number; moved: boolean } | null = null;
     const cnv = renderer.domElement;
     const at = (e: PointerEvent) => {
       const r = cnv.getBoundingClientRect();
       mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(mouse, camera);
-      const hit = ray.intersectObjects(picks, false)[0]?.object ?? null;
-      return { hit, x: e.clientX - r.left, y: e.clientY - r.top };
+      let hit = ray.intersectObjects(picks, false)[0]?.object ?? null;
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      // Small things are hard to hit: the nearest node within a finger's width counts too.
+      if (!hit) {
+        let best = 22;
+        const w = new THREE.Vector3();
+        for (const o of picks) {
+          o.getWorldPosition(w).project(camera);
+          const d = Math.hypot(((w.x + 1) / 2) * r.width - x, ((1 - w.y) / 2) * r.height - y);
+          if (w.z < 1 && d < best) {
+            best = d;
+            hit = o;
+          }
+        }
+      }
+      return { hit, x, y };
     };
     const describe = (o: THREE.Object3D, x: number, y: number): Hover | null => {
       const u = o.userData;
@@ -257,16 +300,63 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
       if (u.kind === "pc") return { kind: "pc", title: t("network.map.pc"), sub: data.current.wifi[0]?.ssid ?? data.current.adapters.find((a) => a.up)?.name ?? "", x, y };
       return null;
     };
-    const down = (e: PointerEvent) => (dragging = { x: e.clientX, yaw, moved: false });
+    const explain = (o: THREE.Object3D): Info | null => {
+      const u = o.userData;
+      const t = tr.current;
+      const s = data.current;
+      const about = (k: string) => t(`network.map.about.${k}`);
+      if (u.kind === "app") {
+        // The newest reading of the same program, not the one the node was built from.
+        const a = s.apps.find((x) => x.pid === (u.app as NetApp).pid) ?? (u.app as NetApp);
+        const hosts = [...new Set(a.connections.map((c) => c.host ?? c.ip))];
+        return {
+          kind: "app",
+          title: a.description || a.name,
+          lines: [
+            t("network.map.appSub", { n: a.connections.length, concerns: "" }),
+            ...(hosts.length ? [t("network.map.talksTo"), ...hosts.slice(0, 5).map((h) => `· ${h}`), ...(hosts.length > 5 ? [`· +${hosts.length - 5}`] : [])] : []),
+            ...a.concerns.map((c) => t(`network.concern.${c}`)),
+          ],
+          about: about(a.concerns.length ? "appWarn" : "app"),
+          tone: a.concerns.length > 1 ? "risk" : a.concerns.length ? "warn" : undefined,
+          pid: a.pid,
+        };
+      }
+      if (u.kind === "host") return { kind: "host", title: u.label, lines: [`${t("network.map.usedBy")} ${(u.apps as string[]).join(", ")}`], about: about("host") };
+      if (u.kind === "port") {
+        const l = u.listener;
+        return { kind: "port", title: t("network.map.port", { port: l.port }), lines: [`${t("network.map.listens")} ${l.name}`], about: about(l.exposed ? "portOpen" : "port"), tone: l.exposed ? "risk" : undefined };
+      }
+      if (u.kind === "router") {
+        const gw = s.adapters.find((a) => a.up && a.gateways.length)?.gateways[0];
+        return { kind: "router", title: t("network.map.router"), lines: gw ? [`${t("network.map.gateway")} ${gw}`] : [], about: about("router") };
+      }
+      if (u.kind === "pc") {
+        const net = s.wifi[0]?.ssid ?? s.adapters.find((a) => a.up)?.name;
+        return {
+          kind: "pc",
+          title: t("network.map.pc"),
+          lines: [...(net ? [`${t("network.map.network")} ${net}`] : []), t("network.map.counts", { apps: s.apps.filter((a) => a.connections.length).length, ports: s.listeners.length })],
+          about: about("pc"),
+        };
+      }
+      return null;
+    };
+    const down = (e: PointerEvent) => {
+      dragging = { x: e.clientX, y: e.clientY, yaw, pitch, moved: false };
+      cnv.setPointerCapture?.(e.pointerId);
+    };
     const move = (e: PointerEvent) => {
       if (dragging) {
         const dx = e.clientX - dragging.x;
-        if (Math.abs(dx) > 3) dragging.moved = true;
+        const dy = e.clientY - dragging.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) dragging.moved = true;
         yaw = dragging.yaw + dx * 0.006;
+        pitch = Math.min(0.7, Math.max(-0.4, dragging.pitch + dy * 0.004));
       }
       const p = at(e);
       hovered = p.hit;
-      cnv.style.cursor = dragging?.moved ? "grabbing" : p.hit?.userData.kind === "app" ? "pointer" : "grab";
+      cnv.style.cursor = dragging?.moved ? "grabbing" : p.hit ? "pointer" : "grab";
       setHover(p.hit && !dragging?.moved ? describe(p.hit, p.x, p.y) : null);
     };
     const up = (e: PointerEvent) => {
@@ -274,16 +364,23 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
       dragging = null;
       if (was && !was.moved && e.target === cnv) {
         const p = at(e);
-        if (p.hit?.userData.kind === "app") pickRef.current((p.hit.userData.app as NetApp).pid);
+        // A part tells what it is; the empty space closes the card.
+        chosen = p.hit && p.hit.userData.kind === "router" ? router.children[0] : p.hit;
+        setInfo(p.hit ? explain(p.hit) : null);
       }
     };
     const leave = () => {
       hovered = null;
       setHover(null);
     };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomTo = Math.min(1.8, Math.max(0.35, zoomTo * Math.exp(e.deltaY * 0.0012)));
+    };
     cnv.addEventListener("pointerdown", down);
     cnv.addEventListener("pointermove", move);
     cnv.addEventListener("pointerleave", leave);
+    cnv.addEventListener("wheel", wheel, { passive: false });
     window.addEventListener("pointerup", up);
 
     let visible = true;
@@ -304,6 +401,10 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
       }
       const turn = yaw + (reduced ? 0 : now / 60000);
       root.rotation.y += (turn - root.rotation.y) * 0.08;
+      if (Math.abs(zoomTo - zoom) > 0.0005 || dragging) {
+        zoom += (zoomTo - zoom) * 0.15;
+        place();
+      }
       if (!reduced)
         for (const a of arcs)
           for (const p of a.packets) {
@@ -312,7 +413,7 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
           }
       live.children.forEach((o) => {
         if (o.userData.billboard) o.quaternion.copy(camera.quaternion);
-        if (o.userData.kind === "app") o.scale.setScalar(o === hovered ? 1.35 : 1);
+        if (o.userData.kind === "app" || o.userData.kind === "host") o.scale.setScalar(o === chosen ? 1.5 : o === hovered ? 1.3 : 1);
       });
       led.visible = reduced || Math.sin(now / 180) > -0.3;
       renderer.render(scene, camera);
@@ -323,6 +424,7 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
       ro.disconnect();
       io.disconnect();
       window.removeEventListener("pointerup", up);
+      cnv.removeEventListener("wheel", wheel);
       scene.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       glowTex.dispose();
       env.dispose();
@@ -333,15 +435,55 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
   }, []);
 
   return (
-    <div className="relative h-[24rem] w-full overflow-hidden rounded-xl" data-testid="net-map">
-      <div ref={box} className="absolute inset-0" />
-      {hover && (
-        <div className="glass-float pointer-events-none absolute z-10 max-w-[18rem] rounded-lg px-2.5 py-1.5 text-[0.75rem]" style={{ left: hover.x + 14, top: hover.y + 10 }}>
-          <div className="truncate font-medium">{hover.title}</div>
-          {hover.sub && <div className="truncate text-muted">{hover.sub}</div>}
+    <div className="relative h-[clamp(20rem,56vh,40rem)] w-full overflow-hidden rounded-xl" data-testid="net-map">
+      <div ref={box} className="absolute inset-0 touch-none" />
+      {info && (
+        <div className="absolute right-2 top-2 z-20 max-h-[calc(100%-1rem)] w-[19rem] max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl border border-white/10 bg-[rgb(16_20_26/0.96)] p-3.5 text-[0.75rem] text-[#e6e9ee] shadow-[0_12px_32px_-8px_rgba(0,0,0,0.7)]" data-testid="net-map-info">
+          <div className="flex items-start gap-2">
+            <span className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: info.tone === "risk" ? "#e0707a" : info.tone === "warn" ? "#f1b45b" : info.kind === "host" ? "#7c8fff" : info.kind === "port" ? "#4bc7b0" : "#64b9f5" }} />
+            <div className="min-w-0 flex-1">
+              {t(`network.map.kind.${info.kind}`) !== info.title && <div className="text-[0.6875rem] uppercase tracking-wide text-white/50">{t(`network.map.kind.${info.kind}`)}</div>}
+              <div className="break-words text-[0.8125rem] font-semibold">{info.title}</div>
+            </div>
+            <button onClick={() => setInfo(null)} className="rounded p-0.5 text-white/50 hover:text-white" aria-label={t("network.map.close")}>
+              <X size={14} />
+            </button>
+          </div>
+          {info.lines.length > 0 && (
+            <ul className="mt-2 space-y-0.5 text-white/85">
+              {info.lines.map((l, i) => (
+                <li key={i} className={l.startsWith("· ") ? "truncate pl-1 text-white/60" : "break-words"} title={l}>
+                  {l}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 leading-relaxed text-white/65">{info.about}</p>
+          {info.pid !== undefined && (
+            <button onClick={() => onApp(info.pid!)} className="mt-2.5 rounded-lg bg-white/10 px-2.5 py-1 text-[0.75rem] hover:bg-white/15">
+              {t("network.map.openList")}
+            </button>
+          )}
         </div>
       )}
-      <p className="pointer-events-none absolute bottom-1 left-2 text-[0.6875rem] text-muted">{t("network.map.hint")}</p>
+      <div className="absolute bottom-2 right-2 z-10 flex flex-col gap-1">
+        {[
+          { f: 0.8 as number | null, icon: Plus, label: "zoomIn" },
+          { f: 1.25, icon: Minus, label: "zoomOut" },
+          { f: null, icon: RotateCcw, label: "reset" },
+        ].map(({ f, icon: I, label }) => (
+          <button key={label} onClick={() => zoomBy.current(f)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[rgb(16_20_26/0.9)] text-white/70 hover:bg-[rgb(32_40_51/0.95)] hover:text-white" title={t(`network.map.${label}`)} aria-label={t(`network.map.${label}`)} data-testid={`net-map-${label}`}>
+            <I size={15} />
+          </button>
+        ))}
+      </div>
+      {hover && !info && (
+        <div className="pointer-events-none absolute z-10 max-w-[18rem] rounded-lg border border-white/10 bg-[rgb(16_20_26/0.94)] px-2.5 py-1.5 text-[0.75rem] text-[#e6e9ee]" style={{ left: hover.x + 14, top: hover.y + 10 }}>
+          <div className="truncate font-medium">{hover.title}</div>
+          {hover.sub && <div className="truncate text-white/55">{hover.sub}</div>}
+        </div>
+      )}
+      <p className="pointer-events-none absolute bottom-1 left-2 right-12 text-[0.6875rem] text-muted">{t("network.map.hint")}</p>
     </div>
   );
 }

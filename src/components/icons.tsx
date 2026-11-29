@@ -157,12 +157,11 @@ export const EyeIcons = {
     [15, 14.5],
   ),
   lab: make(
-    "Lab",
+    "Answers",
     <>
-      <path d="M9 3h6M10 3v6.2L5.2 17.8A2.2 2.2 0 0 0 7.2 21h9.6a2.2 2.2 0 0 0 2-3.2L14 9.2V3" />
-      <path d="M7.5 14.5h9" />
+      <path d="M4 6.5A3 3 0 0 1 7 3.5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.5L6 19.5v-4A3 3 0 0 1 4 12.5z" />
     </>,
-    [13.5, 17.6],
+    [12, 9.5],
   ),
 };
 export type EyeIconName = keyof typeof EyeIcons;

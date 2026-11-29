@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { ArrowUp, Info, MapPin, Route, ShieldAlert, X } from "lucide-react";
+import { ArrowUp, HardDrive, Info, MapPin, Minus, Plus, RotateCcw, Route, ShieldAlert, X } from "lucide-react";
 import type { Ring } from "../../lib/disk";
 import { useFmt } from "../../lib/format";
 import { ROLE_COLOURS, knownKey, roleOf, type Role } from "./city";
@@ -17,8 +17,8 @@ interface Lot {
   role: Role;
   /** The district (first level) it belongs to, its index. */
   district: number;
-  /** Building (inside a district) or the district's own plot. */
-  kind: "district" | "building";
+  /** Building (inside a district), the district's own plot, or the hub: the folder itself in the middle. */
+  kind: "district" | "building" | "hub";
   x: number;
   z: number;
   w: number;
@@ -169,6 +169,10 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
   pickRef.current = picked;
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
+  const zoomBy = useRef<(f: number | null) => void>(() => {});
+  // The middle of the city is the folder (or the whole drive) itself: every road starts from it.
+  const hubName = base.replace(/\\+$/, "").split("\\").pop() || base;
+  const hubLot = useMemo<Lot>(() => ({ ring: root, path: base, role: "other", district: -1, kind: "hub", x: 0, z: 0, w: 0, d: 0, h: 0, a0: 0, a1: 0, rot: 0 }), [root, base]);
 
   useEffect(() => {
     setPicked(null);
@@ -196,6 +200,16 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
     controls.minDistance = 8;
     controls.maxDistance = 90;
     controls.target.set(0, 0, 0);
+    zoomBy.current = (f) => {
+      if (f === null) {
+        camera.position.set(0, 56, 54);
+        controls.target.set(0, 0, 0);
+        return;
+      }
+      const off = camera.position.clone().sub(controls.target);
+      off.setLength(Math.min(controls.maxDistance, Math.max(controls.minDistance, off.length() * f)));
+      camera.position.copy(controls.target).add(off);
+    };
     scene.add(new THREE.HemisphereLight(0xbcd7ff, 0x101318, 0.55));
     const sun = new THREE.DirectionalLight(0xfff4e6, 1.5);
     sun.position.set(24, 46, 18);
@@ -238,8 +252,36 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
     (grid.material as THREE.Material).transparent = true;
     (grid.material as THREE.Material).opacity = 0.55;
     scene.add(grid);
-    const plaza = new THREE.Mesh(keep(new THREE.CylinderGeometry(R0 - 1.4, R0 - 1.2, 0.3, 64)), keep(new THREE.MeshStandardMaterial({ color: 0x64b9f5, emissive: 0x64b9f5, emissiveIntensity: 0.35, metalness: 0.7, roughness: 0.2 })));
-    plaza.position.y = 0.15;
+    // The hub: a dark platform with a lit rim and a drive standing on it, the place every road leaves from.
+    const plaza = new THREE.Group();
+    const metal = keep(new THREE.MeshStandardMaterial({ color: 0x1b2430, metalness: 0.75, roughness: 0.3 }));
+    const deck = new THREE.Mesh(keep(new THREE.CylinderGeometry(R0 - 1.25, R0 - 1.05, 0.28, 64)), keep(new THREE.MeshStandardMaterial({ color: 0x18202a, metalness: 0.4, roughness: 0.55 })));
+    deck.position.y = 0.14;
+    deck.receiveShadow = true;
+    plaza.add(deck);
+    const rim = new THREE.Mesh(keep(new THREE.TorusGeometry(R0 - 1.2, 0.05, 8, 96)), keep(new THREE.MeshBasicMaterial({ color: 0x64b9f5, toneMapped: false })));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.29;
+    plaza.add(rim);
+    const drive = new THREE.Group();
+    const body = new THREE.Mesh(keep(new RoundedBoxGeometry(2.6, 0.5, 1.8, 3, 0.1)), metal);
+    body.castShadow = true;
+    drive.add(body);
+    // A label plate and the activity light along the front, like a real drive.
+    const plate = new THREE.Mesh(keep(new RoundedBoxGeometry(1.9, 0.04, 1.2, 2, 0.02)), keep(new THREE.MeshStandardMaterial({ color: 0x2b3746, metalness: 0.3, roughness: 0.6 })));
+    plate.position.y = 0.26;
+    drive.add(plate);
+    const ledStrip = new THREE.Mesh(keep(new THREE.BoxGeometry(1.6, 0.06, 0.03)), keep(new THREE.MeshBasicMaterial({ color: 0x64b9f5, toneMapped: false })));
+    ledStrip.position.set(0, 0, 0.91);
+    drive.add(ledStrip);
+    for (let k = 0; k < 7; k++) {
+      const pin = new THREE.Mesh(keep(new THREE.BoxGeometry(0.12, 0.12, 0.08)), keep(new THREE.MeshStandardMaterial({ color: 0xc9a45c, metalness: 0.9, roughness: 0.25 })));
+      pin.position.set(-0.6 + k * 0.2, -0.08, -0.93);
+      drive.add(pin);
+    }
+    drive.position.y = 0.6;
+    plaza.add(drive);
+    plaza.traverse((o) => (o.userData.hub = true));
     scene.add(plaza);
     const ringRoad = new THREE.Mesh(keep(new THREE.RingGeometry(R0 - 1.0, R0 - 0.2, 96)), keep(new THREE.MeshStandardMaterial({ color: 0x232c38, roughness: 0.7, metalness: 0.2, side: THREE.DoubleSide })));
     ringRoad.receiveShadow = true;
@@ -335,7 +377,7 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
         route.geometry.dispose();
         route = null;
       }
-      if (!l) return;
+      if (!l || l.kind === "hub") return;
       const d = districts.find((x) => x.district === l.district);
       const pts = [new THREE.Vector3(0, 0.35, 0)];
       if (d) {
@@ -362,6 +404,14 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
       labelHost.appendChild(div);
       return { d, div };
     });
+
+    const hubLabel = document.createElement("div");
+    hubLabel.className = "pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-lg px-2 py-1 text-center text-[0.75rem] font-semibold";
+    hubLabel.style.background = "rgba(8,11,16,0.8)";
+    hubLabel.style.color = "#e6e9ee";
+    hubLabel.style.border = "1px solid #64b9f588";
+    hubLabel.textContent = hubName;
+    labelHost.appendChild(hubLabel);
 
     const size = () => {
       const w = el.clientWidth;
@@ -433,12 +483,13 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
       if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
       // A slow breath, not a blink: the design keeps constant pulsing out.
       for (const b of beacons) (b.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.35 * (0.5 + 0.5 * Math.sin(time * 1.2));
-      plaza.rotation.y += dt * 0.12;
+      drive.rotation.y += dt * 0.12;
       // Hover: buildings first, then district plots.
       ray.setFromCamera(pointer, camera);
       let now: Lot | null = null;
       const hb = ray.intersectObject(houseMesh, false)[0];
       if (hb?.instanceId !== undefined) now = buildings[hb.instanceId];
+      else if (ray.intersectObject(plaza, true).length) now = hubLot;
       else {
         const hp = ray.intersectObjects(plots, false)[0];
         if (hp) now = hp.object.userData.lot as Lot;
@@ -453,6 +504,8 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
       }
       const w = el.clientWidth;
       const h = el.clientHeight;
+      v.set(0, 1.6, 0).project(camera);
+      hubLabel.style.transform = `translate(-50%, -100%) translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
       for (const { d, div } of labelEls) {
         const e = polar((d.a0 + d.a1) / 2, R1 + 1.6);
         v.set(e.x, 0.6, e.z).project(camera);
@@ -481,7 +534,7 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
       renderer.domElement.remove();
       labelHost.innerHTML = "";
     };
-  }, [lots, roads, root]);
+  }, [lots, roads, root, hubLot, hubName]);
 
   const info = picked ?? hover;
   const age = info ? days(info.ring.mark) : null;
@@ -492,7 +545,7 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
 
   return (
     <div className="relative overflow-hidden rounded-card border border-line bg-[#0b0f14] text-[#e6e9ee]" data-testid="file-city">
-      <div ref={host} className="h-[35rem] w-full" />
+      <div ref={host} className="h-[clamp(22rem,64vh,46rem)] w-full touch-none" />
       <div ref={labels} className="pointer-events-none absolute inset-0" />
 
       {/* The legend: how to read the city. */}
@@ -504,6 +557,7 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
         {legend && (
           <>
         <ul className="mt-1.5 grid gap-1 text-white/70">
+          <li>◉ {t("disk.city.legend.hub")}</li>
           <li>▦ {t("disk.city.legend.district")}</li>
           <li>▮ {t("disk.city.legend.building")}</li>
           <li>✦ {t("disk.city.legend.windows")}</li>
@@ -531,6 +585,18 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
         </button>
       )}
 
+      <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-1">
+        {[
+          { f: 0.8 as number | null, icon: Plus, label: "zoomIn" },
+          { f: 1.25, icon: Minus, label: "zoomOut" },
+          { f: null, icon: RotateCcw, label: "reset" },
+        ].map(({ f, icon: I, label }) => (
+          <button key={label} onClick={() => zoomBy.current(f)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-black/55 text-white/70 backdrop-blur-md hover:bg-black/70 hover:text-white" title={t(`network.map.${label}`)} aria-label={t(`network.map.${label}`)} data-testid={`city-${label}`}>
+            <I size={15} />
+          </button>
+        ))}
+      </div>
+
       {/* What is under the pointer or picked: what it is, where, why, and what to do. */}
       <AnimatePresence>
         {info && (
@@ -540,7 +606,7 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="absolute bottom-3 right-3 w-[20.625rem] rounded-xl border border-white/10 bg-black/70 p-4 text-[0.75rem] backdrop-blur-md"
+            className="absolute bottom-3 right-14 z-10 max-h-[calc(100%-1.5rem)] w-[20.625rem] max-w-[calc(100%-4.5rem)] overflow-y-auto rounded-xl border border-white/10 bg-black/70 p-4 text-[0.75rem] backdrop-blur-md"
             data-testid="city-info"
           >
             {picked && (
@@ -548,6 +614,37 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
                 <X size={14} />
               </button>
             )}
+            {info.kind === "hub" ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <HardDrive size={15} className="shrink-0 text-[#64b9f5]" />
+                  <span className="truncate text-[0.875rem] font-semibold">{hubName}</span>
+                </div>
+                {info.path.replace(/\\$/, "") !== hubName && (
+                <div className="mt-1 flex items-start gap-1.5 text-[0.6875rem] text-white/55">
+                  <Route size={12} className="mt-0.5 shrink-0" />
+                  <span className="num break-all">{info.path}</span>
+                </div>
+                )}
+                <dl className="mt-3 grid grid-cols-[6.875rem_1fr] gap-y-1 text-[0.75rem]">
+                  <dt className="text-white/50">{t("disk.city.size")}</dt>
+                  <dd className="num">{fmt.bytes(info.ring.size)}</dd>
+                  <dt className="text-white/50">{t("disk.city.hub.districts")}</dt>
+                  <dd className="num">{info.ring.children.filter((k) => k.size > 0).length}</dd>
+                </dl>
+                <p className="mt-3 leading-relaxed text-white/80">{t(/^[a-z]:\\?$/i.test(base) ? "disk.city.hub.aboutDrive" : "disk.city.hub.aboutFolder", { name: hubName })}</p>
+                <p className="mt-2 flex gap-1.5 leading-relaxed text-white/60">
+                  <MapPin size={12} className="mt-0.5 shrink-0 text-[#4cc2ff]" />
+                  {t("disk.city.hub.todo")}
+                </p>
+                {onUp && (
+                  <button onClick={onUp} className="mt-3 w-full rounded-lg bg-white/10 py-1.5 text-[0.75rem] hover:bg-white/15">
+                    {t("disk.city.up")}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
             <div className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: ROLE_COLOURS[info.role] }} />
               <span className="truncate text-[0.875rem] font-semibold">{info.ring.name}</span>
@@ -578,6 +675,8 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
               <button onClick={() => onOpen(info.ring.id)} className="mt-3 w-full rounded-lg bg-white/10 py-1.5 text-[0.75rem] hover:bg-white/15">
                 {t("disk.city.enter")}
               </button>
+            )}
+              </>
             )}
             {!picked && <div className="mt-2 text-center text-[0.625rem] text-white/40">{t("disk.city.clickHint", { lang: i18n.language })}</div>}
           </motion.div>

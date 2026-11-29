@@ -244,12 +244,12 @@ export function Timeline() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 pb-6" data-testid="timeline-page">
       <div>
         {/* One segmented bar, as on both systems; what the chosen part is for stands under it. */}
-        <div className="flex gap-0.5 overflow-x-auto rounded-xl p-1" role="tablist">
+        <div className="flex gap-0.5 rounded-xl p-1" role="tablist">
           {SECTIONS.map(([k, Icon]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`relative flex h-9 min-w-[7.5rem] flex-1 items-center justify-center gap-2 rounded-lg px-3 text-[0.8125rem] transition-colors ${tab === k ? "font-medium text-fg" : "text-muted hover:text-fg"}`} data-testid={`timeline-tab-${k}`}>
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`relative flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-[0.8125rem] transition-colors ${tab === k ? "font-medium text-fg" : "text-muted hover:text-fg"}`} data-testid={`timeline-tab-${k}`}>
               {tab === k && <motion.span layoutId="timeline-tab" className="absolute inset-0 rounded-lg" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
               <Icon size={16} className={`relative shrink-0 ${tab === k ? "text-accent" : ""}`} />
-              <span className="relative whitespace-nowrap">{t(`timeline.tab.${k}`)}</span>
+              <span className="relative min-w-0 truncate whitespace-nowrap">{t(`timeline.tab.${k}`)}</span>
             </button>
           ))}
         </div>
