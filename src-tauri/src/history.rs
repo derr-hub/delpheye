@@ -44,6 +44,25 @@ pub fn local_day() -> String {
     format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay)
 }
 
+fn hot_beat(app: &AppHandle) {
+    let Some(f) = app.state::<crate::monitor::MonitorState>().sensors.latest() else { return };
+    let cpu_temp = f.cpu_temp().filter(|t| *t > 0.0 && *t < 130.0);
+    let gpu_temp = f.gpu_temp().filter(|t| *t > 0.0 && *t < 130.0);
+    if cpu_temp.into_iter().chain(gpu_temp).fold(0.0f64, f64::max) < 85.0 {
+        return;
+    }
+    let cpu = LATEST.lock().unwrap().map(|l| l.0).unwrap_or(0.0);
+    let battery = f.sensors().find(|(h, s)| h.kind == "Battery" && s.kind == "Level" && s.name.contains("Charge")).map(|(_, s)| s.value);
+    crate::monitor::verdict::record(crate::monitor::verdict::Beat {
+        t: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0),
+        cpu_temp,
+        gpu_temp,
+        cpu,
+        on_battery: f.on_battery(),
+        battery,
+    });
+}
+
 fn sample(app: &AppHandle) {
     let Some((cpu, ram)) = *LATEST.lock().unwrap() else { return };
     let frame = app.state::<crate::monitor::MonitorState>().sensors.latest();
@@ -99,7 +118,13 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(30));
         loop {
             sample(&app);
-            std::thread::sleep(Duration::from_secs(60));
+            // While it is hot the pulse is written every ten seconds: if the laptop switches itself off,
+            // the last beat is then close to the moment, not up to a minute before it.
+            for _ in 0..5 {
+                std::thread::sleep(Duration::from_secs(10));
+                hot_beat(&app);
+            }
+            std::thread::sleep(Duration::from_secs(10));
         }
     });
 }

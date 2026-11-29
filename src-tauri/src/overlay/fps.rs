@@ -1,6 +1,11 @@
-//! Frames per second of the app in front, counted from DirectX's own "present" events (ETW):
-//! every frame a game shows goes through `Present`, and Windows reports each call. Windows lets
-//! only administrators listen, so FPS is there while DelphEye runs as administrator.
+//! Frames per second of the app in front, counted from Windows' own "present" events (ETW): every
+//! frame a game shows is handed to Windows, and Windows reports each one. Windows lets only
+//! administrators listen, so FPS is there while DelphEye runs as administrator.
+//!
+//! DirectX 10–12 and 9 report their frames themselves. Older games (DirectX 8 and before, as many
+//! strategy games are), OpenGL and Vulkan do not: their frames are seen one level lower, where the
+//! graphics kernel takes them. Each source is counted on its own and the one that saw the most frames
+//! of a program wins, so the same frame seen twice is never counted twice.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -18,14 +23,22 @@ const SESSION: &str = "DelphEye-FPS";
 const DXGI: GUID = GUID::from_u128(0xCA11C036_0102_4A2D_A6AD_F03CFED5D3C9);
 /// Microsoft-Windows-D3D9: event 1 is Present_Start.
 const D3D9: GUID = GUID::from_u128(0x783ACA0A_790E_4D7F_8451_AA850511C6B9);
+/// Microsoft-Windows-DxgKrnl, the graphics kernel: what it is asked to show, from any program.
+const KERNEL: GUID = GUID::from_u128(0x802EC45A_1E99_4B83_9920_87C98277BA9D);
+/// Its events for a frame handed over: a present, a flip, a copy (blit), a flip of a plane.
+const KERNEL_FRAMES: [u16; 4] = [184, 168, 166, 252];
+/// Its "Base" and "Present" keywords; the rest (memory, scheduling) would be thousands of events a second.
+const KERNEL_KEYWORDS: u64 = 0x1 | 0x800_0000;
 /// Event timestamps are FILETIME ticks (100 ns).
 const SECOND: i64 = 10_000_000;
 
 /// 0 not started, 1 listening, 2 could not start.
 static STATE: AtomicU8 = AtomicU8::new(0);
-static PRESENTS: OnceLock<Mutex<HashMap<u32, VecDeque<i64>>>> = OnceLock::new();
+/// Frames by (program, source): 0 DXGI, 1 Direct3D 9, 2+ the kernel's kinds.
+type Frames = HashMap<(u32, u8), VecDeque<i64>>;
+static PRESENTS: OnceLock<Mutex<Frames>> = OnceLock::new();
 
-fn presents() -> &'static Mutex<HashMap<u32, VecDeque<i64>>> {
+fn presents() -> &'static Mutex<Frames> {
     PRESENTS.get_or_init(Default::default)
 }
 
@@ -52,11 +65,21 @@ pub fn status() -> &'static str {
 unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
     let h = unsafe { &(*record).EventHeader };
     let id = h.EventDescriptor.Id;
-    if !((h.ProviderId == DXGI && id == 42) || (h.ProviderId == D3D9 && id == 1)) {
+    let source = if h.ProviderId == DXGI && id == 42 {
+        0
+    } else if h.ProviderId == D3D9 && id == 1 {
+        1
+    } else if h.ProviderId == KERNEL && let Some(k) = KERNEL_FRAMES.iter().position(|k| *k == id) {
+        2 + k as u8
+    } else {
+        return;
+    };
+    // The kernel's own threads (process 0 and 4) show frames for others; they say nothing of a program.
+    if h.ProcessId <= 4 {
         return;
     }
     if let Ok(mut map) = presents().lock() {
-        let q = map.entry(h.ProcessId).or_default();
+        let q = map.entry((h.ProcessId, source)).or_default();
         q.push_back(h.TimeStamp);
         while q.len() > 2000 {
             q.pop_front();
@@ -118,6 +141,7 @@ unsafe fn listen() -> Result<(), String> {
         for provider in [DXGI, D3D9] {
             let _ = EnableTraceEx2(session, &provider, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_INFORMATION as u8, 0, 0, 0, None);
         }
+        let _ = EnableTraceEx2(session, &KERNEL, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_INFORMATION as u8, KERNEL_KEYWORDS, 0, 0, None);
         let mut log = EVENT_TRACE_LOGFILEW { LoggerName: PWSTR(name.as_ptr() as *mut u16), ..Default::default() };
         log.Anonymous1.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
         log.Anonymous2.EventRecordCallback = Some(on_event);
@@ -189,6 +213,11 @@ pub fn measure(times: &VecDeque<i64>, now: i64) -> Option<(f64, f64, f64)> {
     Some((fps, avg, worst))
 }
 
+/// The source that saw the most frames: each one sees a frame at most once, some not at all.
+fn best<'a>(sources: impl Iterator<Item = &'a VecDeque<i64>>, now: i64) -> Option<(f64, f64, f64)> {
+    sources.filter_map(|q| measure(q, now)).max_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// FPS of the app in front, when it is showing frames through DirectX.
 pub fn current() -> Option<Fps> {
     if STATE.load(Ordering::SeqCst) != 1 {
@@ -200,7 +229,7 @@ pub fn current() -> Option<Fps> {
         let mut map = presents().lock().ok()?;
         // Forget apps that stopped showing frames.
         map.retain(|_, q| q.back().is_some_and(|t| now - t < 5 * SECOND));
-        measure(map.get(&pid)?, now)
+        best(map.iter().filter(|((p, _), _)| *p == pid).map(|(_, q)| q), now)
     };
     let (fps, frame_ms, worst_ms) = result?;
     Some(Fps { fps: (fps * 10.0).round() / 10.0, frame_ms: (frame_ms * 10.0).round() / 10.0, worst_ms: (worst_ms * 10.0).round() / 10.0, app: process_name(pid).unwrap_or_default() })
@@ -226,6 +255,16 @@ mod tests {
         times.push_back(now + SECOND / 10);
         let (_, _, worst) = measure(&times, now).unwrap();
         assert!(worst > 90.0, "{worst}");
+    }
+
+    #[test]
+    fn the_source_that_saw_more_wins() {
+        let now = 1_000 * SECOND;
+        let sixty: VecDeque<i64> = (0..120).map(|i| now - 2 * SECOND + i * SECOND / 60).collect();
+        let few: VecDeque<i64> = (0..20).map(|i| now - 2 * SECOND + i * SECOND / 10).collect();
+        let (fps, _, _) = best([&few, &sixty].into_iter(), now).unwrap();
+        assert!((fps - 60.0).abs() < 1.0, "{fps}");
+        assert!(best(std::iter::empty(), now).is_none());
     }
 
     #[test]

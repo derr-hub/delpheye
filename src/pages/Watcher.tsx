@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { BellRing, Check, Sparkles, Webcam, CircleAlert, Cpu, HardDrive, Rocket, ShieldAlert, Smartphone, Wifi, Zap, type LucideIcon } from "lucide-react";
+import { BellRing, Check, ChevronDown, Sparkles, Webcam, CircleAlert, Cpu, HardDrive, Rocket, ShieldAlert, Smartphone, Wifi, Zap, type LucideIcon } from "lucide-react";
 import { Button, Switch } from "../components/ui";
 import { go, type Page } from "../lib/app";
 import { OPEN_KEY, TOGGLE_KEY, loadOverlay, saveOverlay, testOverlay, useOverlay } from "../lib/overlay";
@@ -50,6 +50,8 @@ export function Watcher() {
   const { settings, alerts, autostart } = useWatcher();
   const count = unread(alerts);
   const overlay = useOverlay((s) => s.settings);
+  const [all, setAll] = useState(false);
+  const shown = all ? alerts : alerts.slice(0, 3);
   useEffect(() => {
     loadOverlay().catch(() => {});
   }, []);
@@ -85,7 +87,9 @@ export function Watcher() {
 
         <div className="overflow-clip rounded-card border border-line bg-surface">
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
-            <h3 className="text-[0.8125rem] font-medium">{t("watcher.events")}</h3>
+            <h3 className="text-[0.8125rem] font-medium">
+              {t("watcher.events")} {alerts.length > 0 && <span className="num ml-1 text-[0.6875rem] font-normal text-muted">{alerts.length}</span>}
+            </h3>
             {count > 0 && (
               <button onClick={readAll} className="flex items-center gap-1 text-[0.6875rem] text-muted hover:text-fg">
                 <Check size={12} />
@@ -99,11 +103,19 @@ export function Watcher() {
               {t("watcher.empty")}
             </div>
           ) : (
-            <ul className="rows-enter">
-              {alerts.map((a) => (
-                <Row key={a.id} a={a} />
-              ))}
-            </ul>
+            <>
+              <ul className={`rows-enter ${all ? "max-h-[26rem] overflow-y-auto" : ""}`} data-testid="watcher-list">
+                {shown.map((a) => (
+                  <Row key={a.id} a={a} />
+                ))}
+              </ul>
+              {alerts.length > 3 && (
+                <button onClick={() => setAll(!all)} aria-expanded={all} className="flex w-full items-center justify-center gap-1.5 border-t border-line px-4 py-2.5 text-[0.75rem] text-muted hover:bg-raised/40 hover:text-fg" data-testid="watcher-more">
+                  {all ? t("watcher.less") : t("watcher.more", { count: alerts.length - 3 })}
+                  <ChevronDown size={14} className={`transition-transform ${all ? "rotate-180" : ""}`} />
+                </button>
+              )}
+            </>
           )}
         </div>
         {overlay && (

@@ -10,6 +10,7 @@ import {
   Cloud,
   Cpu,
   Download,
+  Eye,
   FolderOpen,
   Gamepad2,
   Globe,
@@ -28,6 +29,7 @@ import {
 } from "lucide-react";
 import { Button, Modal, Switch } from "../components/ui";
 import { relaunchElevated } from "../lib/app";
+import { loadWatcher, setAutostart, useWatcher } from "../lib/watcher";
 import { shortenPath, useFmt } from "../lib/format";
 import {
   disableRecommended,
@@ -397,6 +399,27 @@ function Summary() {
   );
 }
 
+/** DelphEye itself: it records only while it runs, so starting with Windows is the first thing here. */
+function SelfStart() {
+  const { t } = useTranslation();
+  const on = useWatcher((s) => s.autostart);
+  useEffect(() => {
+    if (on === null) loadWatcher().catch(() => {});
+  }, [on]);
+  return (
+    <div className={`flex items-center gap-3 rounded-card border p-4 ${on ? "border-line bg-surface" : "border-accent/40 bg-accent/5"}`} data-testid="self-start">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${on ? "bg-safe/10 text-safe" : "bg-accent/15 text-accent"}`}>
+        <Eye size={18} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[0.8125rem] font-medium">{t("startup.self.title")}</div>
+        <p className="text-[0.6875rem] leading-relaxed text-muted">{t(on ? "startup.self.on" : "startup.self.off")}</p>
+      </div>
+      <Switch on={!!on} onChange={() => setAutostart(!on).catch(() => {})} label={t("startup.self.title")} />
+    </div>
+  );
+}
+
 export function Startup() {
   const { t } = useTranslation();
   const fmt = useFmt();
@@ -437,6 +460,7 @@ export function Startup() {
 
   return (
     <div className="flex flex-col gap-4 pb-2">
+      <SelfStart />
       <Summary />
       {error && error.id === null && (
         <p className="px-1 text-[0.75rem] text-risk" role="alert">

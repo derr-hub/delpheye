@@ -159,6 +159,14 @@ impl Frame {
         (!clocks.is_empty()).then(|| clocks.iter().sum::<f64>() / clocks.len() as f64)
     }
 
+    /// The busiest core's load.
+    pub fn top_core_load(&self) -> Option<f64> {
+        self.sensors()
+            .filter(|(h, s)| h.kind == "Cpu" && s.kind == "Load" && (s.name == "CPU Core Max" || (s.name.starts_with("CPU Core #") && !s.name.contains("Thread"))))
+            .map(|(_, s)| s.value)
+            .reduce(f64::max)
+    }
+
     pub fn cpu_load(&self) -> Option<f64> {
         self.sensors()
             .find(|(h, s)| h.kind == "Cpu" && s.kind == "Load" && s.name == "CPU Total")

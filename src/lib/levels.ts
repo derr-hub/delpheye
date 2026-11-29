@@ -15,6 +15,8 @@ export interface Run {
   mem: number;
   disk: number;
   game: boolean;
+  /** When it was in front, [from, to]; the rest of the run it only stood open. Empty in records before 0.4.5. */
+  spans: [number, number][];
 }
 
 /** One minute under the programs: the Windows kernel and what it moved. */

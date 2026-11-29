@@ -29,6 +29,7 @@ import {
 import { Button, Card } from "../components/ui";
 import { LineChart, SERIES_COLORS, type Series } from "../components/LineChart";
 import { relaunchElevated } from "../lib/app";
+import { invoke } from "@tauri-apps/api/core";
 import { useFmt } from "../lib/format";
 import {
   ACPI_TEMP,
@@ -167,6 +168,7 @@ function CpuCard({ hw, frame }: { hw: Hardware; frame: Frame }) {
           hint={th?.tempSource === "acpi" ? t("monitor.acpiHint") : undefined}
         />
         <Reading label={t("monitor.load")} value={load !== null ? num(load, "Load") : null} />
+        {th?.topCore != null && <Reading label={t("monitor.topCore")} value={`${Math.round(th.topCore)} %`} hint={t("monitor.topCoreHint")} />}
       </div>
       {th && th.session.busy >= 30 && (
         <p className="mt-3 text-[0.6875rem] leading-relaxed text-muted" data-testid="throttle-session">
@@ -231,6 +233,30 @@ function BatteryCard({ hw }: { hw: Hardware }) {
   const design = find(hw, "Energy", "Designed Capacity");
   const full = find(hw, "Energy", "Fully-Charged Capacity", "Full Charged Capacity", "Full");
   const rate = find(hw, "Power", "Charge/Discharge Rate", "Charge Rate", "Discharge Rate");
+  // "Discharge Rate" counts up while the battery empties; the others are positive while it fills.
+  const watts = rate ? (/^Discharge/.test(rate.name) ? -rate.value : rate.value) : null;
+  const [power, setPower] = useState<{ mains: boolean | null; saver: boolean } | null>(null);
+  useEffect(() => {
+    const ask = () => invoke<{ mains: boolean | null; saver: boolean }>("power_status").then(setPower).catch(() => {});
+    ask();
+    const id = window.setInterval(ask, 5000);
+    return () => window.clearInterval(id);
+  }, []);
+  const level = charge?.value ?? null;
+  const story =
+    power?.mains === true
+      ? watts !== null && watts < -0.5
+        ? "drains"
+        : watts !== null && watts > 0.5
+          ? "charging"
+          : level !== null && level >= 99
+            ? "full"
+            : level !== null
+              ? "held"
+              : null
+      : power?.mains === false
+        ? "battery"
+        : null;
   const wear = design && full && design.value > 0 ? Math.max(0, (1 - full.value / design.value) * 100) : null;
   return (
     <Card title={t("monitor.battery")} icon={<Battery size={15} />}>
@@ -242,10 +268,16 @@ function BatteryCard({ hw }: { hw: Hardware }) {
         <Reading label={t("monitor.wear")} value={wear !== null ? num(wear, "Power").replace(" W", " %") : null} hint={t("monitor.wearHint")} />
         <Reading label={t("monitor.capacity")} value={full ? `${num(full.value, "Energy").replace(" mWh", "")}${design ? ` / ${num(design.value, "Energy")}` : ""}` : null} />
         <Reading
-          label={!rate || rate.value === 0 ? t("monitor.rate") : rate.value > 0 ? t("monitor.charging") : t("monitor.discharge")}
-          value={rate ? num(Math.abs(rate.value), "Power") : null}
+          label={watts === null || Math.abs(watts) < 0.05 ? t("monitor.rate") : watts > 0 ? t("monitor.charging") : t("monitor.discharge")}
+          value={watts !== null ? num(Math.abs(watts), "Power") : null}
+          hint={t("monitor.rateHint")}
         />
       </div>
+      {story && (
+        <p className={`mt-3 rounded-lg px-3 py-2 text-[0.6875rem] leading-relaxed ${story === "drains" ? "bg-warn/10 text-warn" : "bg-raised/60 text-muted"}`} data-testid="power-story">
+          {t(`monitor.supply.${story}`, { w: watts !== null ? Math.abs(watts).toFixed(1) : "—", level: level !== null ? Math.round(level) : "—" })}
+        </p>
+      )}
     </Card>
   );
 }

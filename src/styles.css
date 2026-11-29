@@ -350,3 +350,11 @@ html.light .reveal::before {
     animation: shimmer 1.6s linear infinite;
   }
 }
+
+/* A game in front: nothing here moves, so the window costs the game nothing. */
+html.calm *,
+html.calm *::before,
+html.calm *::after {
+  animation-play-state: paused !important;
+  transition: none !important;
+}

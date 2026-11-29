@@ -25,6 +25,8 @@ export interface Throttle {
   speed: number | null;
   mhz: number | null;
   peakMhz: number | null;
+  /** The busiest single core, percent. */
+  topCore: number | null;
   load: number | null;
   temp: number | null;
   tempSource: "sensor" | "acpi" | null;

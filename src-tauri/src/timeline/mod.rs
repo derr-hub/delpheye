@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 const MINUTE_DAYS: i64 = 14;
 const QUARTER_DAYS: i64 = 400;
@@ -41,7 +41,8 @@ const SCHEMA: &str = "
         cpu REAL, ram REAL, cpu_temp REAL, cpu_temp_max REAL, gpu REAL, gpu_temp REAL,
         rx INTEGER, tx INTEGER, free_mb INTEGER,
         hot INTEGER NOT NULL DEFAULT 0,  -- minutes spent throttling
-        top TEXT                     -- the program that used the processor most
+        top TEXT,                    -- the program that used the processor most
+        fps REAL, fps_low REAL       -- frames a second of the game in front: average, the worst second
     );
     CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY,
@@ -63,7 +64,7 @@ const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS runs (
         start INTEGER NOT NULL, end INTEGER NOT NULL, name TEXT NOT NULL, exe TEXT NOT NULL,
         title TEXT, company TEXT, front INTEGER NOT NULL, cpu REAL NOT NULL, mem INTEGER NOT NULL,
-        disk INTEGER NOT NULL, game INTEGER NOT NULL, PRIMARY KEY (exe, start)
+        disk INTEGER NOT NULL, game INTEGER NOT NULL, spans TEXT, PRIMARY KEY (exe, start)
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS runs_end ON runs (end);
     CREATE TABLE IF NOT EXISTS deep (
@@ -127,6 +128,8 @@ pub struct Reading {
     pub free_mb: Option<i64>,
     pub hot: i64,
     pub top: Option<String>,
+    pub fps: Option<f64>,
+    pub fps_low: Option<f64>,
 }
 
 // ───────────────────────── storage ─────────────────────────
@@ -237,7 +240,8 @@ impl Timeline {
                         SUM(gpu * n) / SUM(CASE WHEN gpu IS NOT NULL THEN n END),
                         MAX(gpu_temp), CAST(AVG(rx) AS INTEGER), CAST(AVG(tx) AS INTEGER), MIN(free_mb), SUM(hot),
                         (SELECT b.top FROM minutes b WHERE b.t >= (minutes.t / 900) * 900 AND b.t < (minutes.t / 900) * 900 + 900 AND b.top IS NOT NULL
-                         GROUP BY b.top ORDER BY COUNT(*) DESC LIMIT 1)
+                         GROUP BY b.top ORDER BY COUNT(*) DESC LIMIT 1),
+                        SUM(fps * n) / SUM(CASE WHEN fps IS NOT NULL THEN n END), MIN(fps_low)
                      FROM minutes WHERE t < ?1 GROUP BY t / 900 HAVING COUNT(*) > 1",
                 )?;
                 q.query_map([fold], reading)?.collect::<rusqlite::Result<_>>()?
@@ -280,7 +284,7 @@ impl Timeline {
     fn readings(&self, from: i64, to: i64) -> Vec<Reading> {
         let mut v: Vec<Reading> = self
             .with(|db| {
-                let mut q = db.prepare("SELECT t, n, cpu, ram, cpu_temp, cpu_temp_max, gpu, gpu_temp, rx, tx, free_mb, hot, top FROM minutes WHERE t >= ?1 AND t < ?2 ORDER BY t")?;
+                let mut q = db.prepare("SELECT t, n, cpu, ram, cpu_temp, cpu_temp_max, gpu, gpu_temp, rx, tx, free_mb, hot, top, fps, fps_low FROM minutes WHERE t >= ?1 AND t < ?2 ORDER BY t")?;
                 q.query_map([from, to], reading)?.collect()
             })
             .unwrap_or_default();
@@ -328,19 +332,25 @@ fn merge(group: &[Reading], step: i64) -> Option<Reading> {
         free_mb: group.iter().filter_map(|r| r.free_mb).min(),
         hot: group.iter().map(|r| r.hot).sum(),
         top: tops.into_iter().max_by_key(|(_, n)| *n).map(|(t, _)| t.to_string()),
+        fps: mean(|r| r.fps),
+        fps_low: group.iter().filter_map(|r| r.fps_low).fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.min(b)))),
     })
 }
 
 fn prepare(db: Connection) -> rusqlite::Result<Connection> {
     db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;")?;
     db.execute_batch(SCHEMA)?;
+    // Columns added in later versions; a database that has them already says so, and that is fine.
+    for (table, column) in [("minutes", "fps REAL"), ("minutes", "fps_low REAL"), ("runs", "spans TEXT")] {
+        let _ = db.execute(&format!("ALTER TABLE {table} ADD COLUMN {column}"), []);
+    }
     Ok(db)
 }
 
 fn insert(db: &Connection, r: &Reading) -> rusqlite::Result<usize> {
     db.execute(
-        "INSERT OR REPLACE INTO minutes (t, n, cpu, ram, cpu_temp, cpu_temp_max, gpu, gpu_temp, rx, tx, free_mb, hot, top) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-        params![r.t, r.n, r.cpu, r.ram, r.cpu_temp, r.cpu_temp_max, r.gpu, r.gpu_temp, r.rx, r.tx, r.free_mb, r.hot, r.top],
+        "INSERT OR REPLACE INTO minutes (t, n, cpu, ram, cpu_temp, cpu_temp_max, gpu, gpu_temp, rx, tx, free_mb, hot, top, fps, fps_low) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+        params![r.t, r.n, r.cpu, r.ram, r.cpu_temp, r.cpu_temp_max, r.gpu, r.gpu_temp, r.rx, r.tx, r.free_mb, r.hot, r.top, r.fps, r.fps_low],
     )
 }
 
@@ -359,6 +369,8 @@ fn reading(r: &rusqlite::Row) -> rusqlite::Result<Reading> {
         free_mb: r.get(10)?,
         hot: r.get(11)?,
         top: r.get(12)?,
+        fps: r.get(13)?,
+        fps_low: r.get(14)?,
     })
 }
 
@@ -372,6 +384,9 @@ struct Minute {
     rx: f64,
     tx: f64,
     busiest: HashMap<String, f32>,
+    fps: f64,
+    fps_n: u32,
+    fps_low: Option<f64>,
 }
 
 static MINUTE: Mutex<Option<Minute>> = Mutex::new(None);
@@ -387,6 +402,12 @@ pub fn note(cpu: f32, ram: f64, rx: u64, tx: u64, busiest: Option<(String, f32)>
     m.tx += tx as f64;
     if let Some((name, load)) = busiest {
         *m.busiest.entry(name).or_default() += load;
+    }
+    // Frames of the game in front, when DelphEye may count them: kept even when the island cannot be seen.
+    if let Some(f) = crate::overlay::fps::current() {
+        m.fps += f.fps;
+        m.fps_n += 1;
+        m.fps_low = Some(m.fps_low.map_or(f.fps, |l: f64| l.min(f.fps)));
     }
 }
 
@@ -418,6 +439,9 @@ pub fn minute(app: &AppHandle, cpu_temp: Option<f64>, gpu_temp: Option<f64>, gpu
         free_mb: free.map(|b| (b / 1_048_576) as i64),
         hot: hot as i64,
         top,
+        // Only a minute mostly spent in a game says what the game ran at.
+        fps: (m.fps_n >= 20).then(|| tenth(m.fps / m.fps_n as f64)),
+        fps_low: m.fps_low.filter(|_| m.fps_n >= 20).map(tenth),
     };
     if let Some(d) = deep::sample(now()) {
         line.deep.lock().unwrap().push(d);
@@ -432,12 +456,19 @@ pub fn minute(app: &AppHandle, cpu_temp: Option<f64>, gpu_temp: Option<f64>, gpu
 // ───────────────────────── the recorder ─────────────────────────
 
 /// Which programs work now; called every few seconds.
+static CALM: AtomicBool = AtomicBool::new(false);
+
 pub fn programs_look(app: &AppHandle) {
     let Some(line) = app.try_state::<Timeline>() else { return };
     if line.off() {
         return;
     }
     let (front, full) = (programs::front(), full_screen());
+    // A game in front: the main window goes still so it takes nothing from the game.
+    let calm = full && front.is_some_and(|p| p != std::process::id());
+    if CALM.swap(calm, Ordering::SeqCst) != calm {
+        let _ = app.emit("calm", calm);
+    }
     let ended = crate::processes::peek(|s| programs::with(|t| t.look(s, front, full, now())));
     if !ended.is_empty() {
         line.runs.lock().unwrap().extend(ended);
@@ -466,6 +497,8 @@ pub fn start(app: AppHandle) {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
         }
+        // Frames are counted for the line too, not only for the island.
+        crate::overlay::fps::start();
         std::thread::sleep(Duration::from_secs(90));
         let line = app.state::<Timeline>();
         let (mut flushed, mut looked, mut tidied) = (Instant::now(), None::<Instant>, None::<Instant>);
@@ -770,6 +803,8 @@ mod tests {
             free_mb: Some(36_123),
             hot: 0,
             top: Some("chrome.exe".into()),
+            fps: None,
+            fps_low: None,
         };
         {
             let mut p = line.pending.lock().unwrap();

@@ -18,6 +18,8 @@ export interface Reading {
   freeMb: number | null;
   hot: number;
   top: string | null;
+  fps: number | null;
+  fpsLow: number | null;
 }
 
 export interface TimelineEvent {
@@ -82,6 +84,7 @@ export const TRACKS = [
   { id: "ram", color: "#2bb39a", max: 100, unit: "%", get: (r: Reading) => r.ram },
   { id: "gpu", color: "#9b6be0", max: 100, unit: "%", get: (r: Reading) => r.gpu },
   { id: "temp", color: "#f0772e", max: 105, unit: " °C", get: (r: Reading) => r.cpuTempMax ?? r.cpuTemp },
+  { id: "fps", color: "#d9b23a", max: 240, unit: " FPS", get: (r: Reading) => r.fps },
 ] as const;
 export type TrackId = (typeof TRACKS)[number]["id"];
 
@@ -319,5 +322,54 @@ export function awake(all: TimelineEvent[], now: number): { from: number; to: nu
     }
   }
   if (since !== null) out.push({ from: since, to: now });
+  return out;
+}
+
+/** How serious a failure is: it stops the computer, it is getting worse, or it is a nuisance. */
+export type Severity = "critical" | "rising" | "minor";
+export const SEVERITY: Record<Severity, string> = { critical: "#e5484d", rising: "#e8922d", minor: "#8a6a72" };
+const SEV_ORDER: Severity[] = ["minor", "rising", "critical"];
+export const worst = (a: Severity, b: Severity): Severity => (SEV_ORDER.indexOf(a) >= SEV_ORDER.indexOf(b) ? a : b);
+
+/**
+ * The computer going down is always critical; a drive dropping out is a warning that becomes critical when
+ * it repeats. A program or service crashing is a nuisance, unless it happens more and more often: then it
+ * may become a real problem. Judged only from what came before each event, never from what came after.
+ */
+export function severities(all: TimelineEvent[]): Map<string, Severity> {
+  const out = new Map<string, Severity>();
+  const byId = new Map<string, number[]>();
+  const key = (e: TimelineEvent) => `${e.kind}|${e.name}`;
+  for (const e of all) if (["appcrash", "hang", "svccrash", "io", "crash", "alert"].includes(e.kind)) byId.set(key(e), [...(byId.get(key(e)) ?? []), e.t]);
+  for (const v of byId.values()) v.sort((a, b) => a - b);
+  const DAY = 86_400;
+  for (const e of all) {
+    const times = byId.get(key(e));
+    if (!times) continue;
+    const within = (from: number, to: number) => times.filter((t) => t > from && t <= to).length;
+    if (e.kind === "crash") out.set(e.id, "critical");
+    else if (e.kind === "io") out.set(e.id, within(e.t - 30 * DAY, e.t) >= 3 ? "critical" : "rising");
+    else if (e.kind === "alert") out.set(e.id, "rising");
+    else {
+      const week = within(e.t - 7 * DAY, e.t);
+      const before = within(e.t - 35 * DAY, e.t - 7 * DAY) / 4;
+      // More this week than usual, and clearly so: a daily nuisance that stays daily is not rising.
+      out.set(e.id, week >= 3 && week >= before * 2 + 1 ? "rising" : "minor");
+    }
+  }
+  return out;
+}
+
+/** Failures that come back day after day: shown as one strip instead of a wall of blocks. */
+export function repeaters(events: TimelineEvent[], sev: Map<string, Severity>, from: number, to: number): Map<string, TimelineEvent[]> {
+  const out = new Map<string, TimelineEvent[]>();
+  const inView = events.filter((e) => e.t >= from && e.t <= to && sev.get(e.id) === "minor");
+  const days = new Map<string, Set<number>>();
+  for (const e of inView) {
+    const k = `${e.kind}|${e.name}`;
+    out.set(k, [...(out.get(k) ?? []), e]);
+    days.set(k, (days.get(k) ?? new Set()).add(Math.floor(e.t / 86_400)));
+  }
+  for (const [k, v] of [...out]) if ((days.get(k)?.size ?? 0) < 4 || v.length < 4) out.delete(k);
   return out;
 }

@@ -180,6 +180,7 @@ pub fn run() {
             startup::startup_remove,
             startup::startup_revert,
             monitor::monitor_status,
+            monitor::power_status,
             monitor::monitor_history,
             monitor::health_quick,
             monitor::stability_run,

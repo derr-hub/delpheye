@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AnimatePresence,
   MotionConfig,
@@ -167,17 +167,24 @@ function App() {
     // The overlay's "open DelphEye" can ask for a page.
     if ("__TAURI_INTERNALS__" in window)
       listen<Page>("navigate", ({ payload }) => go(payload));
+    // A game fills the screen: everything that moves here stops, and slow refreshes wait.
+    if ("__TAURI_INTERNALS__" in window)
+      listen<boolean>("calm", ({ payload }) => {
+        document.documentElement.classList.toggle("calm", payload);
+        setCalm(payload);
+      });
     // A quiet look for a newer release, at most once a day.
     window.setTimeout(() => checkForUpdate(true), 8000);
   }, []);
 
+  const [calm, setCalm] = useState(false);
   useEffect(() => {
     main.current?.scrollTo({ top: 0 });
   }, [page]);
 
   return (
     // reducedMotion="user" honours the Windows "animation effects" setting.
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion={calm ? "always" : "user"}>
       <div className="flex h-full flex-col">
         <TitleBar />
         <div className="flex min-h-0 flex-1">

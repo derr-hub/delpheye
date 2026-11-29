@@ -63,7 +63,13 @@ pub struct Throttle {
     pub firmware_cap: Option<f64>,
     pub on_battery: bool,
     pub session: Session,
+    /// The busiest single core, percent: a game is held back by one core long before the whole processor is busy.
+    pub top_core: Option<f64>,
 }
+
+/// Under load the average core should not fall far below the clock Windows calls nominal; much lower is a limit,
+/// even when the session never saw anything better.
+const BELOW_NOMINAL: f64 = 0.6;
 
 #[derive(Default)]
 pub struct Tracker {
@@ -90,7 +96,10 @@ impl Tracker {
         if let (true, Some(mhz)) = (busy, mhz) {
             self.busy.push_back((now, mhz));
         }
-        let peak = self.busy.iter().map(|(_, m)| *m).reduce(f64::max);
+        // The best seen lately, but never less than the nominal clock: a processor held back the whole session
+        // would otherwise look "at its best".
+        let nominal = frame.windows.as_ref().and_then(|w| w.nominal_mhz).filter(|m| *m > 0.0);
+        let peak = self.busy.iter().map(|(_, m)| *m).reduce(f64::max).map(|p| nominal.map_or(p, |n| p.max(n * BELOW_NOMINAL / HELD_BACK)));
         let speed = match (mhz, peak) {
             (Some(m), Some(p)) if p > 0.0 => Some((m / p * 100.0).min(100.0)),
             _ => None,
@@ -130,6 +139,7 @@ impl Tracker {
             firmware_cap,
             on_battery: frame.on_battery(),
             session: self.session.clone(),
+            top_core: frame.top_core_load(),
         }
     }
 }
@@ -184,6 +194,14 @@ mod tests {
         capped.windows.as_mut().unwrap().zones[0].passive = Some(60.0);
         let r = t.update(&capped);
         assert_eq!((r.state, r.firmware_cap), (State::Thermal, Some(60.0)));
+    }
+
+    #[test]
+    fn held_back_from_the_start_is_still_held() {
+        let mut t = Tracker::default();
+        // Half the nominal clock from the very first second, hot: the session's "best" is no yardstick.
+        let r = t.update(&frame(1, 50.0, 80.0, 96.0));
+        assert_eq!(r.state, State::Thermal, "{r:?}");
     }
 
     #[test]

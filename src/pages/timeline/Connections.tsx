@@ -10,7 +10,7 @@ import { useWidth } from "./Board";
 import { EventCard, EventRow } from "./Cards";
 import { SearchResult, SearchSteps } from "./Search";
 import { Levels } from "./Levels";
-import { direction, exceptionOf, type Picture } from "../../lib/levels";
+import { direction, exceptionOf, loadDeep, loadRuns, type Picture } from "../../lib/levels";
 
 interface Node {
   id: string;
@@ -29,6 +29,8 @@ interface Node {
   depth: number;
 }
 
+/** Shared traits that point somewhere without settling it. */
+const SOFT: string[] = ["hour", "program", "versions", "manyPlaces", "together", "chain"];
 const COL = 122;
 const TOP = 58;
 const HEIGHT = 600;
@@ -150,7 +152,7 @@ export function Connections({ all, start }: { all: TimelineEvent[]; start: Timel
       top.children.push(n);
     }
     const shared = finding?.conditions.filter((c) => c.id !== "normal") ?? [];
-    for (const c of shared) top.children.push(node({ id: `s${c.id}`, kind: "state", title: t(`timeline.search.short.${c.id}`, c.values ?? {}), sub: t("timeline.search.times", { n: c.values?.n ?? 0, of: c.values?.of ?? 0 }), color: c.id === "hour" || c.id === "program" ? "#2d7fd3" : "#d8434a", level: c.id === "hour" || c.id === "program" ? "possible" : "likely", parent: root.id }));
+    for (const c of shared) top.children.push(node({ id: `s${c.id}`, kind: "state", title: t(`timeline.search.short.${c.id}`, c.values ?? {}), sub: t("timeline.search.times", { n: c.values?.n ?? 0, of: c.values?.of ?? 0 }), color: SOFT.includes(c.id) ? "#2d7fd3" : "#d8434a", level: SOFT.includes(c.id) ? "possible" : "likely", parent: root.id }));
     // What is certain: the mechanism, and the place in the code it happened at.
     if (finding && pic) {
       const ex = exceptionOf(pic.detail);
@@ -192,6 +194,8 @@ export function Connections({ all, start }: { all: TimelineEvent[]; start: Timel
       const f = await investigate(root, all, {
         readings: loadReadings,
         maker: (path) => invoke<Maker | null>("timeline_module", { path }).catch(() => null),
+        runs: loadRuns,
+        deep: loadDeep,
         now: Math.floor(Date.now() / 1000),
         onStep: async (p) => {
           if (mine !== run.current) return;

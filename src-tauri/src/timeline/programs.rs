@@ -49,7 +49,12 @@ pub struct Run {
     /// Read and written, MB.
     pub disk: i64,
     pub game: bool,
+    /// When it was in front, as [from, to]: the rest of the run it only stood open.
+    pub spans: Vec<[i64; 2]>,
 }
+
+/// More than this many spans: the shortest gaps are closed, so a long day stays small.
+const SPANS: usize = 240;
 
 #[derive(Default, Clone)]
 struct Live {
@@ -63,6 +68,7 @@ struct Live {
     n: u32,
     mem: u64,
     disk: f64,
+    spans: Vec<[i64; 2]>,
 }
 
 #[derive(Default)]
@@ -97,6 +103,7 @@ impl Live {
             mem: (self.mem / 1_048_576) as i64,
             disk: (self.disk / 1_048_576.0) as i64,
             game: in_game_folder(&self.exe) || self.full >= 120,
+            spans: self.spans.clone(),
         }
     }
 }
@@ -142,6 +149,16 @@ impl Tracker {
             l.disk += sum.disk * passed as f64;
             if sum.front {
                 l.front += passed;
+                // A look missed or two is still the same sitting.
+                match l.spans.last_mut() {
+                    Some(s) if at - s[1] <= 3 * EVERY => s[1] = at,
+                    _ => l.spans.push([at - passed.min(EVERY), at]),
+                }
+                if l.spans.len() > SPANS {
+                    let i = (1..l.spans.len()).min_by_key(|&i| l.spans[i][0] - l.spans[i - 1][1]).unwrap_or(1);
+                    l.spans[i - 1][1] = l.spans[i][1];
+                    l.spans.remove(i);
+                }
                 if full {
                     l.full += passed;
                 }
@@ -183,18 +200,22 @@ pub fn front() -> Option<u32> {
     }
 }
 
+fn spans(r: &Run) -> String {
+    serde_json::to_string(&r.spans).unwrap_or_default()
+}
+
 pub fn save(db: &Connection, runs: &[Run]) -> rusqlite::Result<()> {
     let tx = db.unchecked_transaction()?;
     for r in runs {
         let known = tx.execute(
-            "UPDATE runs SET end = ?3, front = ?4, cpu = ?5, mem = ?6, disk = ?7, game = ?8 WHERE exe = ?1 AND start = ?2",
-            params![r.exe, r.start, r.end, r.front, r.cpu, r.mem, r.disk, r.game],
+            "UPDATE runs SET end = ?3, front = ?4, cpu = ?5, mem = ?6, disk = ?7, game = ?8, spans = ?9 WHERE exe = ?1 AND start = ?2",
+            params![r.exe, r.start, r.end, r.front, r.cpu, r.mem, r.disk, r.game, spans(r)],
         )?;
         if known == 0 {
             let f = crate::startup::fileinfo::inspect(Path::new(&r.exe), false);
             tx.execute(
-                "INSERT INTO runs (start, end, name, exe, title, company, front, cpu, mem, disk, game) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                params![r.start, r.end, r.name, r.exe, f.description, f.company, r.front, r.cpu, r.mem, r.disk, r.game],
+                "INSERT INTO runs (start, end, name, exe, title, company, front, cpu, mem, disk, game, spans) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                params![r.start, r.end, r.name, r.exe, f.description, f.company, r.front, r.cpu, r.mem, r.disk, r.game, spans(r)],
             )?;
         }
     }
@@ -202,7 +223,7 @@ pub fn save(db: &Connection, runs: &[Run]) -> rusqlite::Result<()> {
 }
 
 pub fn load(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Run>> {
-    db.prepare("SELECT start, end, name, exe, title, company, front, cpu, mem, disk, game FROM runs WHERE end >= ?1 AND start < ?2 ORDER BY start")?
+    db.prepare("SELECT start, end, name, exe, title, company, front, cpu, mem, disk, game, spans FROM runs WHERE end >= ?1 AND start < ?2 ORDER BY start")?
         .query_map([from, to], |r| {
             Ok(Run {
                 start: r.get(0)?,
@@ -216,6 +237,7 @@ pub fn load(db: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Run>> {
                 mem: r.get(8)?,
                 disk: r.get(9)?,
                 game: r.get(10)?,
+                spans: r.get::<_, Option<String>>(11)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default(),
             })
         })?
         .collect()
@@ -240,6 +262,19 @@ mod tests {
         let ended = t.look(&[], None, false, 60 + GONE + 5);
         assert_eq!(ended.len(), 1);
         assert_eq!((ended[0].name.as_str(), ended[0].start, ended[0].end, ended[0].cpu, ended[0].front, ended[0].game), ("editor.exe", 0, 60, 2.0, 60, false));
+        assert_eq!(ended[0].spans, vec![[0, 60]]);
+    }
+
+    #[test]
+    fn open_is_not_used() {
+        let mut t = Tracker::default();
+        let list = [s(1, "chat.exe", 1.0), s(2, "editor.exe", 1.0)];
+        for i in 0..60 {
+            let front = if (10..20).contains(&i) || (40..45).contains(&i) { 1 } else { 2 };
+            t.look(&list, Some(front), false, i * EVERY);
+        }
+        let chat = t.going().into_iter().find(|r| r.name == "chat.exe").unwrap();
+        assert_eq!(chat.spans, vec![[45, 95], [195, 220]]);
     }
 
     #[test]

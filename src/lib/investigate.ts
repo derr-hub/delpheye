@@ -1,3 +1,4 @@
+import type { CrashDetail, Deep, Run } from "./levels";
 import { GIANTS, akin, causes, words, type Cause, type Level, type Reading, type TimelineEvent } from "./timeline";
 
 /** A fact found by the search. `values` fill the sentence. */
@@ -22,7 +23,16 @@ export interface Proof {
     | "program"
     | "windowsModule"
     | "foreignModule"
-    | "unknownModule";
+    | "unknownModule"
+    | "samePlace"
+    | "manyPlaces"
+    | "versions"
+    | "afterWake"
+    | "onBattery"
+    | "commit"
+    | "together"
+    | "chain"
+    | "quietState";
   values?: Record<string, string | number>;
 }
 
@@ -57,7 +67,7 @@ export interface Finding {
   measured: number;
 }
 
-export const STEPS = ["wide", "repeat", "beforeAfter", "conditions", "pattern", "module"] as const;
+export const STEPS = ["wide", "repeat", "beforeAfter", "conditions", "pattern", "place", "state", "together", "module"] as const;
 export type StepId = (typeof STEPS)[number];
 export interface Progress {
   step: StepId;
@@ -68,6 +78,9 @@ export interface Progress {
 export interface Sources {
   readings: (from: number, to: number, step: number) => Promise<Reading[]>;
   maker: (path: string) => Promise<Maker | null>;
+  /** Programs at work and the kernel's minutes; without them those checks are skipped, not guessed. */
+  runs?: (from: number, to: number) => Promise<Run[]>;
+  deep?: (from: number, to: number) => Promise<Deep[]>;
   now: number;
   /** Called as each check finishes. */
   onStep?: (p: Progress) => void | Promise<void>;
@@ -203,7 +216,91 @@ export async function investigate(problem: TimelineEvent, all: TimelineEvent[], 
   conditions.push(...patterns);
   await say("pattern", patterns, siblings.length);
 
-  // 6. Whose file crashed.
+  // 6. The place in the code and the version: the same instruction each time is one particular mistake.
+  const placeFound: Proof[] = [];
+  const details = siblings.map((x) => detailOf(x)).filter((d): d is CrashDetail => !!d);
+  if (details.length >= 2) {
+    const places = new Map<string, number>();
+    for (const d of details) places.set(`${d.code}@${d.offset}`, (places.get(`${d.code}@${d.offset}`) ?? 0) + 1);
+    const [where, n] = [...places].sort((a, b) => b[1] - a[1])[0];
+    if (n >= 2 && n / details.length >= 0.6) placeFound.push({ id: "samePlace", values: { n, of: details.length, at: where.split("@")[1] } });
+    else if (places.size >= 3) placeFound.push({ id: "manyPlaces", values: { n: places.size, of: details.length } });
+    const versions = new Map<string, number>();
+    for (const d of details) if (d.appVersion) versions.set(d.appVersion, (versions.get(d.appVersion) ?? 0) + 1);
+    if (versions.size >= 2) placeFound.push({ id: "versions", values: { list: [...versions].slice(0, 4).map(([v, k]) => `${v} (${k})`).join(", "), n: versions.size } });
+  }
+  conditions.push(...placeFound);
+  await say("place", placeFound, details.length);
+
+  // 7. What state the computer was in: just woken, on battery, out of memory.
+  const state: Proof[] = [];
+  const woke = sample.filter((x) => all.some((e) => e.kind === "power" && ["wake", "boot"].includes(e.name) && e.t <= x.t && x.t - e.t <= 600)).length;
+  // Waking up is ordinary several times a day; it counts only when nearly every crash follows it.
+  if (sample.length >= 2 && woke / sample.length >= 0.7) state.push({ id: "afterWake", values: { n: woke, of: sample.length } });
+  let deepSeen = 0;
+  if (src.deep) {
+    let battery = 0, full = 0;
+    for (const x of sample) {
+      const ds = await src.deep(x.t - 180, x.t + 60).catch(() => [] as Deep[]);
+      const d = ds.reduce<Deep | null>((b, y) => (!b || Math.abs(y.t - x.t) < Math.abs(b.t - x.t) ? y : b), null);
+      if (!d) continue;
+      deepSeen++;
+      if (d.mains === false) battery++;
+      if ((d.commit ?? 0) >= 90) full++;
+    }
+    if (deepSeen >= 2) {
+      const usualDeep = await src.deep(src.now - 7 * DAY, src.now).catch(() => [] as Deep[]);
+      const share = (f: (d: Deep) => boolean) => (usualDeep.length ? usualDeep.filter(f).length / usualDeep.length : 1);
+      if (battery / deepSeen >= 0.7 && share((d) => d.mains === false) <= 0.4) state.push({ id: "onBattery", values: { n: battery, of: deepSeen } });
+      if (full / deepSeen >= 0.6 && share((d) => (d.commit ?? 0) >= 90) <= 0.2) state.push({ id: "commit", values: { n: full, of: deepSeen } });
+    }
+  }
+  if (!state.length && deepSeen >= 2) state.push({ id: "quietState", values: { n: deepSeen } });
+  conditions.push(...state.filter((p) => p.id !== "quietState"));
+  await say("state", state, Math.max(deepSeen, sample.length));
+
+  // 8. What ran alongside, and what went wrong just before: a program open at every crash, a chain of failures.
+  const together: Proof[] = [];
+  if (src.runs && sample.length >= 3) {
+    const open = new Map<string, { n: number; name: string }>();
+    const runs = await src.runs(sample[0].t - 60, sample[sample.length - 1].t + 60).catch(() => [] as Run[]);
+    let seen = 0;
+    for (const x of sample) {
+      const at = runs.filter((r) => r.start <= x.t && r.end >= x.t - 30);
+      if (!at.length) continue;
+      seen++;
+      for (const r of new Set(at.map((r) => r.exe.toLowerCase()))) {
+        const one = at.find((y) => y.exe.toLowerCase() === r)!;
+        open.set(r, { n: (open.get(r)?.n ?? 0) + 1, name: one.title || one.name });
+      }
+    }
+    if (seen >= 3) {
+      // Open at nearly every crash, but not at most other times: a program that always runs says nothing.
+      const usualRuns = await src.runs(src.now - 14 * DAY, src.now).catch(() => [] as Run[]);
+      const moments = Array.from({ length: 40 }, (_, i) => src.now - 14 * DAY + ((i + 0.5) * 14 * DAY) / 40);
+      const awake = moments.filter((m) => usualRuns.some((r) => r.start <= m && r.end >= m));
+      const own = problem.name.toLowerCase().replace(/\.exe$/, "");
+      for (const [exe, { n, name }] of [...open].sort((a, b) => b[1].n - a[1].n)) {
+        if (n / seen < 0.7 || exe.includes(own)) continue;
+        const usual = awake.length >= 8 ? awake.filter((m) => usualRuns.some((r) => r.exe.toLowerCase() === exe && r.start <= m && r.end >= m)).length / awake.length : 1;
+        if (usual <= 0.35) together.push({ id: "together", values: { name, n, of: seen } });
+        if (together.length >= 2) break;
+      }
+    }
+  }
+  const before = new Map<string, { n: number; e: TimelineEvent }>();
+  const PROBLEMS = ["appcrash", "hang", "svccrash", "io", "alert", "crash"];
+  for (const x of sample) {
+    const near = all.filter((e) => PROBLEMS.includes(e.kind) && identity(e) !== identity(problem) && e.t <= x.t && x.t - e.t <= 600);
+    for (const id of new Set(near.map(identity))) before.set(id, { n: (before.get(id)?.n ?? 0) + 1, e: near.find((e) => identity(e) === id)! });
+  }
+  for (const { n, e } of [...before.values()].sort((a, b) => b.n - a.n).slice(0, 2)) {
+    if (n >= 2 && n / sample.length >= 0.6) together.push({ id: "chain", values: { name: e.name, n, of: sample.length } });
+  }
+  conditions.push(...together);
+  await say("together", together, sample.length);
+
+  // 9. Whose file crashed.
   let maker: Maker | null = null;
   const path = problem.kind === "appcrash" || problem.kind === "hang" ? problem.was : null;
   const found: Proof[] = [];
@@ -245,11 +342,25 @@ export function advice(problem: TimelineEvent, f: Finding): string[] {
   const out: string[] = [];
   const top = f.suspects[0];
   if (f.conditions.some((c) => c.id === "hot")) out.push("cool");
-  if (f.conditions.some((c) => c.id === "ram")) out.push("memory");
+  if (f.conditions.some((c) => c.id === "ram" || c.id === "commit")) out.push("memory");
+  if (f.conditions.some((c) => c.id === "afterWake")) out.push("wake");
+  if (f.conditions.some((c) => c.id === "onBattery")) out.push("battery");
+  if (f.conditions.some((c) => c.id === "chain")) out.push("chain");
+  if (f.conditions.some((c) => c.id === "together")) out.push("together");
+  if (f.conditions.some((c) => c.id === "samePlace")) out.push("samePlace");
   if (top && top.level !== "timing") out.push(top.cause.e.kind === "driver" ? "rollDriver" : top.cause.e.kind === "update" ? "removeUpdate" : "removeProgram");
   if (problem.kind === "appcrash" && f.maker?.exists && !f.maker.windows) out.push("updateMaker");
   if (problem.kind === "appcrash" && !out.length) out.push("reinstall");
   if (problem.kind === "crash" && !out.length) out.push("stability");
   if (f.siblings < 3 || !f.measured) out.push("wait");
-  return out.slice(0, 4);
+  return out.slice(0, 5);
+}
+
+function detailOf(e: TimelineEvent): CrashDetail | null {
+  if (!e.detail) return null;
+  try {
+    return JSON.parse(e.detail) as CrashDetail;
+  } catch {
+    return null;
+  }
 }

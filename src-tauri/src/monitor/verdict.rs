@@ -33,7 +33,7 @@ pub struct Verdict {
 }
 
 const HEARTBEAT: &str = "heartbeat.json";
-const KEEP: usize = 240;
+const KEEP: usize = 600;
 
 fn file() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("com.delpheye.app").join(HEARTBEAT))

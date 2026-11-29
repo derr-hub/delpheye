@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AppWindow, Gamepad2, Power } from "lucide-react";
 import type { Run } from "../../lib/levels";
-import { LANES, TRACKS, awake, causes, isProblem, iconOf, laneOf, titleOf, type LaneId, type Level, type Reading, type TimelineEvent, type TrackId } from "../../lib/timeline";
+import { LANES, SEVERITY, TRACKS, awake, causes, isProblem, iconOf, laneOf, repeaters, severities, titleOf, worst, type LaneId, type Severity, type Level, type Reading, type TimelineEvent, type TrackId } from "../../lib/timeline";
 
 export interface View {
   from: number;
@@ -62,6 +62,10 @@ interface Group {
   end: number;
   w: number;
   y: number;
+  /** How serious the worst of it is, for failures. */
+  sev?: Severity;
+  /** The same failure day after day, drawn as one strip. */
+  repeat?: boolean;
 }
 
 const LINK: Record<Level, { color: string; dash?: string }> = { likely: { color: "#ef5a60" }, possible: { color: "#f0a04b", dash: "7 5" }, timing: { color: "#8b95a5", dash: "2 5" } };
@@ -250,14 +254,24 @@ export function Board({
     [readings, step],
   );
 
+  const sev = useMemo(() => severities(events), [events]);
   /** Events of a lane as blocks: each starts at its moment; close ones share a block. */
   const groups = useMemo(() => {
     const out: Group[] = [];
+    // Over more than two days, a nuisance that comes back daily is one strip, not a wall of blocks.
+    const strips = span > 2 * 86_400 ? repeaters(events, sev, view.from - span * 0.1, view.to) : new Map<string, TimelineEvent[]>();
+    const striped = new Set([...strips.values()].flat().map((e) => e.id));
     for (const row of rows.ln) {
       if (!row.on || empty.has(row.l.id)) continue;
+      if (row.l.id === "crash")
+        for (const items of strips.values()) {
+          const a = x(items[0].t);
+          const z = x(items[items.length - 1].t);
+          out.push({ lane: "crash", items, x: a, end: z, w: Math.max(30, z - a + 30), y: row.y, sev: "minor", repeat: true });
+        }
       const mine: Group[] = [];
       for (const e of events) {
-        if (laneOf(e).id !== row.l.id || e.t < view.from - span * 0.1 || e.t > view.to) continue;
+        if (laneOf(e).id !== row.l.id || e.t < view.from - span * 0.1 || e.t > view.to || striped.has(e.id)) continue;
         const px = x(e.t);
         const g = mine[mine.length - 1];
         if (g && px - g.end < 36) {
@@ -269,12 +283,13 @@ export function Board({
         const room = (mine[i + 1]?.x ?? w + 40) - g.x - 12;
         const text = (g.items.length > 1 ? `${titleOf(g.items[0], t)} +${g.items.length - 1}` : titleOf(g.items[0], t)).length;
         g.w = Math.max(30, g.end - g.x + 30, Math.min(room, 40 + text * 6.1, 230));
+        if (g.lane === "crash") g.sev = g.items.reduce<Severity>((s, e) => worst(s, sev.get(e.id) ?? "minor"), "minor");
       });
       out.push(...mine);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events, rows, view.from, view.to, w, t]);
+  }, [events, rows, view.from, view.to, w, t, sev]);
 
   const where = useMemo(() => {
     const m = new Map<string, Group>();
@@ -344,7 +359,7 @@ export function Board({
         <div className={head} style={{ top: rows.activity, height: works.rows * 30 + 8 }}>
           <AppWindow size={15} className="shrink-0 text-accent" />
           <span className="min-w-0 text-[0.75rem]">
-            <span className="block">{t("timeline.row.activity")}</span>
+            <span className="block" title={t("timeline.row.activityHint")}>{t("timeline.row.activity")}</span>
             <span className="block truncate text-[0.625rem] text-muted">{at?.top ?? "—"}</span>
           </span>
         </div>
@@ -360,10 +375,11 @@ export function Board({
             );
           })}
         {rows.ln.map(({ l, on, y, h }) => (
-          <button key={l.id} onClick={() => onLane(l.id)} aria-pressed={on} title={t(`timeline.lane.${l.id}.hint`)} className={`${head} ${on ? "" : "opacity-45"}`} style={{ top: y, height: h }} data-testid={`lane-${l.id}`}>
+          <button key={l.id} onClick={() => onLane(l.id)} aria-pressed={on} title={`${t(`timeline.lane.${l.id}.hint`)}${empty.has(l.id) ? ` (${t("timeline.emptyLane")})` : ""}${l.id === "crash" ? `
+${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45"}`} style={{ top: y, height: h }} data-testid={`lane-${l.id}`}>
             <l.icon size={on ? 15 : 12} className="shrink-0" style={{ color: l.color }} />
-            <span className="truncate text-[0.75rem]">{t(`timeline.lane.${l.id}.name`)}</span>
-            {empty.has(l.id) && <span className="ml-auto shrink-0 text-[0.625rem] text-muted">{t("timeline.emptyLane")}</span>}
+            <span className={`min-w-0 flex-1 truncate text-[0.75rem] ${empty.has(l.id) ? "text-muted" : ""}`}>{t(`timeline.lane.${l.id}.name`)}</span>
+            {empty.has(l.id) && <span className="h-1.5 w-1.5 shrink-0 rounded-full border border-muted/60" aria-label={t("timeline.emptyLane")} />}
           </button>
         ))}
       </div>
@@ -452,6 +468,12 @@ export function Board({
                 <stop offset="1" stopColor={l.color} stopOpacity={0.55} />
               </linearGradient>
             ))}
+            {(Object.keys(SEVERITY) as Severity[]).map((k) => (
+              <linearGradient key={k} id={`tl-sev-${k}`} x1="0" x2="1">
+                <stop offset="0" stopColor={SEVERITY[k]} stopOpacity={0.95} />
+                <stop offset="1" stopColor={SEVERITY[k]} stopOpacity={0.6} />
+              </linearGradient>
+            ))}
             {(["likely", "possible", "timing"] as const).map((k) => (
               <marker key={k} id={`tl-arrow-${k}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
                 <path d="M0,0L8,4L0,8Z" fill={LINK[k].color} />
@@ -495,14 +517,22 @@ export function Board({
             const Icon = r.game ? Gamepad2 : AppWindow;
             const name = r.title || r.name.replace(/\.exe$/i, "");
             const room = Math.floor((width - 30) / 6.1);
+            const color = r.game ? "#7a4fd0" : "#2f6fb0";
+            // Open the whole time, used only in its spans: a faint band, and solid pieces where it was in front.
+            const used = r.spans?.length ? r.spans : null;
             return (
-              <g key={`${r.exe}${r.start}`} data-run={i} className="tl-block cursor-pointer">
-                <title>{`${name} · ${length(r.end - r.start)}`}</title>
+              <g key={`${r.exe}${r.start}`} data-run={i} className="tl-block cursor-pointer" data-used={used ? used.length : undefined}>
+                <title>{used ? t("timeline.row.runUsed", { name, open: length(r.end - r.start), used: length(r.front) }) : `${name} · ${length(r.end - r.start)}`}</title>
                 {on && <rect x={a - 2.5} y={y - 1.5} width={width + 5} height={29} rx={9} fill="none" stroke="var(--color-accent)" strokeWidth={2} />}
-                <rect x={a} y={y + 1} width={width} height={24} rx={Math.min(7, width / 2)} fill={r.game ? "#7a4fd0" : "#2f6fb0"} fillOpacity={0.85} />
+                <rect x={a} y={y + 1} width={width} height={24} rx={Math.min(7, width / 2)} fill={color} fillOpacity={used ? 0.22 : 0.85} stroke={used ? color : undefined} strokeOpacity={0.55} />
+                {used?.map(([s0, s1]) => {
+                  const p = Math.max(a, x(s0));
+                  const q = Math.min(a + width, x(s1));
+                  return q - p >= 0.6 ? <rect key={s0} x={p} y={y + 1} width={Math.max(1.5, q - p)} height={24} rx={Math.min(5, (q - p) / 2)} fill={color} fillOpacity={0.9} pointerEvents="none" /> : null;
+                })}
                 {width > 26 && <Icon x={a + 8} y={y + 6} width={14} height={14} color="#fff" strokeWidth={2} />}
                 {room >= 4 && (
-                  <text x={a + 27} y={y + 17} className="text-[0.6875rem] font-medium" fill="#fff" pointerEvents="none">
+                  <text x={a + 27} y={y + 17} className="text-[0.6875rem] font-medium" fill="#fff" pointerEvents="none" style={{ paintOrder: "stroke", stroke: "rgba(10,16,24,0.55)", strokeWidth: 3 }}>
                     {name.length > room ? `${name.slice(0, room - 1)}…` : name}
                   </text>
                 )}
@@ -560,16 +590,28 @@ export function Board({
             const room = Math.floor((g.w - 34) / 6.1);
             const text = `${titleOf(first, t)}${g.items.length > 1 ? ` +${g.items.length - 1}` : ""}`;
             const passing = playing && cx >= g.x - 2 && cx <= g.x + 26;
+            if (g.repeat)
+              return (
+                <g key={`r${g.items[0].id}`} data-mark={i} data-sev="repeat" className="cursor-pointer" onPointerEnter={() => !drag.current && setHover({ x: g.x, y: g.y, items: g.items })} onPointerLeave={() => setHover(null)}>
+                  <rect x={g.x} y={g.y + ROW - 14} width={g.w} height={6} rx={3} fill={SEVERITY.minor} fillOpacity={0.45} />
+                  {g.items.map((e) => (
+                    <circle key={e.id} cx={x(e.t)} cy={g.y + ROW - 11} r={2.6} fill={SEVERITY.minor} />
+                  ))}
+                  <text x={g.x + 4} y={g.y + ROW - 19} className="text-[0.625rem]" fill="var(--color-muted)" pointerEvents="none">
+                    {t("timeline.sev.repeats", { name: titleOf(g.items[0], t), n: g.items.length }).slice(0, Math.max(8, Math.floor(g.w / 5.6)))}
+                  </text>
+                </g>
+              );
             const next = groups[i + 1]?.lane === g.lane ? groups[i + 1] : null;
             const tail = g.x + g.w;
             return (
               <g key={`${g.lane}${g.items[0].id}`}>
                 {next && next.x - tail > 12 && <path d={`M${tail + 2},${g.y + ROW / 2}H${next.x - 5}`} stroke={lane.color} strokeOpacity={0.5} strokeWidth={1.2} markerEnd="" pointerEvents="none" />}
                 {next && next.x - tail > 12 && <path d={`M${next.x - 8},${g.y + ROW / 2 - 3}l5,3l-5,3Z`} fill={lane.color} fillOpacity={0.7} pointerEvents="none" />}
-                <g data-mark={i} className="tl-block cursor-pointer" onPointerEnter={() => !drag.current && setHover({ x: g.x, y: g.y, items: g.items })} onPointerLeave={() => setHover(null)}>
+                <g data-mark={i} data-sev={g.sev} className="tl-block cursor-pointer" onPointerEnter={() => !drag.current && setHover({ x: g.x, y: g.y, items: g.items })} onPointerLeave={() => setHover(null)}>
                   {(on || passing) && <rect x={g.x - 3} y={g.y + 3} width={g.w + 6} height={ROW - 6} rx={10} fill="none" stroke={on ? "var(--color-accent)" : lane.color} strokeWidth={2} className={passing ? "tl-pulse" : undefined} />}
                   {on && lane.id === "crash" && <rect x={g.x - 3} y={g.y + 3} width={g.w + 6} height={ROW - 6} rx={10} fill="none" stroke="#ef5a60" strokeWidth={2} className="tl-wave" />}
-                  <rect x={g.x} y={g.y + 6} width={g.w} height={ROW - 12} rx={7} fill={`url(#tl-${lane.id})`} />
+                  <rect x={g.x} y={g.y + 6} width={g.w} height={ROW - 12} rx={7} fill={g.sev ? `url(#tl-sev-${g.sev})` : `url(#tl-${lane.id})`} />
                   <rect x={g.x + 0.5} y={g.y + 6.5} width={g.w - 1} height={ROW - 13} rx={6.5} fill="none" stroke="#fff" strokeOpacity={0.18} />
                   <rect x={g.x} y={g.y + 6} width={3} height={ROW - 12} rx={1.5} fill="#fff" fillOpacity={0.85} />
                   <Icon x={g.x + 9} y={g.y + ROW / 2 - 7.5} width={15} height={15} color="#fff" strokeWidth={2} />
@@ -609,6 +651,11 @@ export function Board({
             {hover.items.slice(0, 5).map((e) => (
               <div key={e.id} className="truncate">
                 {titleOf(e, t)} <span className="text-muted">{t(`timeline.action.${e.action}`)}</span>
+                {sev.has(e.id) && (
+                  <span className="ml-1.5 rounded-full px-1.5 text-[0.625rem] font-medium" style={{ color: SEVERITY[sev.get(e.id)!], background: `${SEVERITY[sev.get(e.id)!]}22` }}>
+                    {t(`timeline.sev.${sev.get(e.id)}`)}
+                  </span>
+                )}
               </div>
             ))}
             {hover.items.length > 5 && <div className="text-muted">{t("timeline.more", { count: hover.items.length - 5 })}</div>}

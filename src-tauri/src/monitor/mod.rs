@@ -51,6 +51,26 @@ pub fn monitor_status(state: State<'_, MonitorState>) -> MonitorStatus {
 }
 
 /// Recent frames so charts start filled rather than empty. At most five minutes.
+/// Whether the charger is plugged in, as Windows knows it. The watts going into the battery come from the
+/// sensors; what the charger delivers in all Windows does not tell.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PowerStatus {
+    pub mains: Option<bool>,
+    pub saver: bool,
+}
+
+#[tauri::command]
+pub fn power_status() -> PowerStatus {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut s = SYSTEM_POWER_STATUS::default();
+    // SAFETY: fills a local structure.
+    if unsafe { GetSystemPowerStatus(&mut s) }.is_err() {
+        return PowerStatus { mains: None, saver: false };
+    }
+    PowerStatus { mains: match s.ACLineStatus { 1 => Some(true), 0 => Some(false), _ => None }, saver: s.SystemStatusFlag == 1 }
+}
+
 #[tauri::command]
 pub fn monitor_history(state: State<'_, MonitorState>, seconds: usize) -> Vec<Frame> {
     state.sensors.recent(seconds.min(300))
