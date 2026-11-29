@@ -126,8 +126,15 @@ export function LineChart({
             if (!line) return null;
             return (
               <g key={s.id}>
-                <path d={`${line} L${pts[pts.length - 1][0]},${pad.top + innerH} L${pts[0][0]},${pad.top + innerH} Z`} fill={`url(#lc-${gid}-${s.id})`} />
-                <path d={line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                <path className="lc-glide" d={`${line} L${pts[pts.length - 1][0]},${pad.top + innerH} L${pts[0][0]},${pad.top + innerH} Z`} fill={`url(#lc-${gid}-${s.id})`} />
+                <path className="lc-glide" d={line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                {!markers && hover === null && (
+                  // The value now: a dot with a soft halo, gliding with the line.
+                  <g className="lc-now" style={{ transform: `translate(${pts[pts.length - 1][0]}px, ${pts[pts.length - 1][1]}px)` }}>
+                    <circle r={7} fill={s.color} fillOpacity={0.16} />
+                    <circle r={3.5} fill={s.color} stroke="var(--color-surface)" strokeWidth={1.5} />
+                  </g>
+                )}
               </g>
             );
           })}

@@ -12,6 +12,7 @@ export function Card({
   children,
   className = "",
   to,
+  attention = false,
 }: {
   title?: string;
   icon?: ReactNode;
@@ -20,13 +21,16 @@ export function Card({
   className?: string;
   /** Clicking the card opens this page; its title flies up to become the page heading. */
   to?: Page;
+  /** Something here needs a look: the card takes a soft amber light, nothing else moves. */
+  attention?: boolean;
 }) {
   return (
     <motion.section
       variants={{ hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 } }}
       transition={{ duration: MOTION.appear, ease: MOTION.ease }}
       onClick={to ? (e) => expandInto(e.currentTarget, () => go(to)) : undefined}
-      className={`reveal rounded-card border border-line bg-surface p-5 transition-colors duration-200 hover:border-line-strong ${to ? "lift cursor-pointer" : ""} ${className}`}
+      className={`reveal rounded-card border border-line bg-surface p-5 transition-colors duration-200 hover:border-line-strong ${to ? "lift cursor-pointer" : ""} ${attention ? "attention" : ""} ${className}`}
+      data-attention={attention || undefined}
     >
       {title && (
         <header className="mb-4 flex items-center gap-2 text-muted">

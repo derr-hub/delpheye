@@ -130,6 +130,7 @@ export function Overview() {
   const m = useMetrics((s) => s.current);
   const history = useMetrics((s) => s.history);
   const clock = useMonitor((s) => s.frame?.throttle?.mhz ?? null);
+  const hot = useMonitor((s) => s.frame?.throttle?.state === "thermal" || (s.frame?.throttle?.temp ?? 0) >= 92);
   const status = useStatusNotes();
 
   if (!m) {
@@ -159,7 +160,7 @@ export function Overview() {
       className="grid grid-cols-6 gap-4"
     >
       {/* Health */}
-      <Card className="col-span-6 flex items-center gap-7">
+      <Card className="col-span-6 flex items-center gap-7" attention={level !== "good"}>
         <Ring value={score} color={LEVEL_COLOR[level]}>
           <span className="font-display text-[2.5rem] font-semibold leading-none">
             <AnimatedNumber value={score} />
@@ -194,7 +195,7 @@ export function Overview() {
       </Card>
 
       {/* CPU */}
-      <Card className="col-span-2" title={t("overview.cpu")} icon={<Cpu size={15} />} to="monitoring">
+      <Card className="col-span-2" title={t("overview.cpu")} icon={<Cpu size={15} />} to="monitoring" attention={hot}>
         <div className="flex items-baseline gap-1">
           <span className="font-display text-[2rem] font-semibold leading-none">
             <AnimatedNumber value={m.cpuUsage} />
@@ -231,7 +232,7 @@ export function Overview() {
       </Card>
 
       {/* Memory */}
-      <Card className="col-span-2" title={t("overview.memory")} icon={<MemoryStick size={15} />}>
+      <Card className="col-span-2" title={t("overview.memory")} icon={<MemoryStick size={15} />} attention={m.memUsed / Math.max(1, m.memTotal) >= 0.9}>
         <div className="flex items-baseline gap-1">
           <span className="font-display text-[2rem] font-semibold leading-none">
             <AnimatedNumber value={memPct} />
@@ -284,7 +285,7 @@ export function Overview() {
       </Card>
 
       {/* Disks */}
-      <Card className="col-span-3 flex flex-col" title={t("overview.disks")} icon={<HardDrive size={15} />} to="disk">
+      <Card className="col-span-3 flex flex-col" title={t("overview.disks")} icon={<HardDrive size={15} />} to="disk" attention={m.disks.some((d) => d.total > 0 && d.available / d.total < 0.05)}>
         <ul className="mb-4 space-y-4">
           {m.disks.map((d) => {
             const usedPct = d.total ? ((d.total - d.available) / d.total) * 100 : 0;

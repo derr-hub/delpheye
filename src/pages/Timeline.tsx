@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
+import { useApp } from "../lib/app";
 import { invoke } from "@tauri-apps/api/core";
 import { Camera, CircleHelp, Clock, Crosshair, Database, GitBranch, GitCompareArrows, Loader2, MousePointerClick, Move, Pause, Play, Radio, Rewind as RewindIcon, Spline, TextSelect, ZoomIn } from "lucide-react";
 import { useFmt } from "../lib/format";
@@ -81,6 +82,16 @@ export function Timeline() {
     }
   });
   const [error, setError] = useState(false);
+  // Sent here from another section ("what came before"): open on those hours, with those readings on.
+  useEffect(() => {
+    const past = useApp.getState().past;
+    if (!past) return;
+    useApp.setState({ past: null });
+    setTab("line");
+    setView({ from: past.at - past.hours * 3600, to: past.at + 300 });
+    setCursor(past.at);
+    setTracks((on) => new Set([...on, ...(past.tracks as TrackId[])]));
+  }, []);
 
   const load = useCallback(async () => {
     try {

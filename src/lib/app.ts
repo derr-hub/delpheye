@@ -15,9 +15,14 @@ export interface AppStatus {
 interface AppState {
   page: Page;
   status: AppStatus | null;
+  /** A moment the time machine should open at, and which readings to show there. */
+  past: { at: number; hours: number; tracks: string[] } | null;
 }
 
-export const useApp = create<AppState>(() => ({ page: "overview", status: null }));
+export const useApp = create<AppState>(() => ({ page: "overview", status: null, past: null }));
+
+/** Opens the time machine on the last hours before `at`, with these readings turned on. */
+export const goPast = (tracks: string[], hours = 6, at = Math.floor(Date.now() / 1000)) => useApp.setState({ page: "timeline", past: { at, hours, tracks } });
 
 export const go = (page: Page) => useApp.setState({ page });
 

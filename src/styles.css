@@ -382,3 +382,27 @@ h1, h2, h3, .font-display {
   outline-offset: 2px;
   border-radius: 6px;
 }
+
+/* A card whose part of the computer needs a look: a soft amber light from inside and on its edge.
+   Still, so it never pulls the eye by moving. */
+.rounded-card.attention {
+  border-color: rgb(241 180 91 / 0.38) !important;
+  background-image: radial-gradient(120% 90% at 0% 0%, rgb(241 180 91 / 0.09), transparent 60%);
+  box-shadow:
+    0 0 0 1px rgb(241 180 91 / 0.12),
+    0 10px 36px -14px rgb(241 180 91 / 0.28) !important;
+}
+html.light .rounded-card.attention {
+  border-color: rgb(176 112 0 / 0.35) !important;
+  background-image: radial-gradient(120% 90% at 0% 0%, rgb(241 180 91 / 0.14), transparent 60%);
+}
+
+/* Charts glide: each new reading slides the line along instead of redrawing it in a jump. */
+@media (prefers-reduced-motion: no-preference) {
+  .lc-glide {
+    transition: d 0.9s linear;
+  }
+  .lc-now {
+    transition: transform 0.9s linear;
+  }
+}
