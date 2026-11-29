@@ -59,7 +59,7 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
   return (
     <nav className="shell flex w-[13.25rem] shrink-0 flex-col bg-bg p-3">
       {/* The list scrolls in a low window, so the language and theme below always stay reachable. */}
-      <motion.ul ref={list} layoutScroll className="relative -mr-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pl-4 pr-2">
+      <motion.ul ref={list} layoutScroll className="relative -mr-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pl-3.5 pr-2">
         <Wave list={list} active={PAGES.findIndex((p) => p.id === page)} />
         {PAGES.map(({ id, icon: Icon }) => {
           const active = id === page;
@@ -84,7 +84,7 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
                   />
                 )}
                 <Icon size={17} className={`relative ${active ? "text-accent" : ""}`} />
-                <span className="relative">{t(`nav.${id}`)}</span>
+                <span className="relative min-w-0 truncate whitespace-nowrap">{t(`nav.${id}`)}</span>
                 {id === "watcher" && fresh > 0 && (
                   <span className="num relative ml-auto rounded-full bg-warn px-1.5 text-[0.625rem] font-semibold text-bg" data-testid="watcher-badge">
                     {fresh}

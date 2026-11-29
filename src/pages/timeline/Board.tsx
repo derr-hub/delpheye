@@ -69,6 +69,10 @@ interface Group {
   repeat?: boolean;
 }
 
+/** The programs block: a header line, then one row per program. */
+const RUN_HEAD = 24;
+const RUN_ROW = 26;
+
 const LINK: Record<Level, { color: string; dash?: string }> = { likely: { color: "#ef5a60" }, possible: { color: "#f0a04b", dash: "7 5" }, timing: { color: "#8b95a5", dash: "2 5" } };
 
 /** An orthogonal line with rounded corners between two rows. */
@@ -173,19 +177,47 @@ export function Board({
       /* this session only */
     }
   };
+  /**
+   * One row per program, so a name always stands beside its row and a program never changes rows. The
+   * rows go to the programs that mattered most in what is shown; a program that keeps its place in the
+   * top keeps its row while you zoom, so the picture does not jump.
+   */
+  const placed = useRef(new Map<string, number>());
   const works = useMemo(() => {
     const least = span > 20 * 86_400 ? 1800 : span > 3 * 86_400 ? 300 : span > 86_400 ? 90 : 15;
-    const list = ranked.filter((x) => x.score >= least).map((x) => x.r);
-    const taken: [number, number][][] = Array.from({ length: runRows }, () => []);
-    const out: { r: Run; row: number }[] = [];
-    for (const r of list.slice(0, 160)) {
-      const pad = span / 260;
-      const row = taken.findIndex((x) => x.every(([a, b]) => r.end + pad < a || r.start - pad > b));
-      if (row < 0) continue;
-      taken[row].push([r.start, r.end]);
-      out.push({ r, row });
+    const byExe = new Map<string, { score: number; runs: Run[] }>();
+    for (const x0 of ranked) {
+      const k = x0.r.exe.toLowerCase();
+      const e = byExe.get(k) ?? { score: 0, runs: [] };
+      e.score += x0.score;
+      e.runs.push(x0.r);
+      byExe.set(k, e);
     }
-    return { out, rows: Math.max(1, taken.filter((x) => x.length).length) };
+    const chosen = [...byExe].filter(([, e]) => e.score >= least).sort((a, b) => b[1].score - a[1].score).slice(0, runRows).map(([k]) => k);
+    const rowOf = new Map<string, number>();
+    // Those already shown keep their row; newcomers take the free ones.
+    for (const k of chosen) {
+      const was = placed.current.get(k);
+      if (was !== undefined && was < runRows && ![...rowOf.values()].includes(was)) rowOf.set(k, was);
+    }
+    for (const k of chosen)
+      if (!rowOf.has(k)) {
+        let free = 0;
+        while ([...rowOf.values()].includes(free)) free++;
+        rowOf.set(k, free);
+      }
+    placed.current = rowOf;
+    const out: { r: Run; row: number }[] = [];
+    const names: { row: number; r: Run }[] = [];
+    for (const [k, row] of rowOf) {
+      const list = byExe.get(k)!.runs;
+      for (const r of list) out.push({ r, row });
+      names.push({ row, r: [...list].sort((a, b) => b.end - a.end)[0] });
+    }
+    // Rows packed from the top, in the order they were given.
+    const used = [...new Set(names.map((n) => n.row))].sort((a, b) => a - b);
+    const pack = new Map(used.map((row, i) => [row, i]));
+    return { out: out.map((o) => ({ ...o, row: pack.get(o.row)! })), names: names.map((n) => ({ ...n, row: pack.get(n.row)! })).sort((a, b) => a.row - b.row), rows: Math.max(1, used.length) };
   }, [ranked, span, runRows]);
   const empty = useMemo(() => new Set(LANES.filter((l) => !events.some((e) => laneOf(e).id === l.id)).map((l) => l.id)), [events]);
   const past = useMemo(() => awake(events, extent.to), [events, extent.to]);
@@ -198,7 +230,7 @@ export function Board({
       return at0;
     };
     const session = take(26);
-    const activity = take(works.rows * 30 + 8);
+    const activity = take(RUN_HEAD + works.rows * RUN_ROW + 4);
     const tr = TRACKS.map((k) => {
       const on = tracks.has(k.id);
       const h = on ? TRACK_H : SMALL;
@@ -387,14 +419,22 @@ export function Board({
           <Power size={14} className="shrink-0 text-accent" />
           {t("timeline.row.session")}
         </div>
-        <button onClick={() => setAllRuns(true)} title={t("timeline.row.activityHint")} className={`${head} group`} style={{ top: rows.activity, height: works.rows * 30 + 8 }} data-testid="runs-all">
-          <AppWindow size={15} className="shrink-0 text-accent" />
-          <span className="min-w-0 flex-1 text-left text-[0.75rem]">
-            <span className="block">{t("timeline.row.activity")}</span>
-            <span className="block truncate text-[0.625rem] text-muted">{t("timeline.row.allRuns", { count: ranked.length })}</span>
+        <button onClick={() => setAllRuns(true)} title={t("timeline.row.activityHint")} className={`${head} group`} style={{ top: rows.activity, height: RUN_HEAD }} data-testid="runs-all">
+          <AppWindow size={14} className="shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate text-left text-[0.75rem]">
+            {t("timeline.row.activity")} <span className="text-[0.625rem] text-muted">{t("timeline.row.allRuns", { count: ranked.length })}</span>
           </span>
           <ChevronRight size={14} className="shrink-0 text-muted group-hover:text-fg" />
         </button>
+        {works.names.map(({ row, r }) => {
+          const Icon = r.game ? Gamepad2 : AppWindow;
+          return (
+            <button key={r.exe} onClick={() => onRun(r)} title={r.title || r.name} className="absolute left-0 right-3 flex items-center gap-2 rounded-md px-2.5 text-left text-[0.6875rem] text-muted hover:bg-raised/70 hover:text-fg" style={{ top: rows.activity + RUN_HEAD + row * RUN_ROW, height: RUN_ROW - 4 }} data-testid="run-name">
+              <Icon size={12} className="shrink-0" style={{ color: r.game ? "#9b7be0" : "#5c9bd6" }} />
+              <span className="truncate">{r.title || r.name.replace(/\.exe$/i, "")}</span>
+            </button>
+          );
+        })}
         <Modal open={allRuns} onClose={() => setAllRuns(false)} width="max-w-[46rem]">
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="font-display text-[1.125rem] font-semibold">{t("timeline.runs.title")}</h2>
@@ -588,36 +628,29 @@ ${t("timeline.sev.legend")}` : ""}`} className={`${head} ${on ? "" : "opacity-45
 
           {works.out.map(({ r, row }, i) => {
             const a = Math.max(-6, x(r.start));
-            const width = Math.max(4, Math.min(w + 6, x(r.end)) - a);
+            const z = Math.min(w + 6, x(r.end));
+            if (z < -6 || a > w + 6) return null;
             const on = run?.exe === r.exe && run.start === r.start;
-            const y = rows.activity + 4 + row * 30;
-            const Icon = r.game ? Gamepad2 : AppWindow;
+            const y = rows.activity + RUN_HEAD + row * RUN_ROW + 2;
             const name = r.title || r.name.replace(/\.exe$/i, "");
-            const room = Math.floor((width - 30) / 6.1);
             const color = r.game ? "#7a4fd0" : "#2f6fb0";
-            // Open the whole time, used only in its spans: a faint band, and solid pieces where it was in front.
-            const used = r.spans?.length ? r.spans : null;
-            // Only the time it was used is drawn; open and idle leaves the line empty. The name goes on the first piece wide enough.
-            const pieces = (used ?? [[r.start, r.end] as [number, number]]).map(([s0, s1]) => [Math.max(a, x(s0)), Math.min(a + width, x(s1))] as const).filter(([p, q]) => q - p >= 0.6);
-            const lead = pieces.find(([p, q]) => q - p > 26) ?? pieces[0];
-            const la = lead ? lead[0] : a;
-            const lroom = lead ? Math.floor((lead[1] - lead[0] - 30) / 6.1) : 0;
+            // Only the time it was used is drawn (older records, without that, are drawn whole). Pieces closer
+            // than a few pixels join, so a busy hour is one calm bar, not a comb.
+            const raw = (r.spans?.length ? r.spans : [[r.start, r.end] as [number, number]]).map(([s0, s1]) => [Math.max(a, x(s0)), Math.min(z, x(s1))] as [number, number]).filter(([p, q]) => q > p);
+            const pieces: [number, number][] = [];
+            for (const [p, q] of raw) {
+              const last = pieces[pieces.length - 1];
+              if (last && p - last[1] < 4) last[1] = Math.max(last[1], q);
+              else pieces.push([p, q]);
+            }
             return (
-              <g key={`${r.exe}${r.start}`} data-run={i} className="tl-block cursor-pointer" data-used={used ? used.length : undefined}>
-                <title>{used ? t("timeline.row.runUsed", { name, open: length(r.end - r.start), used: length(r.front) }) : `${name} · ${length(r.end - r.start)}`}</title>
-                {on && <rect x={a - 2.5} y={y - 1.5} width={width + 5} height={29} rx={9} fill="none" stroke="var(--color-accent)" strokeWidth={2} />}
-                <rect x={a} y={y + 1} width={width} height={24} rx={Math.min(7, width / 2)} fill={used ? "transparent" : color} fillOpacity={used ? 1 : 0.85} />
-                {used?.map(([s0, s1]) => {
-                  const p = Math.max(a, x(s0));
-                  const q = Math.min(a + width, x(s1));
-                  return q - p >= 0.6 ? <rect key={s0} x={p} y={y + 1} width={Math.max(1.5, q - p)} height={24} rx={Math.min(5, (q - p) / 2)} fill={color} fillOpacity={0.9} pointerEvents="none" /> : null;
-                })}
-                {lead && lead[1] - lead[0] > 26 && <Icon x={la + 8} y={y + 6} width={14} height={14} color="#fff" strokeWidth={2} pointerEvents="none" />}
-                {(used ? lroom : room) >= 4 && (
-                  <text x={(used ? la : a) + 27} y={y + 17} className="tl-label text-[0.6875rem] font-medium" fill="#fff" pointerEvents="none">
-                    {name.length > (used ? lroom : room) ? `${name.slice(0, (used ? lroom : room) - 1)}…` : name}
-                  </text>
-                )}
+              <g key={`${r.exe}${r.start}`} data-run={i} className="tl-block cursor-pointer">
+                <title>{t("timeline.row.runUsed", { name, open: length(r.end - r.start), used: length(r.front) })}</title>
+                <rect x={a} y={y} width={Math.max(2, z - a)} height={RUN_ROW - 8} fill="transparent" />
+                {on && <rect x={a - 2} y={y - 2} width={Math.max(2, z - a) + 4} height={RUN_ROW - 4} rx={7} fill="none" stroke="var(--color-accent)" strokeWidth={1.5} />}
+                {pieces.map(([p, q]) => (
+                  <rect key={p} x={p} y={y + 2} width={Math.max(2, q - p)} height={RUN_ROW - 12} rx={Math.min(5, (q - p) / 2)} fill={color} fillOpacity={0.9} pointerEvents="none" />
+                ))}
               </g>
             );
           })}

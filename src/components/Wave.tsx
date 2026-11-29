@@ -2,9 +2,9 @@ import { useEffect, useState, type RefObject } from "react";
 import { motion, useReducedMotion } from "motion/react";
 
 /**
- * The line along the menu: a quiet wave, like the sea's surface seen side-on. Every section sits on it as a
- * small particle; the chosen one is an atom in its orbital, and the wave rises into a crest beside it, the way
- * a wave carries energy to one place. It moves only when the section changes.
+ * The line along the menu: one thin line with a point for every section, and a drop of light that flows
+ * along it to the chosen one, stretching as it moves and settling into a short bar. It moves only when the
+ * section changes.
  */
 export function Wave({ list, active }: { list: RefObject<HTMLUListElement | null>; active: number }) {
   const still = useReducedMotion();
@@ -27,34 +27,32 @@ export function Wave({ list, active }: { list: RefObject<HTMLUListElement | null
   }, [list]);
   if (!shape) return null;
   const at = shape.ys[active] ?? -999;
-  const X = 9;
-  const x = (y: number) => X + 1.6 * Math.sin(y / 11) + 5 * Math.exp(-(((y - at) / 16) ** 2));
-  const pts: string[] = [];
-  for (let y = shape.ys[0] - 10; y <= shape.ys[shape.ys.length - 1] + 10; y += 3) pts.push(`${x(y).toFixed(2)},${y.toFixed(1)}`);
-  const d = `M${pts.join("L")}`;
+  const X = 8;
+  const top = shape.ys[0] - 12;
+  const bottom = shape.ys[shape.ys.length - 1] + 12;
+  const spring = still ? { duration: 0 } : { type: "spring" as const, stiffness: 260, damping: 26, mass: 0.9 };
   return (
-    <svg className="pointer-events-none absolute left-0 top-0" width={26} height={shape.h} style={{ overflow: "visible" }} aria-hidden>
+    <svg className="pointer-events-none absolute left-0 top-0" width={18} height={shape.h} style={{ overflow: "visible" }} aria-hidden>
       <defs>
-        <linearGradient id="wave-fade" x1="0" x2="0" y1="0" y2="1">
+        <linearGradient id="line-fade" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor="var(--color-line-strong)" stopOpacity={0} />
-          <stop offset="0.08" stopColor="var(--color-line-strong)" stopOpacity={0.9} />
-          <stop offset="0.92" stopColor="var(--color-line-strong)" stopOpacity={0.9} />
+          <stop offset="0.06" stopColor="var(--color-line-strong)" stopOpacity={0.8} />
+          <stop offset="0.94" stopColor="var(--color-line-strong)" stopOpacity={0.8} />
           <stop offset="1" stopColor="var(--color-line-strong)" stopOpacity={0} />
         </linearGradient>
+        <radialGradient id="drop-glow">
+          <stop offset="0" stopColor="var(--color-accent)" stopOpacity={0.45} />
+          <stop offset="1" stopColor="var(--color-accent)" stopOpacity={0} />
+        </radialGradient>
       </defs>
-      <motion.path d={d} fill="none" stroke="url(#wave-fade)" strokeWidth={1.2} initial={false} animate={{ d }} transition={still ? { duration: 0 } : { duration: 0.45, ease: [0.22, 1, 0.36, 1] }} />
-      {shape.ys.map((y, i) =>
-        i === active ? null : <motion.circle key={i} r={1.7} fill="var(--color-line-strong)" initial={false} animate={{ cx: x(y), cy: y }} transition={still ? { duration: 0 } : { duration: 0.45 }} />,
-      )}
+      {/* One thin line, a point on it for every section. */}
+      <line x1={X} x2={X} y1={top} y2={bottom} stroke="url(#line-fade)" strokeWidth={1} />
+      {shape.ys.map((y, i) => (i === active ? null : <circle key={i} cx={X} cy={y} r={1.6} fill="var(--color-line-strong)" />))}
       {at > 0 && (
-        <motion.g initial={false} animate={{ x: x(at), y: at }} transition={still ? { duration: 0 } : { duration: 0.45, ease: [0.22, 1, 0.36, 1] }}>
-          {/* The atom: a nucleus, its orbital, and an electron that goes round once when you arrive. */}
-          <circle r={8.5} fill="var(--color-accent)" fillOpacity={0.14} />
-          <ellipse rx={8} ry={3.4} fill="none" stroke="var(--color-accent)" strokeOpacity={0.55} strokeWidth={0.8} transform="rotate(-30)" />
-          <circle r={3} fill="var(--color-accent)" />
-          <motion.g key={active} initial={{ rotate: still ? 0 : -360 }} animate={{ rotate: 0 }} transition={{ duration: still ? 0 : 1.1, ease: [0.22, 1, 0.36, 1] }}>
-            <circle cx={6.9} cy={-4} r={1.4} fill="var(--color-accent)" />
-          </motion.g>
+        // The drop: it flows along the line to the chosen section and settles, stretching a little as it moves.
+        <motion.g initial={false} animate={{ y: at }} transition={spring}>
+          <ellipse cx={X} cy={0} rx={9} ry={14} fill="url(#drop-glow)" />
+          <motion.rect key={active} x={X - 2} width={4} rx={2} fill="var(--color-accent)" initial={{ y: -11, height: 22 }} animate={{ y: -8, height: 16 }} transition={still ? { duration: 0 } : { duration: 0.5, ease: [0.22, 1, 0.36, 1] }} />
         </motion.g>
       )}
     </svg>
