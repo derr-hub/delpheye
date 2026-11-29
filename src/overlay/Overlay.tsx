@@ -3,16 +3,17 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { AlertTriangle, BellRing, Cpu, Eye, EyeOff, Gauge, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
+import { AlertTriangle, BellRing, Cpu, EyeOff, Gauge, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
 import type { Headphones, OverlaySettings, PhonesNow, Tick } from "../lib/overlay";
 import { OPEN_KEY, PHONES_KEY, TOGGLE_KEY } from "../lib/overlay";
-import { LiveEye, useEyeData } from "../components/LiveEye";
+import { LiveEye, type EyeData } from "../components/LiveEye";
 
 const SPRING = { type: "spring", stiffness: 380, damping: 30, mass: 0.9 } as const;
-const GREEN = "#4ade80";
-const AMBER = "#fbbf24";
-const RED = "#f87171";
-const BLUE = "#60a5fa";
+// The app's own palette (docs/design-code.md): calm teal for "fine", amber, a soft red, the accent blue.
+const GREEN = "#4bc7b0";
+const AMBER = "#f1b45b";
+const RED = "#e0707a";
+const BLUE = "#64b9f5";
 const HISTORY = 60;
 
 interface Alert {
@@ -74,7 +75,7 @@ function Seg({ icon, children, title }: { icon: ReactNode; children: ReactNode; 
 
 function Tile({ label, value, color, data, max, sub }: { label: string; value: string; color: string; data: number[]; max?: number; sub?: string }) {
   return (
-    <div className="rounded-[18px] bg-white/[0.06] px-3 pb-1.5 pt-2.5">
+    <div className="rounded-[16px] bg-white/[0.055] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] px-3 pb-1.5 pt-2.5">
       <div className="flex items-baseline justify-between">
         <span className="text-[0.6875rem] text-white/50">{label}</span>
         <span className="tabular-nums text-[0.9375rem] font-semibold" style={{ color: color === BLUE ? "#fff" : color }}>
@@ -103,7 +104,7 @@ function Phones({ now }: { now: PhonesNow | null }) {
   }, [now]);
   if (!list.length) return null;
   return (
-    <div className="mt-2 rounded-[14px] bg-white/[0.04] px-3 py-1" data-testid="overlay-phones">
+    <div className="mt-2 rounded-[14px] bg-white/[0.045] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] px-3 py-1" data-testid="overlay-phones">
       {list.slice(0, 3).map((h) => {
         const mine = now?.id === h.id;
         return (
@@ -130,8 +131,29 @@ function Phones({ now }: { now: PhonesNow | null }) {
   );
 }
 
+/** The Eye of the island sees what the island sees: its own readings, not the main window's. */
+function islandEye(cpu: number | null, ram: number | null, tick: Tick | null): EyeData {
+  const temp = tick?.cpuTemp ?? null;
+  const ping = tick?.internetMs ?? null;
+  return {
+    cpu: (cpu ?? 0) / 100,
+    ram: (ram ?? 0) / 100,
+    full: 0.4,
+    net: ping === null ? 0.1 : Math.min(1, ping / 150),
+    temp: temp === null ? 0.3 : Math.max(0, Math.min(1, (temp - 40) / 56)),
+    threat: 0,
+    parts: {
+      cpu: [{ name: "cpu", w: 1 + (cpu ?? 0) / 20, bad: temp !== null && temp >= 92 ? 1 : 0 }, { name: "Windows", w: 1.2 }],
+      ram: [{ name: "used", w: 0.5 + (ram ?? 0) / 25, bad: (ram ?? 0) >= 92 ? 1 : 0 }, { name: "free", w: Math.max(0.3, (100 - (ram ?? 0)) / 25) }],
+      disk: [{ name: "disk", w: 1.4 }],
+      net: [{ name: "ping", w: 1, bad: ping !== null && ping >= 150 ? 0.6 : 0 }, { name: "wifi", w: 0.8 }],
+      guard: [{ name: "guard", w: 1.2 }],
+    },
+    labels: { cpu: "", ram: "", disk: "", net: "", guard: "" },
+  };
+}
+
 export function Overlay() {
-  const eye = useEyeData();
   const { t } = useTranslation();
   const [settings, setSettings] = useState<OverlaySettings | null>(null);
   const [cpu, setCpu] = useState<number | null>(null);
@@ -196,6 +218,7 @@ export function Overlay() {
     };
   }, [open]);
 
+  const eye = islandEye(cpu, ram, tick);
   if (!settings) return null;
   const fps = settings.fps ? tick?.fps ?? null : null;
   const temp = [tick?.cpuTemp, tick?.gpuTemp].filter((x): x is number => typeof x === "number");
@@ -216,7 +239,7 @@ export function Overlay() {
           layout
           transition={SPRING}
           style={{ borderRadius: mode === "pill" ? 999 : mode === "alert" ? 30 : 32 }}
-          className="relative h-fit overflow-hidden bg-black shadow-[0_10px_40px_-6px_rgba(0,0,0,0.7),inset_0_0_0_1px_rgba(255,255,255,0.09)]"
+          className="relative h-fit overflow-hidden bg-[rgb(14_18_24/0.92)] shadow-[0_14px_44px_-8px_rgba(0,0,0,0.75),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl"
           data-testid="overlay-island"
           data-mode={mode}
         >
@@ -228,18 +251,18 @@ export function Overlay() {
                 initial={{ opacity: 0, filter: "blur(6px)" }}
                 animate={{ opacity: 1, filter: "blur(0px)" }}
                 exit={{ opacity: 0, filter: "blur(6px)" }}
-                className="tabular-nums flex h-[36px] items-center gap-3.5 px-4 text-[0.75rem] font-medium"
+                className="tabular-nums flex h-[38px] items-center gap-3.5 px-4 text-[0.75rem] font-medium"
               >
                 {fps ? (
                   <span className="flex items-baseline gap-1" data-testid="overlay-fps">
-                    <motion.span className="mr-0.5 inline-block h-[7px] w-[7px] self-center rounded-full" style={{ background: fpsTone(fps.fps) }} animate={{ opacity: [1, 0.35, 1] }} transition={{ duration: 1.6, repeat: Infinity }} />
+                    <span className="mr-0.5 inline-block h-[7px] w-[7px] self-center rounded-full" style={{ background: fpsTone(fps.fps), boxShadow: `0 0 8px ${fpsTone(fps.fps)}` }} />
                     <span className="text-[0.9375rem] font-semibold" style={{ color: fpsTone(fps.fps) }}>
                       {Math.round(fps.fps)}
                     </span>
                     <span className="text-[0.625rem] text-white/45">FPS</span>
                   </span>
                 ) : (
-                  <Eye size={14} className="text-white/70" />
+                  <LiveEye data={eye} mini className="pointer-events-none -ml-1 h-[22px] w-[22px]" />
                 )}
                 {phones && (
                   <Seg icon={<LoaderCircle size={12} className="animate-spin" />} title={phones.name}>
@@ -288,7 +311,7 @@ export function Overlay() {
                 data-testid="overlay-alert"
               >
                 <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full" style={{ background: `${levelColor}22`, color: levelColor }}>
-                  <motion.span className="absolute inset-0 rounded-full" style={{ boxShadow: `0 0 0 1px ${levelColor}` }} animate={{ scale: [1, 1.35], opacity: [0.7, 0] }} transition={{ duration: 1.6, repeat: Infinity }} />
+                  <motion.span className="absolute inset-0 rounded-full" style={{ boxShadow: `0 0 0 1px ${levelColor}` }} animate={{ scale: [1, 1.45], opacity: [0.8, 0] }} transition={{ duration: 1.2, repeat: 2 }} />
                   <LevelIcon size={19} />
                 </span>
                 <div className="min-w-0 flex-1 pt-0.5">
@@ -310,7 +333,7 @@ export function Overlay() {
                 data-testid="overlay-panel"
               >
                 <div className="mb-3 flex items-center gap-2 px-1">
-                  <Eye size={15} className="text-white/70" />
+                  <LiveEye data={eye} mini className="pointer-events-none h-6 w-6" />
                   <span className="text-[0.8125rem] font-semibold">DelphEye</span>
                   <span className="ml-auto text-[0.625rem] text-white/35">{t("overlay.keys", { open: OPEN_KEY, toggle: TOGGLE_KEY })}</span>
                   <button onClick={() => invoke("overlay_interactive", { on: false })} className="ml-1 rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white" aria-label={t("overlay.close")}>
@@ -319,7 +342,7 @@ export function Overlay() {
                 </div>
 
                 {settings.fps && (
-                  <div className="mb-2 rounded-[18px] bg-white/[0.06] px-3 pb-1.5 pt-2.5" data-testid="overlay-fps-tile">
+                  <div className="mb-2 rounded-[16px] bg-white/[0.055] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] px-3 pb-1.5 pt-2.5" data-testid="overlay-fps-tile">
                     {fps ? (
                       <>
                         <div className="flex items-baseline gap-2">
@@ -369,7 +392,7 @@ export function Overlay() {
                 </div>
 
                 {tick?.wifi && (
-                  <div className="mt-2 flex items-center gap-2 rounded-[14px] bg-white/[0.04] px-3 py-2 text-[0.6875rem] text-white/60">
+                  <div className="mt-2 flex items-center gap-2 rounded-[14px] bg-white/[0.045] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] px-3 py-2 text-[0.6875rem] text-white/60">
                     <Wifi size={13} />
                     <span className="truncate text-white/85">{tick.wifi.ssid}</span>
                     <Bars rssi={tick.wifi.rssi} />
@@ -379,11 +402,12 @@ export function Overlay() {
 
                 <Phones now={phones} />
 
+                <button onClick={() => invoke("overlay_open_main", { page: "eye" })} className="mt-2 flex w-full items-center gap-2.5 rounded-[14px] bg-white/[0.045] px-3 py-2 text-left text-[0.75rem] text-white/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] hover:bg-white/[0.08] hover:text-white/85" data-testid="overlay-eye">
+                  <LiveEye data={eye} mini className="pointer-events-none h-5 w-5" />
+                  {t("overlay.askEyeLong")}
+                </button>
+
                 <div className="mt-3 flex gap-2">
-                  {/* The Eye beside the island: opens DelphEye with the Eye ready to listen. */}
-                  <button onClick={() => invoke("overlay_open_main", { page: "eye" })} className="flex items-center justify-center rounded-full bg-white/10 px-3 py-2 text-[#64b9f5] hover:bg-white/15" title={t("overlay.askEye")} data-testid="overlay-eye">
-                    <LiveEye data={eye} mini className="pointer-events-none h-5 w-5" />
-                  </button>
                   <button onClick={() => invoke("overlay_open_main", { page: null })} className="flex-1 rounded-full bg-white py-2 text-[0.75rem] font-semibold text-black hover:bg-white/85" data-testid="overlay-open-main">
                     {t("overlay.openApp")}
                   </button>

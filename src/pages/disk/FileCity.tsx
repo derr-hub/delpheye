@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { ArrowUp, Info, MapPin, Route, ShieldAlert, X } from "lucide-react";
 import type { Ring } from "../../lib/disk";
 import { useFmt } from "../../lib/format";
@@ -176,9 +178,15 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0x0b0f14, 55, 110);
+    // The app's own night: deep blue-grey, with soft reflections on glass and metal.
+    scene.fog = new THREE.Fog(0x101318, 60, 120);
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 300);
     camera.position.set(0, 56, 54);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -188,33 +196,60 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
     controls.minDistance = 8;
     controls.maxDistance = 90;
     controls.target.set(0, 0, 0);
-    scene.add(new THREE.HemisphereLight(0xbcd7ff, 0x0b0f14, 1.1));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(20, 40, 15);
+    scene.add(new THREE.HemisphereLight(0xbcd7ff, 0x101318, 0.55));
+    const sun = new THREE.DirectionalLight(0xfff4e6, 1.5);
+    sun.position.set(24, 46, 18);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 140 });
+    sun.shadow.bias = -0.0004;
     scene.add(sun);
-    const trash: { dispose: () => void }[] = [];
+    const trash: { dispose: () => void }[] = [envTex, pmrem];
     const keep = <T extends { dispose: () => void }>(x: T) => (trash.push(x), x);
+    // Windows: a small grid of lit and dark panes, laid over every building's walls.
+    const windows = (() => {
+      const cv = document.createElement("canvas");
+      cv.width = 64;
+      cv.height = 128;
+      const g = cv.getContext("2d")!;
+      g.fillStyle = "#000";
+      g.fillRect(0, 0, 64, 128);
+      let sd = 5;
+      const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+      for (let y = 6; y < 124; y += 10)
+        for (let x = 6; x < 60; x += 12) {
+          const on = rnd();
+          g.fillStyle = on > 0.55 ? `rgba(255,214,150,${0.55 + rnd() * 0.4})` : on > 0.3 ? "rgba(120,180,240,0.35)" : "rgba(40,60,80,0.4)";
+          g.fillRect(x, y, 6, 5);
+        }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return keep(tex);
+    })();
 
     // Ground and the central plaza (the folder itself), with a ring road around it.
-    const ground = new THREE.Mesh(keep(new THREE.CircleGeometry(R1 + 4, 96)), keep(new THREE.MeshStandardMaterial({ color: 0x0f151d, roughness: 1 })));
+    const ground = new THREE.Mesh(keep(new THREE.CircleGeometry(R1 + 4, 96)), keep(new THREE.MeshStandardMaterial({ color: 0x131922, roughness: 0.85, metalness: 0.1 })));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.02;
+    ground.receiveShadow = true;
     scene.add(ground);
-    const grid = new THREE.PolarGridHelper(R1 + 3, 24, 8, 96, 0x1c2633, 0x141c26);
+    const grid = new THREE.PolarGridHelper(R1 + 3, 24, 8, 96, 0x22303f, 0x182230);
     (grid.material as THREE.Material).transparent = true;
     (grid.material as THREE.Material).opacity = 0.55;
     scene.add(grid);
-    const plaza = new THREE.Mesh(keep(new THREE.CylinderGeometry(R0 - 1.4, R0 - 1.2, 0.3, 64)), keep(new THREE.MeshStandardMaterial({ color: 0x4cc2ff, emissive: 0x4cc2ff, emissiveIntensity: 0.45, metalness: 0.5, roughness: 0.3 })));
+    const plaza = new THREE.Mesh(keep(new THREE.CylinderGeometry(R0 - 1.4, R0 - 1.2, 0.3, 64)), keep(new THREE.MeshStandardMaterial({ color: 0x64b9f5, emissive: 0x64b9f5, emissiveIntensity: 0.35, metalness: 0.7, roughness: 0.2 })));
     plaza.position.y = 0.15;
     scene.add(plaza);
-    const ringRoad = new THREE.Mesh(keep(new THREE.RingGeometry(R0 - 1.0, R0 - 0.2, 96)), keep(new THREE.MeshStandardMaterial({ color: 0x2a3646, roughness: 0.9, side: THREE.DoubleSide })));
+    const ringRoad = new THREE.Mesh(keep(new THREE.RingGeometry(R0 - 1.0, R0 - 0.2, 96)), keep(new THREE.MeshStandardMaterial({ color: 0x232c38, roughness: 0.7, metalness: 0.2, side: THREE.DoubleSide })));
+    ringRoad.receiveShadow = true;
     ringRoad.rotation.x = -Math.PI / 2;
     ringRoad.position.y = 0.02;
     scene.add(ringRoad);
 
     // Roads: from the plaza out along each district's edge, width by data, plus moving traffic.
-    const roadMat = keep(new THREE.MeshStandardMaterial({ color: 0x2a3646, roughness: 0.9 }));
-    const lineMat = keep(new THREE.MeshBasicMaterial({ color: 0x4cc2ff, transparent: true, opacity: 0.35 }));
+    const roadMat = keep(new THREE.MeshStandardMaterial({ color: 0x232c38, roughness: 0.7, metalness: 0.2 }));
+    const lineMat = keep(new THREE.MeshBasicMaterial({ color: 0x64b9f5, transparent: true, opacity: 0.3 }));
     const traffic: { curve: THREE.Vector3[]; n: number; speed: number; colour: THREE.Color }[] = [];
     for (const r of roads) {
       const f = polar(r.angle, R0 - 0.6);
@@ -253,9 +288,12 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
       scene.add(plot);
       plots.push(plot);
     }
-    const houseGeo = keep(new THREE.BoxGeometry(1, 1, 1));
+    // Buildings: softened edges, glassy walls with lit windows, a lighter roof.
+    const houseGeo = keep(new RoundedBoxGeometry(1, 1, 1, 2, 0.06));
     houseGeo.translate(0, 0.5, 0);
-    const houseMesh = new THREE.InstancedMesh(houseGeo, keep(new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.25 })), Math.max(1, buildings.length));
+    const houseMesh = new THREE.InstancedMesh(houseGeo, keep(new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0.55, emissiveMap: windows, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.55 })), Math.max(1, buildings.length));
+    houseMesh.castShadow = true;
+    houseMesh.receiveShadow = true;
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     const q = new THREE.Quaternion();
@@ -393,8 +431,9 @@ export default function FileCity({ root, base, onOpen, onUp }: { root: Ring; bas
       }
       cars.instanceMatrix.needsUpdate = true;
       if (cars.instanceColor) cars.instanceColor.needsUpdate = true;
-      for (const b of beacons) (b.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * 4));
-      plaza.rotation.y += dt * 0.3;
+      // A slow breath, not a blink: the design keeps constant pulsing out.
+      for (const b of beacons) (b.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.35 * (0.5 + 0.5 * Math.sin(time * 1.2));
+      plaza.rotation.y += dt * 0.12;
       // Hover: buildings first, then district plots.
       ray.setFromCamera(pointer, camera);
       let now: Lot | null = null;

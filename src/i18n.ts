@@ -1988,6 +1988,7 @@ const uk = {
     loss: "втрати {{pct}}%",
     router: "роутер {{ms}} мс",
     askEye: "Спитати Око",
+    askEyeLong: "Спитати Око: що турбує?",
     openApp: "Відкрити DelphEye",
     hide: "Сховати",
     phones: {
@@ -5096,6 +5097,7 @@ const en: typeof uk = {
     loss: "loss {{pct}}%",
     router: "router {{ms}} ms",
     askEye: "Ask the Eye",
+    askEyeLong: "Ask the Eye: what is wrong?",
     openApp: "Open DelphEye",
     hide: "Hide",
     phones: {
