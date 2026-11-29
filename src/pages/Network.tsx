@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { NetMap3D } from "./network/NetMap3D";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import {
@@ -456,6 +457,12 @@ function AdapterCard({ a }: { a: Adapter }) {
   );
 }
 
+/** From the map to the program's row: open it and bring it into view. */
+function openApp(pid: number) {
+  useNetwork.setState((s) => ({ open: { ...s.open, [pid]: true } }));
+  window.setTimeout(() => document.querySelector(`[data-testid=net-app-${pid}]`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+}
+
 export function Network() {
   const { t } = useTranslation();
   const { snapshot, error } = useNetwork();
@@ -467,6 +474,11 @@ export function Network() {
   return (
     <div className="flex flex-col gap-4 pb-2">
       <Connection />
+      {snapshot && (
+        <Card title={t("network.map.title")} icon={<Globe size={15} />}>
+          <NetMap3D snapshot={snapshot} onApp={openApp} />
+        </Card>
+      )}
       {error && <p className="px-1 text-[0.75rem] text-risk">{error}</p>}
       {snapshot && <Concerns apps={snapshot.apps} />}
       <Apps />

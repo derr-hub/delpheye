@@ -986,6 +986,7 @@ const uk = {
     },
   },
   network: {
+    map: { title: "Карта з'єднань", hint: "Наведи на вузол, натисни на програму, щоб відкрити її; тягни, щоб повернути", appSub: "з'єднань: {{n}}{{concerns}}", concerns: "підозр: {{n}}", port: "Порт {{port}}", exposed: "видно з мережі", router: "Роутер", pc: "Цей комп'ютер" },
     receives: "Отримує",
     sends: "Надсилає",
     loading: "Читаю мережу…",
@@ -4093,6 +4094,7 @@ const en: typeof uk = {
   } as typeof uk.monitor),
   // English needs only the "one" and "other" plural forms.
   network: {
+    map: { title: "Connection map", hint: "Hover a node, click a program to open it; drag to turn", appSub: "connections: {{n}}{{concerns}}", concerns: "concerns: {{n}}", port: "Port {{port}}", exposed: "visible from the network", router: "Router", pc: "This computer" },
     receives: "In",
     sends: "Out",
     loading: "Reading the network…",
