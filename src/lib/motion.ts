@@ -38,7 +38,9 @@ export function expandInto(from: HTMLElement, open: () => void) {
     pointerEvents: "none",
   });
   document.body.appendChild(plate);
-  const ms = MOTION.section * 1000;
+  const ms = 240;
+  // The section starts drawing at once, under the plate: no waiting for the animation.
+  open();
   const grow = plate.animate(
     [
       { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` },
@@ -47,8 +49,19 @@ export function expandInto(from: HTMLElement, open: () => void) {
     { duration: ms, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" },
   );
   grow.onfinish = () => {
-    open();
-    const fade = plate.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-out", fill: "forwards" });
+    const fade = plate.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out", fill: "forwards" });
     fade.onfinish = () => plate.remove();
   };
+}
+
+/** Where the name of the next section was clicked: its heading flies up from exactly there. */
+let origin: { rect: DOMRect; size: number } | null = null;
+export function fromHere(label: Element | null) {
+  if (!label) return;
+  origin = { rect: label.getBoundingClientRect(), size: parseFloat(getComputedStyle(label).fontSize) };
+}
+export function takeOrigin() {
+  const o = origin;
+  origin = null;
+  return o;
 }

@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useSpring, useTransform, type HTMLMotionProps } from "motion/react";
 import { useFmt } from "../lib/format";
 import { go, type Page } from "../lib/app";
-import { MOTION, expandInto } from "../lib/motion";
+import { MOTION, expandInto, fromHere } from "../lib/motion";
 
 export function Card({
   title,
@@ -28,7 +28,14 @@ export function Card({
     <motion.section
       variants={{ hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0 } }}
       transition={{ duration: MOTION.appear, ease: MOTION.ease }}
-      onClick={to ? (e) => expandInto(e.currentTarget, () => go(to)) : undefined}
+      onClick={
+        to
+          ? (e) => {
+              fromHere(e.currentTarget.querySelector("h2"));
+              expandInto(e.currentTarget, () => go(to));
+            }
+          : undefined
+      }
       className={`reveal rounded-card border border-line bg-surface p-5 transition-colors duration-200 hover:border-line-strong ${to ? "lift cursor-pointer" : ""} ${attention ? "attention" : ""} ${className}`}
       data-attention={attention || undefined}
     >
@@ -36,9 +43,7 @@ export function Card({
         <header className="mb-4 flex items-center gap-2 text-muted">
           {icon}
           {to ? (
-            <motion.h2 layoutId={`page-title-${to}`} className="text-[0.8125rem] font-medium" transition={{ type: "spring", stiffness: 300, damping: 32 }}>
-              {title}
-            </motion.h2>
+            <h2 className="text-[0.8125rem] font-medium">{title}</h2>
           ) : (
             <h2 className="text-[0.8125rem] font-medium">{title}</h2>
           )}
@@ -320,16 +325,12 @@ export function Switch({ on, onChange, disabled, label }: { on: boolean; onChang
         e.stopPropagation();
         onChange();
       }}
-      className={`relative h-[22px] w-[2.5rem] shrink-0 rounded-full border transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40 ${
-        on ? "border-accent bg-accent" : "border-line-strong bg-transparent hover:border-muted"
+      className={`relative flex h-[1.375rem] w-[2.5rem] shrink-0 items-center rounded-full border p-[0.1875rem] transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40 ${
+        on ? "justify-end border-accent bg-accent" : "justify-start border-line-strong bg-transparent hover:border-muted"
       }`}
     >
-      <motion.span
-        className={`absolute top-[3px] h-[14px] w-[14px] rounded-full ${on ? "bg-bg" : "bg-muted"}`}
-        initial={false}
-        animate={{ left: on ? 21 : 3 }}
-        transition={{ type: "spring", stiffness: 500, damping: 32 }}
-      />
+      {/* Laid out at either end and sprung between them: it reaches the edge at any window size. */}
+      <motion.span layout className={`h-[0.875rem] w-[0.875rem] rounded-full shadow-sm ${on ? "bg-bg" : "bg-muted"}`} transition={{ type: "spring", stiffness: 520, damping: 34 }} />
     </button>
   );
 }

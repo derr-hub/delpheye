@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { still, takeOrigin } from "./lib/motion";
 import {
   AnimatePresence,
   MotionConfig,
@@ -177,6 +178,25 @@ function App() {
     window.setTimeout(() => checkForUpdate(true), 8000);
   }, []);
 
+  /** The new heading flies from where its name was clicked to its own place, in a straight line. */
+  const flyIn = (el: HTMLSpanElement | null) => {
+    if (!el) return;
+    const o = takeOrigin();
+    if (still()) return;
+    if (!o) {
+      el.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+      return;
+    }
+    const to = el.getBoundingClientRect();
+    const k = o.size / parseFloat(getComputedStyle(el).fontSize);
+    el.animate(
+      [
+        { transform: `translate(${o.rect.left - to.left}px, ${o.rect.top - to.top}px) scale(${k})`, opacity: 0.85 },
+        { transform: "none", opacity: 1 },
+      ],
+      { duration: 340, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
+  };
   const [calm, setCalm] = useState(false);
   useEffect(() => {
     main.current?.scrollTo({ top: 0 });
@@ -204,12 +224,7 @@ function App() {
                   style={{ fontSize: headingSize }}
                   className="relative font-display font-semibold leading-none"
                 >
-                  <motion.span
-                    key={page}
-                    layoutId={`page-title-${page}`}
-                    className="inline-block"
-                    transition={{ type: "spring", stiffness: 300, damping: 32 }}
-                  >
+                  <motion.span key={page} ref={flyIn} className="inline-block origin-top-left">
                     {page === "overview"
                       ? t("overview.title")
                       : page === "report"

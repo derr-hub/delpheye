@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { fromHere } from "../lib/motion";
 import { useTranslation } from "react-i18next";
 import {
   Activity,
@@ -61,7 +62,10 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
           return (
             <li key={id}>
               <button
-                onClick={() => onChange(id)}
+                onClick={(e) => {
+                  fromHere(e.currentTarget.querySelector("span.relative"));
+                  onChange(id);
+                }}
                 data-testid={`nav-${id}`}
                 aria-current={active ? "page" : undefined}
                 className={`reveal relative flex h-9 w-full shrink-0 items-center gap-3 rounded-lg px-3 text-left text-[0.8125rem] transition-colors duration-150 ${

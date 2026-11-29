@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AppWindow, Gamepad2, Power } from "lucide-react";
+import { AppWindow, ChevronRight, Gamepad2, Power } from "lucide-react";
+import { Modal } from "../../components/ui";
 import type { Run } from "../../lib/levels";
 import { LANES, SEVERITY, TRACKS, awake, causes, isProblem, iconOf, laneOf, repeaters, severities, titleOf, worst, type LaneId, type Severity, type Level, type Reading, type TimelineEvent, type TrackId } from "../../lib/timeline";
 
@@ -142,10 +143,23 @@ export function Board({
   const x = (s: number) => ((s - view.from) / span) * w;
   const time = (px: number) => view.from + (px / w) * span;
 
-  /** Programs at work, in as few rows as they need (three at most): games and long work first. */
+  /**
+   * Programs at work. The line keeps those that mattered most in what is shown: time in front (used
+   * by the person) counts most, then work done in the background (processor share over the time open).
+   * Everything else is in the full list, opened from the row's name.
+   */
+  const ranked = useMemo(() => {
+    const within = (r: Run) => Math.max(0, Math.min(r.end, view.to) - Math.max(r.start, view.from));
+    const used = (r: Run) => (r.spans?.length ? r.spans.reduce((a, [s0, s1]) => a + Math.max(0, Math.min(s1, view.to) - Math.max(s0, view.from)), 0) : r.front * (within(r) / Math.max(1, r.end - r.start)));
+    return runs
+      .filter((r) => r.end >= view.from && r.start <= view.to)
+      .map((r) => ({ r, used: used(r), score: used(r) + (within(r) * r.cpu) / 25 + (r.game ? within(r) : 0) }))
+      .sort((a, b) => b.score - a.score);
+  }, [runs, view.from, view.to]);
+  const [allRuns, setAllRuns] = useState(false);
   const works = useMemo(() => {
     const least = span > 20 * 86_400 ? 1800 : span > 3 * 86_400 ? 300 : span > 86_400 ? 90 : 15;
-    const list = runs.filter((r) => (r.front >= least || (r.game && r.end - r.start >= least)) && r.end >= view.from && r.start <= view.to).sort((a, b) => Number(b.game) - Number(a.game) || b.front - a.front);
+    const list = ranked.filter((x) => x.score >= least).map((x) => x.r);
     const taken: [number, number][][] = [[], [], []];
     const out: { r: Run; row: number }[] = [];
     for (const r of list.slice(0, 160)) {
@@ -156,7 +170,7 @@ export function Board({
       out.push({ r, row });
     }
     return { out, rows: Math.max(1, taken.filter((x) => x.length).length) };
-  }, [runs, view.from, view.to, span]);
+  }, [ranked, span]);
   const empty = useMemo(() => new Set(LANES.filter((l) => !events.some((e) => laneOf(e).id === l.id)).map((l) => l.id)), [events]);
   const past = useMemo(() => awake(events, extent.to), [events, extent.to]);
 
@@ -356,13 +370,49 @@ export function Board({
           <Power size={14} className="shrink-0 text-accent" />
           {t("timeline.row.session")}
         </div>
-        <div className={head} style={{ top: rows.activity, height: works.rows * 30 + 8 }}>
+        <button onClick={() => setAllRuns(true)} title={t("timeline.row.activityHint")} className={`${head} group`} style={{ top: rows.activity, height: works.rows * 30 + 8 }} data-testid="runs-all">
           <AppWindow size={15} className="shrink-0 text-accent" />
-          <span className="min-w-0 text-[0.75rem]">
-            <span className="block" title={t("timeline.row.activityHint")}>{t("timeline.row.activity")}</span>
-            <span className="block truncate text-[0.625rem] text-muted">{at?.top ?? "—"}</span>
+          <span className="min-w-0 flex-1 text-left text-[0.75rem]">
+            <span className="block">{t("timeline.row.activity")}</span>
+            <span className="block truncate text-[0.625rem] text-muted">{t("timeline.row.allRuns", { count: ranked.length })}</span>
           </span>
-        </div>
+          <ChevronRight size={14} className="shrink-0 text-muted group-hover:text-fg" />
+        </button>
+        <Modal open={allRuns} onClose={() => setAllRuns(false)} width="max-w-[46rem]">
+          <h2 className="font-display text-[1.125rem] font-semibold">{t("timeline.runs.title")}</h2>
+          <p className="text-[0.75rem] text-muted">{t("timeline.runs.lead")}</p>
+          <div className="mt-3 max-h-[60vh] overflow-y-auto" data-testid="runs-list">
+            <table className="w-full text-[0.75rem]">
+              <thead className="sticky top-0 bg-surface text-left text-[0.6875rem] text-muted">
+                <tr>
+                  <th className="py-1.5 font-normal">{t("timeline.runs.name")}</th>
+                  <th className="py-1.5 text-right font-normal">{t("timeline.runs.used")}</th>
+                  <th className="py-1.5 text-right font-normal">{t("timeline.runs.open")}</th>
+                  <th className="py-1.5 text-right font-normal">{t("timeline.runs.cpu")}</th>
+                  <th className="py-1.5 text-right font-normal">{t("timeline.runs.mem")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ranked.map(({ r, used }, i) => (
+                  <tr key={`${r.exe}${r.start}`} onClick={() => { onRun(r); setAllRuns(false); }} className={`cursor-pointer border-t border-line/60 hover:bg-raised/50 ${works.out.some((w0) => w0.r === r) ? "" : "text-muted"}`}>
+                    <td className="max-w-0 py-1.5 pr-3">
+                      <span className="flex items-center gap-2 truncate">
+                        <span className="num w-5 shrink-0 text-right text-[0.625rem] text-muted">{i + 1}</span>
+                        {r.game ? <Gamepad2 size={13} className="shrink-0 text-[#9b7be0]" /> : <AppWindow size={13} className="shrink-0 text-accent" />}
+                        <span className="truncate">{r.title || r.name.replace(/\.exe$/i, "")}</span>
+                      </span>
+                    </td>
+                    <td className="num py-1.5 text-right">{used >= 60 ? length(used) : "—"}</td>
+                    <td className="num py-1.5 text-right">{length(Math.min(r.end, view.to) - Math.max(r.start, view.from))}</td>
+                    <td className="num py-1.5 text-right">{r.cpu.toFixed(1)}%</td>
+                    <td className="num py-1.5 text-right">{r.mem >= 1024 ? `${(r.mem / 1024).toFixed(1)} GB` : `${r.mem} MB`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 text-[0.6875rem] text-muted">{t("timeline.runs.how")}</p>
+        </Modal>
         {
           rows.tr.map(({ k, on, y, h }) => {
             const v = at ? k.get(at) : null;
