@@ -251,7 +251,7 @@ export function Connections({ all, start }: { all: TimelineEvent[]; start: Timel
             <option key={p.id} value={p.id}>{`${fmt.dateTime(p.t)} · ${titleOf(p, t)}`}</option>
           ))}
         </select>
-        <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]">
+        <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]">
           {[1, 3, 7].map((d) => (
             <button key={d} onClick={() => setDays(d)} aria-pressed={days === d} className={`rounded-md px-2.5 py-1 ${days === d ? "bg-raised text-fg" : "text-muted hover:text-fg"}`}>
               {t(`timeline.conn.window.${d}`)}
@@ -260,7 +260,7 @@ export function Connections({ all, start }: { all: TimelineEvent[]; start: Timel
         </div>
         <button
           onClick={search}
-          disabled={searching} className="flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-[0.75rem] font-semibold text-bg" data-testid="conn-search">
+          disabled={searching} className="btn-lit flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-[0.75rem] font-semibold text-bg hover:bg-accent-hover" data-testid="conn-search">
           {searching ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
           {t(searching ? "timeline.search.busy" : "timeline.conn.search")}
         </button>

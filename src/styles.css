@@ -436,7 +436,9 @@ html.light .btn-raised {
 }
 [role="tablist"] [role="tab"] > span.absolute,
 [role="tablist"] [role="tab"][aria-selected="true"].bg-raised,
-.segmented .is-on {
+.segmented .is-on,
+.segmented > .bg-raised,
+.segmented > [aria-pressed="true"] {
   background-color: var(--color-floating) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 3px rgb(0 0 0 / 0.4);
 }
@@ -447,7 +449,9 @@ html.light .segmented {
 }
 html.light [role="tablist"] [role="tab"] > span.absolute,
 html.light [role="tablist"] [role="tab"][aria-selected="true"].bg-raised,
-html.light .segmented .is-on {
+html.light .segmented .is-on,
+html.light .segmented > .bg-raised,
+html.light .segmented > [aria-pressed="true"] {
   background-color: #fff !important;
   box-shadow: 0 1px 3px rgb(16 24 40 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.04);
 }

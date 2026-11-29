@@ -138,7 +138,7 @@ export function CodeLadder({ p, at, event, all }: { p: Picture; at: number; even
         <p className="text-[0.75rem] text-muted">{t(there?.has(i) ? "timeline.code.shut" : "timeline.code.gone")}</p>
       ) : (
         <motion.div key={`${i}${symbol}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid grid-cols-[minmax(0,1fr)] gap-3">
-          <div className="flex flex-wrap rounded-lg border border-line p-0.5 text-[0.6875rem]" role="tablist">
+          <div className="flex flex-wrap segmented rounded-lg p-0.5 text-[0.6875rem]" role="tablist">
             {STEPS.map(([k, Icon]) => (
               <button key={k} role="tab" aria-selected={step === k} onClick={() => setStep(k)} className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 ${step === k ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid={`code-${k}`}>
                 <Icon size={12} />

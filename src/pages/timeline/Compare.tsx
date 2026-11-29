@@ -113,7 +113,7 @@ export function Compare({ events, stats, now }: { events: TimelineEvent[]; stats
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4" data-testid="timeline-compare">
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-[0.8125rem]">{t("timeline.compare.lead")}</span>
-        <div className="flex rounded-lg border border-line p-0.5 text-[0.75rem]">
+        <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]">
           {PRESETS.map((d) => (
             <button key={d} onClick={() => setBack(d)} aria-pressed={back === d} className={`rounded-md px-3 py-1 ${back === d ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid={`compare-${d}`}>
               {t(`timeline.compare.ago.${d}`)}

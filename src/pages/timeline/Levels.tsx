@@ -53,7 +53,7 @@ export function Levels({ at, event = null, run = null, all, start = "simple", on
     <section data-testid="levels">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h4 className="text-[0.8125rem] font-medium">{t("timeline.lv.title")}</h4>
-        <div className="ml-auto flex rounded-lg border border-line p-0.5 text-[0.6875rem]">
+        <div className="ml-auto flex segmented rounded-lg p-0.5 text-[0.6875rem]">
           {MODES.map((m) => (
             <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} className={`rounded-md px-2.5 py-1 ${mode === m ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid={`levels-${m}`}>
               {t(`timeline.lv.mode.${m}`)}

@@ -9,7 +9,8 @@ import { driversAt, isProblem, loadReadings, stateAt, titleOf, type Reading, typ
 import { useWidth, type View } from "./Board";
 import { EventRow } from "./Cards";
 
-const TONE: Record<Trust, string> = { recorded: "text-safe", rebuilt: "text-accent", partial: "text-warn", unknown: "text-muted" };
+// Recorded is the ordinary case and stays quiet; only what is known less surely takes a colour.
+const TONE: Record<Trust, string> = { recorded: "text-muted", rebuilt: "text-info", partial: "text-warn", unknown: "text-muted" };
 
 function Mark({ trust }: { trust: Trust }) {
   const { t } = useTranslation();
@@ -209,14 +210,14 @@ export function Rewind({ at, onAt, extent, events, stats, present, now }: { at: 
       <section className={`rounded-card border bg-surface p-5 transition-colors ${isNow ? "border-line" : "border-accent/50"}`}>
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1">
-            <p className={`text-[0.6875rem] font-medium ${isNow ? "text-safe" : "text-accent"}`}>{t(isNow ? "timeline.rewind.present" : "timeline.rewind.past")}</p>
+            <p className={`text-[0.6875rem] font-medium ${isNow ? "text-muted" : "text-accent"}`}>{t(isNow ? "timeline.rewind.present" : "timeline.rewind.past")}</p>
             <p className="num font-display text-[1.75rem] font-semibold leading-tight" data-testid="rewind-date">
               {new Date(at * 1000).toLocaleString(locale, { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}
             </p>
           </div>
           <div className="flex items-center gap-1" data-testid="rewind-exact">
             {([-60, -1] as const).map((d) => (
-              <button key={d} onClick={() => onAt(Math.max(extent.from, Math.round(at) + d))} className="num h-9 rounded-lg border border-line px-2 text-[0.75rem] text-muted hover:bg-raised hover:text-fg">
+              <button key={d} onClick={() => onAt(Math.max(extent.from, Math.round(at) + d))} className="btn-raised num h-9 rounded-lg bg-raised/60 px-2 text-[0.75rem] text-muted hover:bg-raised hover:text-fg">
                 {d === -60 ? t("timeline.rewind.minus") : t("timeline.rewind.minus1")}
               </button>
             ))}
@@ -236,7 +237,7 @@ export function Rewind({ at, onAt, extent, events, stats, present, now }: { at: 
               data-testid="rewind-input"
             />
             {([1, 60] as const).map((d) => (
-              <button key={d} onClick={() => onAt(Math.min(now, Math.round(at) + d))} className="num h-9 rounded-lg border border-line px-2 text-[0.75rem] text-muted hover:bg-raised hover:text-fg">
+              <button key={d} onClick={() => onAt(Math.min(now, Math.round(at) + d))} className="btn-raised num h-9 rounded-lg bg-raised/60 px-2 text-[0.75rem] text-muted hover:bg-raised hover:text-fg">
                 {d === 60 ? t("timeline.rewind.plus") : t("timeline.rewind.plus1")}
               </button>
             ))}

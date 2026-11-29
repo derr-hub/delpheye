@@ -113,7 +113,7 @@ export function Story({
           {playing ? <Pause size={13} /> : <Play size={13} />}
           {t(playing ? "timeline.stop" : "timeline.play")}
         </button>
-        <div className="flex rounded-lg border border-line p-0.5 text-[0.6875rem]">
+        <div className="flex segmented rounded-lg p-0.5 text-[0.6875rem]">
           {SPEEDS.map((s) => (
             <button key={s} onClick={() => setSpeed(s)} aria-pressed={speed === s} className={`rounded-md px-2 py-1 ${speed === s ? "bg-raised text-fg" : "text-muted"}`}>
               {s}×
