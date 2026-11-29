@@ -1,12 +1,21 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { Activity, AppWindow, Maximize2, Building2, ArrowRight, BellRing, Gift, HardDrive, Headphones, Hourglass, GitBranch, FileCode2, PackageCheck, Palette, ShieldCheck, Smartphone, Sparkles, Webcam, Wifi, Zap, type LucideIcon } from "lucide-react";
+import { Activity, AppWindow, Eye, Cpu, Network, LayoutDashboard, Maximize2, Building2, ArrowRight, BellRing, Gift, HardDrive, Headphones, Hourglass, GitBranch, FileCode2, PackageCheck, Palette, ShieldCheck, Smartphone, Sparkles, Webcam, Wifi, Zap, type LucideIcon } from "lucide-react";
 import { Button, Modal } from "./ui";
 import { go, useApp, type Page } from "../lib/app";
 
 /** What each release brings, newest first; texts live under whatsnew.<id>. */
 const RELEASES: Record<string, { id: string; icon: LucideIcon; page: Page | null }[]> = {
+  "0.5.0": [
+    { id: "eyeHelper", icon: Eye, page: "overview" },
+    { id: "localMind", icon: Sparkles, page: "overview" },
+    { id: "newLook", icon: LayoutDashboard, page: null },
+    { id: "board3d", icon: Cpu, page: "monitoring" },
+    { id: "netMap", icon: Network, page: "network" },
+    { id: "cityNew", icon: Building2, page: "disk" },
+    { id: "islandNew", icon: Sparkles, page: "watcher" },
+  ],
   "0.4.4": [
     { id: "timeMachine", icon: Hourglass, page: "timeline" },
     { id: "whyCrash", icon: GitBranch, page: "timeline" },

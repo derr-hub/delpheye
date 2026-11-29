@@ -126,10 +126,10 @@ export function folderTree(text: string): string[] {
   const t = clean(text);
   const paths = [...t.matchAll(/[\p{L}\p{N}_.-]+(?:[\\/][\p{L}\p{N}_.-]+)+/gu)].map((m) => m[0].replace(/\\/g, "/"));
   if (paths.length) return [...new Set(paths)];
-  const stop = "(?=\\s+(?:з|із|зі|with|в якій|де|у якій)\\s|[,:;.]|$)";
+  const stop = "(?=\\s+(?:з|із|зі|с|со|with|в якій|де|у якій|в которой|где)\\s|[,:;.]|$)";
   const root = (t.match(new RegExp(`(?:пап(?:ку|ки|ка|ок)|folder)\\s+(?:для\\s+|for\\s+)?(\\S+(?:\\s+\\S+)??)${stop}`, "iu"))?.[1] ?? "").trim();
-  const kidsAt = t.search(/під\s?пап\p{L}*|sub\s?folders?/iu);
-  const tail = kidsAt >= 0 ? t.slice(kidsAt).replace(/^(під\s?пап\p{L}*|sub\s?folders?)\s*:?\s*/iu, "") : "";
+  const kidsAt = t.search(/(?:під|под)\s?пап\p{L}*|sub\s?folders?/iu);
+  const tail = kidsAt >= 0 ? t.slice(kidsAt).replace(/^((?:під|под)\s?пап\p{L}*|sub\s?folders?)\s*:?\s*/iu, "") : "";
   // "…, а в Карти — Великі, Малі": what goes inside one of the subfolders.
   const inner = new RegExp(`[,;.]?\\s*(?:а\\s+|and\\s+)?(?:в|у|in)\\s+(\\S+)\\s*(?:[—–:-]|є|будуть|має)\\s*`, "iu");
   const parts = tail.split(inner);
@@ -156,18 +156,18 @@ export function understand(text: string): Intent {
     clean(text.replace(new RegExp(`(?<!${L})(?:${alts})(?!${L})`, "giu"), " "))
       .replace(/^[,.:\s-]+|[,.:?!\s-]+$/g, "")
       .trim();
-  const FIND = "знайди|найди|відкрий|открой|покажи|де|где|лежать|лежат|лежить|лежит|знаходяться|находятся|знаходиться|находится|мої|мои|мені|мне|find|open|show|where|are|is|the|my|for|from|of|від|для|гри|игры|гру|игру|програми|программы|програму|программу|папку|папка|папки|файли|файлы|файл";
+  const FIND = "знайди|найди|відкрий|открой|покажи|де|где|лежать|лежат|лежить|лежит|знаходяться|находятся|знаходиться|находится|мої|мои|мені|мне|find|open|show|where|are|is|the|my|for|from|of|від|для|гри|игры|гру|игру|ігри|ігор|игр|games|game|програми|программы|програму|программу|папку|папка|папки|файли|файлы|файл";
   if (any(/пап(ку|ки|ок)|folder|підпап|subfolder/iu) && has("створи|зроби|створити|зробити|make|create|создай|сделай")) return { type: "mkdirs", folders: folderTree(text) };
   if (any(/робоч\p{L}* ст[оі]л|desktop|ярлик|іконк|иконк|значк/iu) && any(/впоряд|структур|розклад|розсорт|сорт|упоряд|organi|sort|tidy|прибер|групу/iu)) return { type: "desktop" };
   if (has("запусти|запусть|виконай|выполни|run|execute|start")) return { type: "run", admin: any(/адмін|админ|admin/iu) };
   if (has("моди|мод|модів|моды|модов|mods|mod|воркшоп|workshop")) return { type: "mods", query: strip(`моди|мод|модів|моды|модов|mods|mod|воркшоп|workshop|${FIND}`) };
-  if (has("знайди|найди|відкрий|открой|покажи|find|open|show") || any(/(де|где) (лежить|лежит|знаходиться|находится)|where is/iu)) {
+  if (has("знайди|найди|відкрий|открой|покажи|find|open|show") || any(/(де|где) (лежить|лежит|лежать|лежат|знаходиться|находится|знаходяться|находятся)|where (is|are)/iu)) {
     const q = strip(FIND);
     if (q) return { type: "find", query: q };
   }
   if (any(/гальм|тормоз|повільн|медлен|лаг|slow|lag/iu)) return { type: "slow" };
   if (any(/гріє|греет|перегр|температур|гаряч|hot|temperature|overheat/iu)) return { type: "hot" };
-  if (any(/пам'?ят|памят|memory|озп|оперативн/iu) || has("ram")) return { type: "memory" };
+  if (any(/пам'?ят|памят|memory|озп|оперативк|оперативн|оперативу/iu) || has("ram")) return { type: "memory" };
   if (any(/місц|места|диск|space|disk|storage/iu)) return { type: "disk" };
   if (any(/вмієш|умеешь|what can you|^допомога$|^help$|^\?$/iu)) return { type: "help" };
   return { type: "unknown" };
@@ -195,13 +195,21 @@ export const context = () => invoke<Context>("eye_context");
 async function seen(): Promise<[string, string][]> {
   const now = Math.floor(Date.now() / 1000);
   const runs = await invoke<{ name: string; exe: string; title: string | null }[]>("timeline_runs", { from: now - 180 * 86_400, to: now }).catch(() => []);
-  const out = new Map<string, [string, string]>();
+  // One name per folder: the program whose exe is named like its folder wins over a trainer or a launcher beside it.
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const out = new Map<string, [string, string, number]>();
   for (const r of runs) {
-    const dir = r.exe.slice(0, r.exe.lastIndexOf("\\"));
+    const cut = r.exe.lastIndexOf("\\");
+    const dir = r.exe.slice(0, cut);
+    if (!dir) continue;
+    const folder = norm(dir.slice(dir.lastIndexOf("\\") + 1));
+    const stem = norm(r.exe.slice(cut + 1).replace(/\.exe$/i, ""));
+    const fit = stem === folder ? 3 : folder && stem && (stem.includes(folder) || folder.includes(stem)) ? 2 : /trainer|launcher|crash|helper|updater|setup/i.test(stem) ? 0 : 1;
     const name = (r.title || r.name).replace(/\.exe$/i, "");
-    if (dir && !out.has(dir.toLowerCase())) out.set(dir.toLowerCase(), [name, dir]);
+    const had = out.get(dir.toLowerCase());
+    if (!had || fit > had[2]) out.set(dir.toLowerCase(), [name, dir, fit]);
   }
-  return [...out.values()];
+  return [...out.values()].map(([n, d]): [string, string] => [n, d]);
 }
 export const findPlaces = async (query: string, mods: boolean) => invoke<Place[]>("eye_find", { query, mods, seen: await seen() });
 export const openPath = (path: string) => invoke("eye_open", { path });

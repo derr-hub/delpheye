@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager};
 pub const PORT: u16 = 18792;
 const MODEL_URL: &str = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf";
 const MODEL_FILE: &str = "Qwen3-4B-Q4_K_M.gguf";
-const RELEASES: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
+const RELEASES: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
 
 static SERVER: Mutex<Option<Child>> = Mutex::new(None);
 
@@ -112,11 +112,12 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     if server_exe(&d).is_none() {
         let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
         let mut r = agent.get(RELEASES).header("User-Agent", "DelphEye").call().map_err(|e| e.to_string())?;
-        let rel: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
-        let assets = rel["assets"].as_array().cloned().unwrap_or_default();
-        // GitHub states each file's SHA-256 as "digest": "sha256:…".
+        let rels: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+        // The builds come as numbered releases ("b12847"); a release without files (a version tag) is skipped.
+        let assets: Vec<serde_json::Value> = rels.as_array().into_iter().flatten().filter(|r| !r["draft"].as_bool().unwrap_or(false)).flat_map(|r| r["assets"].as_array().cloned().unwrap_or_default()).collect();
+        // GitHub states each file's SHA-256 as "digest": "sha256:…". The first match is the newest build.
         let pick = |want: &str| {
-            assets.iter().find(|a| a["name"].as_str().is_some_and(|n| n.contains(want) && n.ends_with(".zip"))).and_then(|a| Some((a["browser_download_url"].as_str()?.to_string(), a["digest"].as_str()?.strip_prefix("sha256:")?.to_string())))
+            assets.iter().find(|a| a["name"].as_str().is_some_and(|n| n.starts_with("llama-") && n.contains(want) && n.ends_with(".zip"))).and_then(|a| Some((a["browser_download_url"].as_str()?.to_string(), a["digest"].as_str()?.strip_prefix("sha256:")?.to_string())))
         };
         let (url, sha) = pick("bin-win-vulkan-x64").or_else(|| pick("bin-win-cpu-x64")).ok_or("no build")?;
         if !url.starts_with("https://github.com/ggml-org/llama.cpp/releases/download/") {
