@@ -135,7 +135,7 @@ function CpuCard({ hw, frame }: { hw: Hardware; frame: Frame }) {
         : t(`monitor.throttleHint.${state}`, { temp: th?.temp ? Math.round(th.temp) : "—" });
   const fill = busy ? (th?.speed ?? 0) : th?.mhz && th.peakMhz ? Math.min(100, (th.mhz / th.peakMhz) * 100) : 0;
   return (
-    <Card title={hw.name} icon={<Cpu size={15} />} aside={<PastLink tracks={["cpu", "temp", "fps"]} />}>
+    <Card title={hw.name} icon={<Cpu size={15} />} aside={<PastLink tracks={["cpu", "temp", "fps"]} />} attention={state === "thermal" || (th?.temp ?? 0) >= 92}>
       <div className="mb-3 flex items-start gap-3" data-testid="throttle-state">
         <motion.div
           key={state}
@@ -190,7 +190,7 @@ function GpuCard({ hw }: { hw: Hardware }) {
   const used = find(hw, "SmallData", "GPU Memory Used", "D3D Dedicated Memory Used");
   const total = find(hw, "SmallData", "GPU Memory Total");
   return (
-    <Card title={hw.name} icon={<MonitorCog size={15} />} aside={<PastLink tracks={["gpu", "fps"]} />}>
+    <Card title={hw.name} icon={<MonitorCog size={15} />} aside={<PastLink tracks={["gpu", "fps"]} />} attention={(temp?.value ?? 0) >= 85}>
       <div className="mb-3 flex items-baseline gap-1">
         <span className="font-display text-[1.875rem] font-semibold leading-none">{temp ? Math.round(temp.value) : "—"}</span>
         <span className="text-muted">°C</span>

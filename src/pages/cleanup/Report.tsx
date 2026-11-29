@@ -78,7 +78,8 @@ const reveal = (path: string) => revealItemInDir(path).catch((e) => console.erro
 
 function RiskBadge({ risk }: { risk: Risk }) {
   const { t } = useTranslation();
-  const tone = risk === "safe" ? "bg-safe/10 text-safe" : "bg-warn/10 text-warn";
+  // "Safe" is the ordinary case and stays quiet; only "look first" takes a colour.
+  const tone = risk === "safe" ? "bg-raised text-muted" : "bg-warn/10 text-warn";
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[0.6875rem] ${tone}`}>
       <span className="h-1.5 w-1.5 rounded-full bg-current" />

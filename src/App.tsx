@@ -241,10 +241,15 @@ function App() {
               <motion.div
                 key={page}
                 className="page-enter mx-auto w-full max-w-[90rem] flex-1"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ type: "spring", stiffness: 380, damping: 36 }}
+                // The section arrives, then its cards one after another (every Card listens to "show").
+                variants={{
+                  hidden: { opacity: 0, y: 10 },
+                  show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 380, damping: 36, staggerChildren: 0.04, delayChildren: 0.03 } },
+                  gone: { opacity: 0, y: -6 },
+                }}
+                initial="hidden"
+                animate="show"
+                exit="gone"
               >
                 <PageBody page={page} />
               </motion.div>
