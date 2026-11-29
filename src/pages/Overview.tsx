@@ -9,6 +9,8 @@ import { isVisible, useCleanup } from "../lib/cleanup";
 import { formatUptime, useFmt } from "../lib/format";
 import { healthScore, useMetrics, type HealthLevel } from "../lib/metrics";
 import { find, runQuick, useMonitor } from "../lib/monitor";
+import { EyeMark } from "../components/EyeMark";
+import { openEye } from "../lib/eye";
 import { HelpCard } from "../components/HelpCard";
 import { checkSlowdown } from "../components/Slowdown";
 import { Snail } from "lucide-react";
@@ -236,7 +238,13 @@ export function Overview() {
           <span className="mt-1 text-[0.6875rem] text-muted">/ 100</span>
         </Ring>
         <div className="min-w-0 flex-1">
-          <div className="text-[0.8125rem] text-muted">{greeting(t)}</div>
+          <div className="flex items-start justify-between gap-3">
+            <div className="text-[0.8125rem] text-muted">{greeting(t)}</div>
+            {/* The Eye, large here: it looks toward what needs attention, and a click lets you ask it. */}
+            <button onClick={() => openEye()} className="-mr-1 -mt-1 rounded-full p-1 hover:bg-raised/70" title={t("overview.askEye")} data-testid="overview-eye">
+              <EyeMark size={56} color={scoreColor(score)} pulse={level} wide={Math.min(1, m.cpuUsage / 80)} look={{ x: hot || memPct >= 90 ? 0.9 : 0, y: hot ? -0.4 : memPct >= 90 ? -0.4 : 0 }} />
+            </button>
+          </div>
           <div className="text-[0.8125rem] text-muted">{t("overview.health")}</div>
           <div className="font-display text-[1.625rem] font-semibold" style={{ color: scoreColor(score) }}>
             {t(LEVEL_KEY[level])}

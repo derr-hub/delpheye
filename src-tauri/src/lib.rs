@@ -3,6 +3,7 @@ mod companion;
 mod cpu;
 mod disk;
 mod errlog;
+mod eye;
 mod feedback;
 mod history;
 mod journal;
@@ -181,6 +182,26 @@ pub fn run() {
             startup::startup_revert,
             monitor::monitor_status,
             monitor::power_status,
+            eye::eye_context,
+            eye::eye_find,
+            eye::eye_open,
+            eye::eye_mkdirs,
+            eye::eye_desktop_plan,
+            eye::eye_desktop_apply,
+            eye::eye_run,
+            eye::eye_undo,
+            eye::eye_ai_status,
+            eye::eye_ai_key,
+            eye::eye_ai_models,
+            eye::eye_ai_chat,
+            eye::eye_local_status,
+            eye::eye_local_install,
+            eye::eye_local_start,
+            eye::eye_local_remove,
+            eye::eye_local_stop,
+            eye::eye_memory,
+            eye::eye_remember,
+            eye::eye_forget,
             monitor::monitor_history,
             monitor::health_quick,
             monitor::stability_run,

@@ -1,4 +1,5 @@
 import { HistoryTab } from "./monitor/History";
+import { Hardware3D } from "./monitor/Hardware3D";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -238,6 +239,12 @@ function PastLink({ tracks }: { tracks: string[] }) {
 }
 
 /** A group of parts that belong together, under a quiet heading. */
+/** From the model to the part's group below. */
+const PART_GROUP = { cpu: "work", gpu: "work", ram: "work", fans: "heat", battery: "power", disk: "power" } as const;
+function goPart(id: keyof typeof PART_GROUP) {
+  document.querySelector(`[data-testid=monitor-group-${PART_GROUP[id]}]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function Group({ id, hint, children }: { id: "work" | "heat" | "power"; hint: string; children: ReactNode }) {
   const { t } = useTranslation();
   return (
@@ -453,6 +460,11 @@ function SensorsTab() {
   return (
     <div className="space-y-4">
       {!frame.elevated && <AdminBanner text={t("monitor.adminText")} />}
+      {/* The machine as a model: a way in to each part's card. */}
+      <Card title={t("monitor.part.title")} icon={<Cpu size={15} />}>
+        <Hardware3D onPick={goPart} />
+      </Card>
+
       {/* Grouped by what the parts do together: they work, they heat up, they are fed and keep data. */}
       <Group id="work" hint={t("monitor.groups.workHint")}>
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(19rem,1fr))]">

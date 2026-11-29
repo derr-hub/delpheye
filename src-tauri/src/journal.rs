@@ -61,13 +61,13 @@ const SCHEMA: &str = "
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
-    id: i64,
+    pub id: i64,
     at: i64,
-    kind: String,
+    pub kind: String,
     bytes: u64,
     files: u64,
     skipped: u64,
-    details: serde_json::Value,
+    pub details: serde_json::Value,
 }
 
 pub struct Journal(Mutex<Connection>);
@@ -130,6 +130,24 @@ impl Journal {
             params![at, kind, bytes as i64, files as i64, skipped as i64, details.to_string()],
         )?;
         Ok(conn.last_insert_rowid())
+    }
+
+    pub fn get(&self, id: i64) -> rusqlite::Result<Option<Entry>> {
+        use rusqlite::OptionalExtension;
+        let conn = self.0.lock().unwrap();
+        conn.query_row("SELECT id, at, kind, bytes, files, skipped, details FROM journal WHERE id = ?1", params![id], |row| {
+            let details: String = row.get(6)?;
+            Ok(Entry {
+                id: row.get(0)?,
+                at: row.get(1)?,
+                kind: row.get(2)?,
+                bytes: row.get::<_, i64>(3)? as u64,
+                files: row.get::<_, i64>(4)? as u64,
+                skipped: row.get::<_, i64>(5)? as u64,
+                details: serde_json::from_str(&details).unwrap_or(serde_json::Value::Null),
+            })
+        })
+        .optional()
     }
 
     /// The most recent entries, newest first.

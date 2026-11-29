@@ -1,0 +1,177 @@
+//! The local mind: Qwen3 4B run by llama.cpp's own server, both downloaded once at the person's request and
+//! kept in DelphEye's folder. It listens only on 127.0.0.1; nothing leaves the computer.
+
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, Command};
+use std::sync::Mutex;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+pub const PORT: u16 = 18792;
+const MODEL_URL: &str = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf";
+const MODEL_FILE: &str = "Qwen3-4B-Q4_K_M.gguf";
+const RELEASES: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
+
+static SERVER: Mutex<Option<Child>> = Mutex::new(None);
+
+fn dir(app: &AppHandle) -> Option<PathBuf> {
+    let d = app.path().app_local_data_dir().ok()?.join("ai");
+    std::fs::create_dir_all(&d).ok()?;
+    Some(d)
+}
+
+fn server_exe(d: &std::path::Path) -> Option<PathBuf> {
+    walk(d, 0).into_iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("llama-server.exe")))
+}
+
+fn walk(d: &std::path::Path, depth: usize) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() && depth < 2 {
+            out.extend(walk(&p, depth + 1));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub server: bool,
+    pub model: bool,
+    pub running: bool,
+    pub model_mb: u64,
+}
+
+pub fn status(app: &AppHandle) -> Status {
+    let d = dir(app);
+    let model = d.as_ref().map(|d| d.join(MODEL_FILE)).filter(|p| p.metadata().is_ok_and(|m| m.len() > 1_000_000_000));
+    let running = SERVER.lock().unwrap().as_mut().is_some_and(|c| c.try_wait().ok().flatten().is_none());
+    Status { server: d.as_deref().and_then(server_exe).is_some(), model: model.is_some(), running, model_mb: model.and_then(|p| p.metadata().ok()).map(|m| m.len() / 1_048_576).unwrap_or(0) }
+}
+
+/// Downloads a file with progress and checks it against the SHA-256 its publisher states. A file that does
+/// not match is deleted and never used: a changed or broken download cannot run.
+fn fetch(app: &AppHandle, url: &str, to: &std::path::Path, part: &str, sha256: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    if sha256.len() != 64 {
+        return Err("nohash".into());
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(std::time::Duration::from_secs(20))).build().into();
+    let mut resp = agent.get(url).header("User-Agent", "DelphEye").call().map_err(|e| e.to_string())?;
+    let total: u64 = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let tmp = to.with_extension("part");
+    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    let mut body = resp.body_mut().with_config().limit(8_000_000_000).reader();
+    let mut buf = vec![0u8; 1 << 20];
+    let (mut done, mut told) = (0u64, 0u64);
+    let mut hash = Sha256::new();
+    loop {
+        let n = body.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        hash.update(&buf[..n]);
+        done += n as u64;
+        if done - told > 4 << 20 {
+            told = done;
+            let _ = app.emit("eye-download", serde_json::json!({ "part": part, "done": done, "total": total }));
+        }
+    }
+    drop(file);
+    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if !got.eq_ignore_ascii_case(sha256) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("hash".into());
+    }
+    std::fs::rename(&tmp, to).map_err(|e| e.to_string())
+}
+
+/// The SHA-256 Hugging Face states for a stored file: the "x-linked-etag" of its download address.
+fn hf_sha256(url: &str) -> Result<String, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).http_status_as_error(false).build().into();
+    let r = agent.head(url).header("User-Agent", "DelphEye").call().map_err(|e| e.to_string())?;
+    r.headers()
+        .get("x-linked-etag")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim_matches('"').to_string())
+        .filter(|v| v.len() == 64)
+        .ok_or_else(|| "nohash".to_string())
+}
+
+/// Gets llama.cpp's server (the Vulkan build, which uses any graphics card, falling back to the processor)
+/// and the model. Emits "eye-download" as it goes.
+pub fn install(app: &AppHandle) -> Result<(), String> {
+    let d = dir(app).ok_or("dir")?;
+    if server_exe(&d).is_none() {
+        let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+        let mut r = agent.get(RELEASES).header("User-Agent", "DelphEye").call().map_err(|e| e.to_string())?;
+        let rel: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+        let assets = rel["assets"].as_array().cloned().unwrap_or_default();
+        // GitHub states each file's SHA-256 as "digest": "sha256:…".
+        let pick = |want: &str| {
+            assets.iter().find(|a| a["name"].as_str().is_some_and(|n| n.contains(want) && n.ends_with(".zip"))).and_then(|a| Some((a["browser_download_url"].as_str()?.to_string(), a["digest"].as_str()?.strip_prefix("sha256:")?.to_string())))
+        };
+        let (url, sha) = pick("bin-win-vulkan-x64").or_else(|| pick("bin-win-cpu-x64")).ok_or("no build")?;
+        if !url.starts_with("https://github.com/ggml-org/llama.cpp/releases/download/") {
+            return Err("source".into());
+        }
+        let zip = d.join("llama.zip");
+        fetch(app, &url, &zip, "server", &sha)?;
+        // Windows' own tar opens zip files.
+        let ok = Command::new("tar").args(["-xf", &zip.to_string_lossy(), "-C", &d.to_string_lossy()]).status().map_err(|e| e.to_string())?.success();
+        let _ = std::fs::remove_file(&zip);
+        if !ok || server_exe(&d).is_none() {
+            return Err("unpack".into());
+        }
+    }
+    let model = d.join(MODEL_FILE);
+    if !model.metadata().is_ok_and(|m| m.len() > 1_000_000_000) {
+        let sha = hf_sha256(MODEL_URL)?;
+        fetch(app, MODEL_URL, &model, "model", &sha)?;
+    }
+    Ok(())
+}
+
+/// Starts the server if it is not running; it listens on this computer only.
+pub fn start(app: &AppHandle) -> Result<(), String> {
+    let mut slot = SERVER.lock().unwrap();
+    if slot.as_mut().is_some_and(|c| c.try_wait().ok().flatten().is_none()) {
+        return Ok(());
+    }
+    let d = dir(app).ok_or("dir")?;
+    let exe = server_exe(&d).ok_or("noserver")?;
+    let model = d.join(MODEL_FILE);
+    if !model.exists() {
+        return Err("nomodel".into());
+    }
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let child = Command::new(exe)
+        .args(["-m", &model.to_string_lossy(), "--host", "127.0.0.1", "--port", &PORT.to_string(), "-ngl", "99", "-c", "8192", "--jinja", "--alias", "qwen3-4b"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    *slot = Some(child);
+    Ok(())
+}
+
+pub fn stop() {
+    if let Some(mut c) = SERVER.lock().unwrap().take() {
+        let _ = c.kill();
+    }
+}
+
+/// Removes the server and the model.
+pub fn remove(app: &AppHandle) {
+    stop();
+    if let Some(d) = dir(app) {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

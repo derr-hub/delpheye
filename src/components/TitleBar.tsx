@@ -1,4 +1,8 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { EyeMark } from "./EyeMark";
+import { openEye, useEye } from "../lib/eye";
+import { useMonitor } from "../lib/monitor";
+import { useMetrics } from "../lib/metrics";
 import { Minus, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useApp } from "../lib/app";
@@ -24,6 +28,21 @@ export function Logo({ size = 18 }: { size?: number }) {
   );
 }
 
+/** The Eye in the title bar: small and quiet, coloured like the system's state; a click opens it. */
+function TitleEye() {
+  const { t } = useTranslation();
+  const open = useEye((s) => s.open);
+  const th = useMonitor((s) => s.frame?.throttle);
+  const mem = useMetrics((s) => (s.current ? s.current.memUsed / Math.max(1, s.current.memTotal) : 0));
+  const level = th?.state === "thermal" || (th?.temp ?? 0) >= 92 || mem >= 0.92 ? "bad" : (th?.temp ?? 0) >= 85 || mem >= 0.85 ? "warn" : "ok";
+  const color = level === "bad" ? "var(--color-risk)" : level === "warn" ? "var(--color-warn)" : "var(--color-accent)";
+  return (
+    <button onClick={() => openEye(!open)} title={t("eye.title")} aria-label={t("eye.title")} aria-pressed={open} className="flex h-7 w-7 items-center justify-center rounded-full text-fg/80 hover:bg-raised" data-testid="title-eye">
+      <EyeMark size={20} color={color} pulse={level} wide={level === "ok" ? 0.4 : 0.15} look={{ x: level === "ok" ? 0 : 0.8, y: 0 }} />
+    </button>
+  );
+}
+
 export function TitleBar() {
   const { t } = useTranslation();
   const sandbox = useApp((s) => s.status?.sandbox);
@@ -42,7 +61,10 @@ export function TitleBar() {
           </span>
         )}
       </div>
-      <Island />
+      <div className="flex items-center gap-2">
+        <TitleEye />
+        <Island />
+      </div>
       <div data-tauri-drag-region className="flex h-full justify-end">
       <button className={btn} title={t("window.minimize")} aria-label={t("window.minimize")} onClick={() => act((w) => w.minimize())}>
         <Minus size={15} />

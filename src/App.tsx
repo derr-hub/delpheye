@@ -28,6 +28,8 @@ import { SlowdownPanel } from "./components/Slowdown";
 import { Feedback } from "./components/Feedback";
 import { Onboarding } from "./components/Onboarding";
 import { WhatsNew } from "./components/WhatsNew";
+import { EyePanel } from "./components/EyePanel";
+import { openEye } from "./lib/eye";
 import { Security } from "./pages/Security";
 import { Startup } from "./pages/Startup";
 import { Updates } from "./pages/Updates";
@@ -170,7 +172,7 @@ function App() {
     loadDrives();
     // The overlay's "open DelphEye" can ask for a page.
     if ("__TAURI_INTERNALS__" in window)
-      listen<Page>("navigate", ({ payload }) => go(payload));
+      listen<string>("navigate", ({ payload }) => (payload === "eye" ? openEye() : go(payload as Page)));
     // A game fills the screen: everything that moves here stops, and slow refreshes wait.
     if ("__TAURI_INTERNALS__" in window)
       listen<boolean>("calm", ({ payload }) => {
@@ -264,6 +266,7 @@ function App() {
       <Feedback />
       <Onboarding />
       <WhatsNew />
+      <EyePanel />
     </MotionConfig>
   );
 }

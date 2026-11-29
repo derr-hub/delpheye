@@ -7,7 +7,7 @@
 
 pub mod asus;
 pub mod others;
-mod vault;
+pub mod vault;
 
 use std::sync::Mutex;
 

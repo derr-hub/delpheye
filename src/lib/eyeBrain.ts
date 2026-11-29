@@ -1,0 +1,228 @@
+import { invoke } from "@tauri-apps/api/core";
+import i18n from "../i18n";
+import { context, facts, findPlaces, openPath, patch, say, understand, useEye, type Card, type Context, type Move, type Provider } from "./eye";
+
+const t = (k: string, v?: Record<string, unknown>) => i18n.t(`eye.${k}`, v ?? {}) as string;
+const gb = (b: number) => `${(b / 1_073_741_824).toFixed(1)} ГБ`;
+
+export interface Note {
+  id: number;
+  at: number;
+  text: string;
+}
+export const memory = () => invoke<Note[]>("eye_memory").catch(() => [] as Note[]);
+
+/** Answers from what DelphEye already measures. */
+function stateCard(kind: "slow" | "hot" | "memory" | "disk"): Card {
+  const f = facts();
+  if (kind === "memory") {
+    const top = f.top[0];
+    return { kind: "answer", title: t("q.memory"), tone: (f.mem ?? 0) >= 90 ? "bad" : (f.mem ?? 0) >= 80 ? "warn" : "ok", sentence: top ? t("a.memory", { name: top.name.replace(/\.exe$/i, ""), size: gb(top.memory), count: top.count }) : t("a.unknown"), facts: [{ label: t("f.used"), value: `${f.mem}%` }, ...f.top.slice(1, 3).map((p) => ({ label: p.name.replace(/\.exe$/i, ""), value: gb(p.memory) }))] };
+  }
+  if (kind === "disk") {
+    const d = f.disk;
+    const pct = d ? Math.round((d.free / Math.max(1, d.total)) * 100) : 100;
+    return { kind: "answer", title: t("q.disk"), tone: pct < 5 ? "bad" : pct < 15 ? "warn" : "ok", sentence: d ? t(pct < 15 ? "a.diskLow" : "a.diskOk", { drive: d.mount, free: gb(d.free), pct }) : t("a.unknown") };
+  }
+  const facts2 = [
+    { label: t("f.cpu"), value: f.cpu === null ? "—" : `${f.cpu}%` },
+    { label: t("f.memory"), value: f.mem === null ? "—" : `${f.mem}%` },
+    ...(f.temp ? [{ label: t("f.temp"), value: `${f.temp} °C` }] : []),
+  ];
+  if (kind === "hot") {
+    const tone = f.thermal || (f.temp ?? 0) >= 92 ? "bad" : (f.temp ?? 0) >= 85 ? "warn" : "ok";
+    return { kind: "answer", title: t("q.hot"), tone, sentence: f.temp === null ? t("a.noTemp") : t(tone === "ok" ? "a.coolOk" : "a.hot", { temp: f.temp }), facts: facts2 };
+  }
+  const sentence = f.thermal ? t("a.slowHot", { temp: f.temp }) : (f.mem ?? 0) >= 90 ? t("a.slowMem", { name: f.top[0]?.name ?? "" }) : (f.cpu ?? 0) >= 60 ? t("a.slowCpu", { value: f.cpu }) : t("a.slowNone");
+  return { kind: "answer", title: t("q.slow"), tone: f.thermal || (f.cpu ?? 0) >= 85 || (f.mem ?? 0) >= 90 ? "bad" : (f.cpu ?? 0) >= 60 || (f.mem ?? 0) >= 80 ? "warn" : "ok", sentence, facts: facts2 };
+}
+
+const GROUPS = ["games", "browsers", "chat", "dev", "media", "docs", "tools", "other"];
+const groupNames = () => Object.fromEntries(GROUPS.map((g) => [g, t(`group.${g}`)]));
+
+async function simple(text: string) {
+  const intent = understand(text);
+  switch (intent.type) {
+    case "slow":
+    case "hot":
+    case "memory":
+    case "disk":
+      return say({ who: "eye", card: stateCard(intent.type) });
+    case "mods":
+    case "find": {
+      if (!intent.query) return say({ who: "eye", card: { kind: "answer", tone: "info", sentence: t(intent.type === "mods" ? "a.whichGame" : "a.whichProgram") } });
+      const places = await findPlaces(intent.query, intent.type === "mods").catch(() => []);
+      return say({ who: "eye", card: places.length ? { kind: "places", sentence: t(intent.type === "mods" ? "a.modsFound" : "a.found", { query: intent.query, n: places.length }), places } : { kind: "answer", tone: "warn", sentence: t("a.notFound", { query: intent.query }) } });
+    }
+    case "mkdirs": {
+      const ctx = await context().catch(() => null);
+      const base = ctx?.folder ?? ctx?.desktop ?? "";
+      return say({ who: "eye", card: { kind: "mkdirs", base, folders: intent.folders.length ? intent.folders : [t("a.newFolder")], state: "plan" } });
+    }
+    case "desktop": {
+      const moves = await invoke<Move[]>("eye_desktop_plan", { names: groupNames() }).catch(() => []);
+      return say({ who: "eye", card: moves.length ? { kind: "desktop", moves, state: "plan" } : { kind: "answer", tone: "ok", sentence: t("a.desktopClean") } });
+    }
+    case "run": {
+      const ctx = await context().catch(() => null);
+      const path = ctx?.selected[0];
+      return say({ who: "eye", card: path ? { kind: "run", path, admin: intent.admin, state: "plan" } : { kind: "answer", tone: "info", sentence: t("a.selectFirst") } });
+    }
+    case "help":
+      return say({ who: "eye", card: { kind: "help" } });
+    default:
+      return say({ who: "eye", card: { kind: "answer", tone: "info", sentence: t("a.didNotGet") } });
+  }
+}
+
+// ───────────────────────── advanced: a language model with the Eye's tools ─────────────────────────
+
+const TOOLS = [
+  { name: "find_places", description: "Find where a game or program is installed, or where a game's mods are. Returns folders.", parameters: { type: "object", properties: { query: { type: "string", description: "game or program name" }, mods: { type: "boolean", description: "true to look for mod folders" } }, required: ["query"] } },
+  { name: "system_state", description: "Processor, memory, temperature, disk space and the programs using most memory, right now.", parameters: { type: "object", properties: {} } },
+  { name: "open_path", description: "Open a folder in Explorer, or show a file in its folder.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
+  { name: "propose_folders", description: "Propose creating folders (the person confirms). Paths are relative to base, '/' separated, e.g. 'Mods/Maps'.", parameters: { type: "object", properties: { base: { type: "string", description: "absolute folder; empty = the open Explorer folder or the Desktop" }, folders: { type: "array", items: { type: "string" } } }, required: ["folders"] } },
+  { name: "propose_desktop_tidy", description: "Propose grouping the Desktop's shortcuts and files into folders by theme (the person confirms).", parameters: { type: "object", properties: {} } },
+  { name: "propose_run", description: "Propose running a program, script (.ps1, .bat) or file (the person confirms). Use the selected file when the person says 'this'.", parameters: { type: "object", properties: { path: { type: "string" }, admin: { type: "boolean" } }, required: ["path"] } },
+  { name: "remember", description: "Remember a short fact about this computer or its person for later (only when it will help next time).", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+];
+
+function system(ctx: Context | null, notes: Note[]) {
+  const s = useEye.getState().settings;
+  return [
+    "You are the Eye, the assistant inside DelphEye, a Windows system tool. Answer in the language the person writes in, briefly and plainly.",
+    "You can read the system with tools and propose changes; anything that changes the computer must go through a propose_* tool, never claim you did it yourself.",
+    "Never invent paths: find them with find_places or take them from the context below.",
+    `Context: open Explorer folder: ${ctx?.folder ?? "none"}; selected: ${ctx?.selected.join("; ") || "nothing"}; Desktop: ${ctx?.desktop ?? "?"}; Documents: ${ctx?.documents ?? "?"}; DelphEye runs ${ctx?.elevated ? "as administrator" : "without administrator rights"}.`,
+    s.memory && notes.length ? `What you remember about this computer and its person:\n${notes.map((n) => `- ${n.text}`).join("\n")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function waitLocal() {
+  await invoke("eye_local_start");
+  // The model takes a few seconds to load the first time.
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await fetch("http://127.0.0.1:18792/health");
+      if (r.ok) return;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error("local");
+}
+
+let idle: number | undefined;
+function touchLocal() {
+  const min = useEye.getState().settings.idleMin;
+  window.clearTimeout(idle);
+  if (min > 0) idle = window.setTimeout(() => invoke("eye_local_stop").catch(() => {}), min * 60_000);
+}
+
+async function advanced(text: string) {
+  const s = useEye.getState().settings;
+  const provider: Provider | "local" = s.brain === "local" ? "local" : s.provider;
+  if (provider === "local") {
+    await waitLocal();
+    touchLocal();
+  }
+  const [ctx, notes] = await Promise.all([context().catch(() => null), s.memory ? memory() : Promise.resolve([] as Note[])]);
+  const history = [...useEye.getState().history.slice(-12), { role: "user", content: text }];
+  for (let round = 0; round < 5; round++) {
+    const reply = await invoke<{ text: string; calls: { id: string; name: string; args: Record<string, unknown> }[] }>("eye_ai_chat", {
+      provider,
+      model: provider === "local" ? "qwen3-4b" : s.model,
+      system: system(ctx, notes),
+      messages: history,
+      tools: TOOLS.filter((x) => x.name !== "remember" || s.memory),
+    });
+    history.push({ role: "assistant", content: reply.text, calls: reply.calls } as never);
+    if (!reply.calls.length) {
+      if (reply.text) say({ who: "eye", card: { kind: "answer", tone: "info", sentence: reply.text } });
+      break;
+    }
+    let proposed = false;
+    for (const c of reply.calls) {
+      const a = c.args ?? {};
+      let result = "ok";
+      if (c.name === "find_places") {
+        const places = await findPlaces(String(a.query ?? ""), !!a.mods).catch(() => []);
+        result = JSON.stringify(places.slice(0, 8));
+        if (places.length) say({ who: "eye", card: { kind: "places", sentence: t(a.mods ? "a.modsFound" : "a.found", { query: a.query, n: places.length }), places } });
+      } else if (c.name === "system_state") {
+        const f = facts();
+        result = JSON.stringify({ ...f, top: f.top.slice(0, 5) });
+      } else if (c.name === "open_path") {
+        result = await openPath(String(a.path ?? "")).then(() => "opened", (e) => `failed: ${e}`);
+      } else if (c.name === "propose_folders") {
+        const base = String(a.base || ctx?.folder || ctx?.desktop || "");
+        say({ who: "eye", card: { kind: "mkdirs", base, folders: (a.folders as string[]) ?? [], state: "plan" } });
+        result = "shown to the person for confirmation";
+        proposed = true;
+      } else if (c.name === "propose_desktop_tidy") {
+        const moves = await invoke<Move[]>("eye_desktop_plan", { names: groupNames() }).catch(() => []);
+        say({ who: "eye", card: { kind: "desktop", moves, state: "plan" } });
+        result = `shown: ${moves.length} items`;
+        proposed = true;
+      } else if (c.name === "propose_run") {
+        say({ who: "eye", card: { kind: "run", path: String(a.path ?? ""), admin: !!a.admin, state: "plan" } });
+        result = "shown to the person for confirmation";
+        proposed = true;
+      } else if (c.name === "remember" && s.memory) {
+        await invoke("eye_remember", { text: String(a.text ?? ""), limitMb: s.memoryMb }).catch(() => {});
+      }
+      history.push({ role: "tool", content: result, call: c.id });
+    }
+    if (proposed) {
+      if (reply.text) say({ who: "eye", card: { kind: "answer", tone: "info", sentence: reply.text } });
+      break;
+    }
+  }
+  useEye.setState({ history: history.slice(-20) });
+}
+
+/** One request from the person. */
+export async function ask(text: string) {
+  const q = text.trim();
+  if (!q || useEye.getState().busy) return;
+  say({ who: "me", text: q });
+  useEye.setState({ busy: true });
+  try {
+    if (useEye.getState().settings.mode === "advanced") await advanced(q);
+    else await simple(q);
+  } catch (e) {
+    const msg = String(e);
+    say({ who: "eye", card: { kind: "error", sentence: msg.includes("nokey") ? t("e.nokey") : msg.includes("local") || msg.includes("noserver") || msg.includes("nomodel") ? t("e.local") : t("e.other", { msg: msg.slice(0, 160) }) } });
+  } finally {
+    useEye.setState({ busy: false });
+  }
+}
+
+// ───────────────────────── doing, after the person said yes ─────────────────────────
+
+export async function confirm(turn: number, card: Card) {
+  try {
+    if (card.kind === "mkdirs") {
+      const undo = await invoke<number>("eye_mkdirs", { base: card.base, folders: card.folders });
+      patch(turn, { ...card, state: "done", undo });
+    } else if (card.kind === "desktop") {
+      const undo = await invoke<number>("eye_desktop_apply", { moves: card.moves });
+      patch(turn, { ...card, state: "done", undo });
+    } else if (card.kind === "run") {
+      await invoke("eye_run", { path: card.path, admin: card.admin });
+      patch(turn, { ...card, state: "done" });
+    }
+  } catch (e) {
+    say({ who: "eye", card: { kind: "error", sentence: t("e.other", { msg: String(e).slice(0, 160) }) } });
+  }
+}
+
+export async function undo(turn: number, card: Card) {
+  if ((card.kind !== "mkdirs" && card.kind !== "desktop") || !card.undo) return;
+  const n = await invoke<number>("eye_undo", { id: card.undo }).catch(() => 0);
+  patch(turn, { ...card, state: "cancelled" });
+  say({ who: "eye", card: { kind: "answer", tone: "ok", sentence: t("a.undone", { n }) } });
+}

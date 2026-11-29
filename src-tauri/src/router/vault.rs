@@ -10,7 +10,23 @@ fn target(host: &str) -> String {
 }
 
 pub fn save(host: &str, user: &str, password: &str) -> Result<(), String> {
-    let mut name: Vec<u16> = target(host).encode_utf16().chain([0]).collect();
+    write(&target(host), user, password)
+}
+
+/// Any other secret of DelphEye's (an AI service's key), under "DelphEye/<name>".
+pub fn save_secret(name: &str, secret: &str) -> Result<(), String> {
+    write(&format!("DelphEye/{name}"), "DelphEye", secret)
+}
+pub fn load_secret(name: &str) -> Option<String> {
+    read(&format!("DelphEye/{name}")).map(|(_, s)| s)
+}
+pub fn forget_secret(name: &str) {
+    // SAFETY: plain call with a valid string.
+    let _ = unsafe { CredDeleteW(&HSTRING::from(format!("DelphEye/{name}")), CRED_TYPE_GENERIC, None) };
+}
+
+fn write(target: &str, user: &str, password: &str) -> Result<(), String> {
+    let mut name: Vec<u16> = target.encode_utf16().chain([0]).collect();
     let mut user_w: Vec<u16> = user.encode_utf16().chain([0]).collect();
     let mut blob: Vec<u8> = password.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     let cred = CREDENTIALW {
@@ -30,10 +46,14 @@ pub fn save(host: &str, user: &str, password: &str) -> Result<(), String> {
 }
 
 pub fn load(host: &str) -> Option<(String, String)> {
+    read(&target(host))
+}
+
+fn read(target: &str) -> Option<(String, String)> {
     // SAFETY: the returned credential is read within its reported sizes and freed.
     unsafe {
         let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
-        CredReadW(&HSTRING::from(target(host)), CRED_TYPE_GENERIC, None, &mut cred).ok()?;
+        CredReadW(&HSTRING::from(target), CRED_TYPE_GENERIC, None, &mut cred).ok()?;
         let c = &*cred;
         let user = if c.UserName.is_null() { String::new() } else { c.UserName.to_string().unwrap_or_default() };
         let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
