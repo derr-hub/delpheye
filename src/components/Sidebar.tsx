@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import { motion } from "motion/react";
+import { Wave } from "./Wave";
 import { fromHere } from "../lib/motion";
 import { useTranslation } from "react-i18next";
 import {
@@ -52,11 +54,13 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
   const lang = i18n.language.startsWith("uk") ? "uk" : "en";
   const alerts = useWatcher((s) => s.alerts);
   const fresh = unread(alerts);
+  const list = useRef<HTMLUListElement>(null);
 
   return (
     <nav className="shell flex w-[13.25rem] shrink-0 flex-col bg-bg p-3">
       {/* The list scrolls in a low window, so the language and theme below always stay reachable. */}
-      <motion.ul layoutScroll className="-mr-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pr-2">
+      <motion.ul ref={list} layoutScroll className="relative -mr-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pl-4 pr-2">
+        <Wave list={list} active={PAGES.findIndex((p) => p.id === page)} />
         {PAGES.map(({ id, icon: Icon }) => {
           const active = id === page;
           return (
@@ -77,9 +81,7 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
                     layoutId="nav-active"
                     className="absolute inset-0 rounded-lg bg-raised"
                     transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  >
-                    <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full bg-accent" />
-                  </motion.span>
+                  />
                 )}
                 <Icon size={17} className={`relative ${active ? "text-accent" : ""}`} />
                 <span className="relative">{t(`nav.${id}`)}</span>

@@ -1,13 +1,14 @@
 import { useEffect } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowRight, ArrowUp, Brush, Cpu, HardDrive, ListTree, MemoryStick, Network } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Brush, Cpu, HardDrive, Hourglass, ListTree, MemoryStick, MonitorCog, Network, ShieldHalf } from "lucide-react";
+import type { TFunction } from "i18next";
 import { AnimatedNumber, Bar, Card, Ring, Sparkline, loadColor } from "../components/ui";
 import { go } from "../lib/app";
 import { isVisible, useCleanup } from "../lib/cleanup";
 import { formatUptime, useFmt } from "../lib/format";
 import { healthScore, useMetrics, type HealthLevel } from "../lib/metrics";
-import { runQuick, useMonitor } from "../lib/monitor";
+import { find, runQuick, useMonitor } from "../lib/monitor";
 import { HelpCard } from "../components/HelpCard";
 import { checkSlowdown } from "../components/Slowdown";
 import { Snail } from "lucide-react";
@@ -138,6 +139,46 @@ export function scoreColor(score: number): string {
   return `rgb(${c[0]} ${c[1]} ${c[2]})`;
 }
 
+/** "Good morning" and so on, by the hour on this computer. */
+function greeting(t: TFunction) {
+  const h = new Date().getHours();
+  return t(`overview.hello.${h < 5 ? "night" : h < 12 ? "morning" : h < 18 ? "day" : "evening"}`);
+}
+
+/** A status line with a dot: the dot is the colour, the words say it. */
+function Dot({ ok, text }: { ok: boolean; text: string }) {
+  return (
+    <div className="mt-1.5 flex items-center gap-2 text-[0.8125rem] font-medium">
+      <span className={`h-2 w-2 rounded-full ${ok ? "bg-safe" : "bg-warn"}`} />
+      {text}
+    </div>
+  );
+}
+
+/** A temperature on an arc that opens at the bottom: green up to about 65 °C, amber near 80, red from about 95. */
+function Arc({ value, max, label, sub }: { value: number | null; max: number; label: string; sub: string }) {
+  const size = 96;
+  const r = 38;
+  const c = 2 * Math.PI * r;
+  const part = 0.75;
+  const k = value === null ? 0 : Math.min(1, Math.max(0, value / max));
+  const color = value === null ? "var(--color-line-strong)" : scoreColor(100 - Math.min(100, Math.max(0, ((value - 62) / 36) * 100)));
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }} data-testid="arc" title={sub}>
+      <svg width={size} height={size} className="rotate-[135deg]">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--color-raised)" strokeWidth={7} strokeLinecap="round" strokeDasharray={`${c * part} ${c}`} />
+        <motion.circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={7} strokeLinecap="round" initial={false} animate={{ strokeDasharray: `${c * part * k} ${c}` }} transition={{ duration: 0.6, ease: "easeOut" }} />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="num font-display text-[1.25rem] font-semibold leading-none">
+          {value === null ? "—" : Math.round(value)}
+          <span className="text-[0.75rem] text-muted">{value === null ? "" : label}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function Overview() {
   const { t } = useTranslation();
   const fmt = useFmt();
@@ -148,6 +189,13 @@ export function Overview() {
   const clock = useMonitor((s) => s.frame?.throttle?.mhz ?? null);
   const hot = useMonitor((s) => s.frame?.throttle?.state === "thermal" || (s.frame?.throttle?.temp ?? 0) >= 92);
   const status = useStatusNotes();
+  const frame = useMonitor((s) => s.frame);
+  const cpuTemp = useMonitor((s) => s.frame?.throttle?.temp ?? null);
+  // The card for graphics shows the card that does the work: a discrete one if there is one.
+  const gpus = frame?.hardware.filter((h) => h.type.startsWith("Gpu")) ?? [];
+  const gpu = gpus.find((h) => h.type === "GpuNvidia" || h.type === "GpuAmd") ?? gpus[0];
+  const gpuTemp = find(gpu, "Temperature", "GPU Core")?.value ?? null;
+  const gpuLoad = find(gpu, "Load", "GPU Core", "D3D 3D")?.value ?? null;
 
   if (!m) {
     return (
@@ -168,7 +216,6 @@ export function Overview() {
   const level: HealthLevel = score >= 85 ? "good" : score >= 55 ? "warn" : "bad";
   const reclaimable = report?.categories.filter(isVisible).reduce((sum, c) => sum + c.bytes, 0) ?? 0;
   const memPct = (m.memUsed / Math.max(m.memTotal, 1)) * 100;
-  const swapPct = m.swapTotal ? (m.swapUsed / m.swapTotal) * 100 : 0;
   const units = { d: t("units.d"), h: t("units.h"), m: t("units.m") };
   const netMax = Math.max(...history.rx, ...history.tx, 64 * 1024);
 
@@ -177,10 +224,11 @@ export function Overview() {
       initial="hidden"
       animate="show"
       variants={{ show: { transition: { staggerChildren: 0.05 } } }}
-      className="grid grid-cols-6 gap-4"
+      className="grid grid-cols-12 gap-4"
     >
       {/* Health */}
-      <Card className="col-span-6 flex items-center gap-7" attention={level !== "good"}>
+      <Card className="leaf col-span-12 flex flex-col gap-5 lg:col-span-5 lg:row-span-2" attention={level !== "good"}>
+        <div className="flex items-center gap-6">
         <Ring value={score} color={scoreColor(score)}>
           <span className="font-display text-[2.5rem] font-semibold leading-none">
             <AnimatedNumber value={score} />
@@ -188,10 +236,14 @@ export function Overview() {
           <span className="mt-1 text-[0.6875rem] text-muted">/ 100</span>
         </Ring>
         <div className="min-w-0 flex-1">
+          <div className="text-[0.8125rem] text-muted">{greeting(t)}</div>
           <div className="text-[0.8125rem] text-muted">{t("overview.health")}</div>
           <div className="font-display text-[1.625rem] font-semibold" style={{ color: scoreColor(score) }}>
             {t(LEVEL_KEY[level])}
           </div>
+        </div>
+        </div>
+        <div className="min-w-0">
           <StatusNotes {...status} />
           <button
             onClick={checkSlowdown}
@@ -202,7 +254,7 @@ export function Overview() {
             {t("slowdown.button")}
           </button>
         </div>
-        <dl className="grid shrink-0 grid-cols-[auto_auto] gap-x-6 gap-y-2 text-[0.8125rem]">
+        <dl className="mt-auto grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 border-t border-line/60 pt-4 text-[0.8125rem]">
           <dt className="text-muted">{info?.hostName || "—"}</dt>
           <dd className="text-right">
             {info ? `${info.osName} ${info.osVersion}` : "—"}
@@ -214,150 +266,138 @@ export function Overview() {
         </dl>
       </Card>
 
-      {/* CPU */}
-      <Card className="col-span-2" title={t("overview.cpu")} icon={<Cpu size={15} />} to="monitoring" attention={hot}>
-        <div className="flex items-baseline gap-1">
-          <span className="font-display text-[2rem] font-semibold leading-none">
-            <AnimatedNumber value={m.cpuUsage} />
-          </span>
-          <span className="text-muted">%</span>
-          {clock ? (
-            <span className="num ml-auto text-[0.75rem] text-muted" title={t("overview.realClock")}>
-              {fmt.frequency(clock)}
-            </span>
-          ) : null}
-        </div>
-        <div className="mt-3">
-          <Sparkline data={history.cpu} max={100} height={58} color={loadColor(m.cpuUsage, 80, 95)} />
-        </div>
-        <div className="mt-3 flex h-6 items-end gap-[3px]" aria-hidden>
-          {m.perCore.map((v, i) => (
-            <div key={i} className="flex h-full flex-1 items-end overflow-hidden rounded-sm bg-raised">
-              <motion.div
-                className="w-full rounded-sm bg-accent"
-                animate={{ height: `${Math.max(v, 4)}%` }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-              />
+      {/* Processor: load now, and how hot it runs, on an arc. */}
+      <Card className="col-span-12 sm:col-span-6 lg:col-span-4" title={t("overview.cpu")} icon={<Cpu size={15} />} to="monitoring" attention={hot}>
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[0.75rem] text-muted" title={info?.cpuBrand}>
+              {info?.cpuBrand}
             </div>
-          ))}
-        </div>
-        <div className="mt-3 truncate text-[0.75rem] text-muted" title={info?.cpuBrand}>
-          {info?.cpuBrand}
-        </div>
-        {info && (
-          <div className="text-[0.75rem] text-muted">
-            {t("overview.cores", { physical: info.physicalCores, logical: info.logicalCores })}
+            <Dot ok={!hot} text={hot ? t("overview.state.hot") : t("overview.state.ok")} />
+            <div className="mt-4 flex items-baseline gap-1">
+              <span className="font-display text-[1.75rem] font-semibold leading-none">
+                <AnimatedNumber value={m.cpuUsage} />
+              </span>
+              <span className="text-muted">%</span>
+              {clock ? <span className="num ml-auto text-[0.75rem] text-muted">{fmt.frequency(clock)}</span> : null}
+            </div>
+            <div className="mt-2">
+              <Bar value={m.cpuUsage} color={loadColor(m.cpuUsage, 80, 95)} />
+            </div>
           </div>
-        )}
+          <Arc value={cpuTemp} max={105} label="°C" sub={t("overview.temp")} />
+        </div>
       </Card>
 
       {/* Memory */}
-      <Card className="col-span-2" title={t("overview.memory")} icon={<MemoryStick size={15} />} attention={m.memUsed / Math.max(1, m.memTotal) >= 0.9}>
-        <div className="flex items-baseline gap-1">
-          <span className="font-display text-[2rem] font-semibold leading-none">
+      <Card className="col-span-12 sm:col-span-6 lg:col-span-3" title={t("overview.memory")} icon={<MemoryStick size={15} />} attention={memPct >= 90}>
+        <div className="text-[0.75rem] text-muted">{t("overview.of", { value: fmt.bytes(m.memTotal) })}</div>
+        <Dot ok={memPct < 90} text={memPct < 90 ? t("overview.state.ok") : t("overview.state.full")} />
+        <div className="mt-4 flex items-baseline gap-1">
+          <span className="font-display text-[1.75rem] font-semibold leading-none">
             <AnimatedNumber value={memPct} />
           </span>
           <span className="text-muted">%</span>
-          <span className="num ml-auto text-[0.75rem] text-muted">
-            {fmt.bytes(m.memUsed)} {t("overview.of", { value: fmt.bytes(m.memTotal) })}
-          </span>
-        </div>
-        <div className="mt-3">
-          <Sparkline data={history.mem} max={100} height={58} color={loadColor(memPct)} />
-        </div>
-        <div className="mt-[18px] flex items-center justify-between text-[0.75rem] text-muted">
-          <span>{t("overview.swap")}</span>
-          <span className="num">
-            {fmt.bytes(m.swapUsed)} {t("overview.of", { value: fmt.bytes(m.swapTotal) })}
-          </span>
+          <span className="num ml-auto text-[0.75rem] text-muted">{fmt.bytes(m.memUsed)}</span>
         </div>
         <div className="mt-2">
-          <Bar value={swapPct} color={loadColor(swapPct)} />
+          <Bar value={memPct} color={loadColor(memPct)} />
         </div>
       </Card>
 
-      {/* Network */}
-      <Card className="col-span-2" title={t("overview.network")} icon={<Network size={15} />} to="network">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <div className="flex items-center gap-1 text-[0.75rem] text-muted">
-              <ArrowDown size={13} className="text-accent" /> {t("overview.download")}
+      {/* Graphics */}
+      <Card className="col-span-12 sm:col-span-6 lg:col-span-4" title={t("overview.gpu")} icon={<MonitorCog size={15} />} to="monitoring">
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[0.75rem] text-muted">{gpu?.name ?? t("overview.noGpu")}</div>
+            <Dot ok={(gpuTemp ?? 0) < 87} text={(gpuTemp ?? 0) < 87 ? t("overview.state.ok") : t("overview.state.hot")} />
+            <div className="mt-4 flex items-baseline gap-1">
+              <span className="font-display text-[1.75rem] font-semibold leading-none">{gpuLoad !== null ? <AnimatedNumber value={gpuLoad} /> : "—"}</span>
+              <span className="text-muted">%</span>
             </div>
-            <div className="num mt-1 text-[1.125rem]">
-              {fmt.bytes(m.netRx)}
-              <span className="text-[0.75rem] text-muted">{t("units.perSec")}</span>
-            </div>
-          </div>
-          <div>
-            <div className="flex items-center gap-1 text-[0.75rem] text-muted">
-              <ArrowUp size={13} className="text-safe" /> {t("overview.upload")}
-            </div>
-            <div className="num mt-1 text-[1.125rem]">
-              {fmt.bytes(m.netTx)}
-              <span className="text-[0.75rem] text-muted">{t("units.perSec")}</span>
+            <div className="mt-2">
+              <Bar value={gpuLoad ?? 0} color={loadColor(gpuLoad ?? 0, 85, 97)} />
             </div>
           </div>
-        </div>
-        <div className="mt-3 space-y-1">
-          <Sparkline data={history.rx} max={netMax} height={36} color="var(--color-accent)" />
-          <Sparkline data={history.tx} max={netMax} height={36} color="var(--color-safe)" />
+          <Arc value={gpuTemp} max={100} label="°C" sub={t("overview.temp")} />
         </div>
       </Card>
 
       {/* Disks */}
-      <Card className="col-span-3 flex flex-col" title={t("overview.disks")} icon={<HardDrive size={15} />} to="disk" attention={m.disks.some((d) => d.total > 0 && d.available / d.total < 0.05)}>
-        <ul className="mb-4 space-y-4">
-          {m.disks.map((d) => {
+      <Card className="col-span-12 sm:col-span-6 lg:col-span-3 flex flex-col" title={t("overview.disks")} icon={<HardDrive size={15} />} to="disk" attention={m.disks.some((d) => d.total > 0 && d.available / d.total < 0.05)}>
+        <ul className="space-y-3">
+          {m.disks.slice(0, 3).map((d) => {
             const usedPct = d.total ? ((d.total - d.available) / d.total) * 100 : 0;
             return (
               <li key={d.mount}>
-                <div className="mb-1.5 flex items-baseline gap-2 text-[0.8125rem]">
+                <div className="mb-1 flex items-baseline gap-2 text-[0.75rem]">
                   <span className="num font-medium">{d.mount.replace(/\\$/, "")}</span>
-                  <span className="truncate text-muted">{d.name}</span>
-                  <span className="text-[0.6875rem] text-muted">
-                    {[d.kind !== "Unknown" ? d.kind : null, d.fileSystem, d.removable ? t("overview.removable") : null]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                  <span className="num ml-auto shrink-0 text-[0.75rem] text-muted">
-                    {t("overview.free", { value: fmt.bytes(d.available) })} · {fmt.bytes(d.total)}
-                  </span>
+                  <span className="num ml-auto text-muted">{t("overview.free", { value: fmt.bytes(d.available) })}</span>
                 </div>
                 <Bar value={usedPct} color={loadColor(usedPct, 85, 95)} />
               </li>
             );
           })}
         </ul>
-        <button
-          className="group mt-auto flex items-center gap-2.5 border-t border-line/70 pt-3.5 text-left text-[0.8125rem] text-muted transition-colors duration-150 hover:text-fg"
-          style={{ marginTop: "auto" }}
-          onClick={() => go("cleanup")}
-          data-testid="reclaim-cta"
-        >
-          <Brush size={15} className="text-accent" />
-          <span className="flex-1">
-            {reclaimable > 0 ? t("overview.reclaimFound", { value: fmt.bytes(reclaimable) }) : t("overview.reclaimCta")}
-          </span>
-          <ArrowRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5" />
+        <button className="group mt-auto flex items-center gap-2 pt-3 text-left text-[0.75rem] text-muted hover:text-fg" onClick={(e) => { e.stopPropagation(); go("cleanup"); }} data-testid="reclaim-cta">
+          <Brush size={13} className="text-accent" />
+          <span className="flex-1 truncate">{reclaimable > 0 ? t("overview.reclaimFound", { value: fmt.bytes(reclaimable) }) : t("overview.reclaimCta")}</span>
+          <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
         </button>
       </Card>
 
+      {/* Network: one wide wave of what goes in and out. */}
+      <Card className="col-span-12 lg:col-span-7" title={t("overview.network")} icon={<Network size={15} />} to="network" aside={
+        <span className="num flex gap-3 text-[0.75rem]">
+          <span className="flex items-center gap-1"><ArrowDown size={12} className="text-accent" />{fmt.bytes(m.netRx)}{t("units.perSec")}</span>
+          <span className="flex items-center gap-1"><ArrowUp size={12} className="text-safe" />{fmt.bytes(m.netTx)}{t("units.perSec")}</span>
+        </span>
+      }>
+        <Dot ok text={t("overview.state.connected")} />
+        <div className="mt-3 space-y-1">
+          <Sparkline data={history.rx} max={netMax} height={52} color="var(--color-accent)" />
+          <Sparkline data={history.tx} max={netMax} height={26} color="var(--color-safe)" />
+        </div>
+      </Card>
+
       {/* Top processes */}
-      <Card className="col-span-3" title={t("overview.topProcesses")} icon={<ListTree size={15} />} to="processes">
-        <ul className="space-y-2.5 text-[0.8125rem]">
-          {m.topProcesses.map((p) => (
+      <Card className="col-span-12 lg:col-span-5" title={t("overview.topProcesses")} icon={<ListTree size={15} />} to="processes">
+        <ul className="space-y-2 text-[0.8125rem]">
+          {m.topProcesses.slice(0, 5).map((p) => (
             <li key={p.name} className="flex items-center gap-3">
               <span className="min-w-0 flex-1 truncate">
                 {p.name}
                 {p.count > 1 && <span className="ml-2 text-[0.6875rem] text-muted">{t("overview.procCount", { count: p.count })}</span>}
               </span>
-              <span className="num w-14 text-right text-[0.75rem] text-muted">{p.cpu.toFixed(1)}%</span>
               <span className="num w-20 text-right">{fmt.bytes(p.memory)}</span>
             </li>
           ))}
         </ul>
       </Card>
-      <HelpCard />
+
+      {/* Tools: where to go next, each with a quiet pattern of its own. */}
+      {(
+        [
+          ["cleanup", Brush, "dots"],
+          ["timeline", Hourglass, "rings"],
+          ["security", ShieldHalf, "grid"],
+        ] as const
+      ).map(([page, Icon, pattern]) => (
+        <button key={page} onClick={() => go(page)} className={`tool-${pattern} rounded-card group relative col-span-12 overflow-hidden border border-line bg-surface p-5 text-left sm:col-span-4`} data-testid={`tool-${page}`}>
+          <div className="relative">
+            <div className="font-display text-[1.125rem] font-semibold">{t(`nav.${page}`)}</div>
+            <div className="text-[0.75rem] text-muted">{t(`overview.tool.${page}`)}</div>
+            <span className="btn-raised mt-5 inline-flex h-8 items-center gap-1.5 rounded-lg bg-raised/70 px-3 text-[0.75rem] font-medium group-hover:bg-raised">
+              <Icon size={14} className="text-accent" />
+              {t("overview.open")}
+              <ArrowRight size={13} />
+            </span>
+          </div>
+        </button>
+      ))}
+      <div className="col-span-12">
+        <HelpCard />
+      </div>
     </motion.div>
   );
 }

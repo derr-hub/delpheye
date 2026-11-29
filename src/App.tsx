@@ -182,12 +182,12 @@ function App() {
   /** The new heading flies from where its name was clicked to its own place, in a straight line. */
   const flyIn = (el: HTMLSpanElement | null) => {
     if (!el) return;
-    // Until a new motion is chosen: the heading only fades in where it stands, nothing travels sideways.
+    // The heading comes into focus where it stands, like a camera finding it: nothing travels.
     takeOrigin();
     const o = null as { rect: DOMRect; size: number } | null;
     if (still()) return;
     if (!o) {
-      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+      el.animate([{ opacity: 0, filter: "blur(6px)", letterSpacing: "0.02em" }, { opacity: 1, filter: "blur(0)", letterSpacing: "normal" }], { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
       return;
     }
     const to = el.getBoundingClientRect();

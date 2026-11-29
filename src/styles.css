@@ -472,3 +472,35 @@ html.light .tl-label {
   stroke: none;
   fill: #10325a;
 }
+
+/* The state block's own shape: two corners rounded wide, like a leaf. It stands out without a frame. */
+.rounded-card.leaf {
+  border-top-left-radius: 2.25rem;
+  border-bottom-right-radius: 2.25rem;
+}
+/* Tool tiles carry a quiet pattern in the corner; it is texture, not decoration that moves. */
+.tool-dots::after,
+.tool-rings::after,
+.tool-grid::after {
+  content: "";
+  position: absolute;
+  right: -10%;
+  bottom: -30%;
+  width: 70%;
+  height: 140%;
+  pointer-events: none;
+  opacity: 0.55;
+  -webkit-mask: radial-gradient(closest-side, #000, transparent);
+  mask: radial-gradient(closest-side, #000, transparent);
+}
+.tool-dots::after {
+  background-image: radial-gradient(rgb(var(--reveal) / 0.55) 1px, transparent 1.4px);
+  background-size: 9px 9px;
+}
+.tool-rings::after {
+  background-image: repeating-radial-gradient(circle at 70% 70%, rgb(164 139 240 / 0.45) 0 1px, transparent 1px 10px);
+}
+.tool-grid::after {
+  background-image: linear-gradient(rgb(75 199 176 / 0.35) 1px, transparent 1px), linear-gradient(90deg, rgb(75 199 176 / 0.35) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
