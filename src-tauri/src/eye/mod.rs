@@ -44,6 +44,41 @@ pub async fn eye_find(query: String, mods: bool, seen: Option<Vec<(String, Strin
     .await
 }
 
+/// One thing inside a folder, for the Eye to say what a folder holds.
+#[derive(serde::Serialize)]
+pub struct Item {
+    name: String,
+    dir: bool,
+    bytes: u64,
+}
+
+/// What a folder holds: its biggest things first, folders sized by a quick look one level down. Only read.
+#[tauri::command]
+pub async fn eye_list(path: String) -> Result<Vec<Item>, String> {
+    let p = PathBuf::from(&path);
+    if !p.is_absolute() || path.starts_with(r"\\") || !p.is_dir() {
+        return Err("missing".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let size_of = |d: &std::path::Path| -> u64 { std::fs::read_dir(d).into_iter().flatten().flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum() };
+        let mut items: Vec<Item> = std::fs::read_dir(&p)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .take(400)
+            .filter_map(|e| {
+                let m = e.metadata().ok()?;
+                let dir = m.is_dir();
+                Some(Item { name: e.file_name().to_string_lossy().into_owned(), dir, bytes: if dir { size_of(&e.path()) } else { m.len() } })
+            })
+            .collect();
+        items.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+        items.truncate(40);
+        Ok(items)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Opens a folder in Explorer, or shows a file selected in its folder.
 #[tauri::command]
 pub fn eye_open(path: String) -> Result<(), String> {

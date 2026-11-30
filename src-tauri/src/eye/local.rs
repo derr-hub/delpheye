@@ -159,6 +159,9 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     if !model.exists() {
         return Err("nomodel".into());
     }
+    // A server left from an earlier run (DelphEye ended by force, or crashed) holds the port with that run's
+    // key, so the Eye would be refused: it is ended first. Only our own server, by its exact file.
+    end_orphans(&exe);
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let child = Command::new(exe)
@@ -168,6 +171,21 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     *slot = Some(child);
     Ok(())
+}
+
+fn end_orphans(exe: &std::path::Path) {
+    let Ok(mut sys) = sysinfo::System::new() else { return };
+    sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always));
+    let mut ended = false;
+    for p in sys.processes().values() {
+        if p.exe().is_some_and(|e| same_server(e, exe)) && p.kill() {
+            ended = true;
+        }
+    }
+    if ended {
+        // The port is free a moment after the process is gone.
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
 }
 
 pub fn stop() {
@@ -181,5 +199,26 @@ pub fn remove(app: &AppHandle) {
     stop();
     if let Some(d) = dir(app) {
         let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The same server file, compared by its last three parts ("<app folder>\ai\llama-server.exe"): Windows may show
+/// a packaged app's data folder under a redirected path, so the full paths can differ for one and the same file.
+fn same_server(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let tail = |p: &std::path::Path| p.components().rev().take(3).map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect::<Vec<_>>();
+    let (x, y) = (tail(a), tail(b));
+    x.len() == 3 && x == y
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_redirected_path_is_the_same_server() {
+        let real = std::path::Path::new(r"C:\Users\u\AppData\Local\Packages\X\LocalCache\Local\com.delpheye.app\ai\llama-server.exe");
+        let seen = std::path::Path::new(r"C:\Users\u\AppData\Local\com.delpheye.app\ai\llama-server.exe");
+        assert!(same_server(real, seen));
+        assert!(!same_server(std::path::Path::new(r"C:\Other\ai\llama-server.exe"), seen));
     }
 }

@@ -92,6 +92,7 @@ async function simple(text: string) {
 const TOOLS = [
   { name: "find_places", description: "Find where a game or program is installed, or where a game's mods are. Returns folders.", parameters: { type: "object", properties: { query: { type: "string", description: "game or program name" }, mods: { type: "boolean", description: "true to look for mod folders" } }, required: ["query"] } },
   { name: "system_state", description: "Processor, memory, temperature, disk space and the programs using most memory, right now.", parameters: { type: "object", properties: {} } },
+  { name: "list_folder", description: "What a folder holds: its biggest files and subfolders with sizes. Use it before describing what is inside a folder; never guess contents.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
   { name: "open_path", description: "Open a folder in Explorer, or show a file in its folder.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
   { name: "propose_folders", description: "Propose creating folders (the person confirms). Paths are relative to base, '/' separated, e.g. 'Mods/Maps'.", parameters: { type: "object", properties: { base: { type: "string", description: "absolute folder; empty = the open Explorer folder or the Desktop" }, folders: { type: "array", items: { type: "string" } } }, required: ["folders"] } },
   { name: "propose_desktop_tidy", description: "Propose grouping the Desktop's shortcuts and files into folders by theme (the person confirms).", parameters: { type: "object", properties: {} } },
@@ -102,16 +103,28 @@ const TOOLS = [
   { name: "remember", description: "Remember a short fact about this computer or its person for later (only when it will help next time).", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
 ];
 
-function system(ctx: Context | null, notes: Note[]) {
+/** The language of a question: a small model drifts into English after an English system prompt unless told. */
+function language(text: string): string {
+  if (!/[а-яёіїєґ]/i.test(text)) return "English";
+  if (/[іїєґ]/i.test(text)) return "Ukrainian";
+  if (/[ыэъё]/i.test(text)) return "Russian";
+  return i18n.language.startsWith("en") ? "Russian" : "Ukrainian";
+}
+
+function system(ctx: Context | null, notes: Note[], question = "") {
   const s = useEye.getState().settings;
   return [
     "You are the Eye, the assistant inside DelphEye, a Windows system tool. Answer in the language the person writes in, briefly and plainly.",
     "You can read the system with tools and propose changes; anything that changes the computer must go through a propose_* tool, never claim you did it yourself.",
     "Never invent paths: find them with find_places or take them from the context below.",
-    "Write for a person, not a log: short sentences or a short list, no JSON field names, no raw true/false.",
+    "Style: plain, friendly text like a person talking — usually 1 to 3 short sentences. Use a list only for 3 or more items, one item per line starting with '- '. Never use ** bold, # headings or code blocks; no JSON field names, no raw true/false, no percent signs without saying of what.",
+    "The person already sees found folders and plans as cards above your answer: never copy full paths from them; name a folder by its last part (\"the Community folder\") and answer what was asked — e.g. what is inside (call list_folder for it before answering), which one matters.",
+    "Your tools are yours alone: never name them or tell the person to use them; if you need one, call it.",
     "You are also the voice of the computer's time machine: for anything about the past (it was hot, a game crashed, what happened yesterday) call past_heat, past_crash or past_summary and answer from what they return; never guess causes.",
     `Context: open Explorer folder: ${ctx?.folder ?? "none"}; selected: ${ctx?.selected.join("; ") || "nothing"}; Desktop: ${ctx?.desktop ?? "?"}; Documents: ${ctx?.documents ?? "?"}; DelphEye runs ${ctx?.elevated ? "as administrator" : "without administrator rights"}.`,
     s.memory && notes.length ? `What you remember about this computer and its person:\n${notes.map((n) => `- ${n.text}`).join("\n")}` : "",
+    // Last, so it is the freshest rule in a small model's attention.
+    `Answer only in ${language(question)}. Never switch to another language.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -158,7 +171,7 @@ async function advanced(text: string) {
     const reply = await invoke<{ text: string; calls: { id: string; name: string; args: Record<string, unknown> }[] }>("eye_ai_chat", {
       provider,
       model: provider === "local" ? "qwen3-4b" : s.model,
-      system: system(ctx, notes),
+      system: system(ctx, notes, text),
       messages: history,
       tools: TOOLS.filter((x) => x.name !== "remember" || s.memory),
     });
@@ -189,6 +202,9 @@ async function advanced(text: string) {
       } else if (c.name === "past_heat" || c.name === "past_crash" || c.name === "past_summary") {
         const s = c.name === "past_heat" ? await heatStory(when(String(a.when ?? ""))) : c.name === "past_crash" ? await crashStory(String(a.name ?? "")) : await summary(when(String(a.when ?? "")));
         result = [s.sentence, ...s.facts.map((f) => `${f.label}: ${f.value}`), ...(s.todo ?? []).map((x) => `Tip: ${x}`)].join("\n");
+      } else if (c.name === "list_folder") {
+        const items = await invoke<{ name: string; dir: boolean; bytes: number }[]>("eye_list", { path: String(a.path ?? "") }).catch((e) => String(e));
+        result = typeof items === "string" ? `failed: ${items}` : items.length ? items.map((i) => `${i.dir ? "folder" : "file"} ${i.name} — ${i.bytes >= 1_073_741_824 ? gb(i.bytes) : `${Math.max(1, Math.round(i.bytes / 1_048_576))} MB`}`).join("\n") : "empty";
       } else if (c.name === "open_path") {
         result = await openPath(String(a.path ?? "")).then(() => "opened", (e) => `failed: ${e}`);
       } else if (c.name === "propose_folders") {

@@ -198,6 +198,7 @@ pub fn run() {
             eye::eye_context,
             eye::eye_find,
             eye::eye_open,
+            eye::eye_list,
             eye::eye_mkdirs,
             eye::eye_desktop_plan,
             eye::eye_desktop_apply,
@@ -291,6 +292,8 @@ pub fn run() {
                 if let Ok(dir) = app.path().app_local_data_dir() {
                     security::watchdog::clean_exit(&dir);
                 }
+                // The local model's server lives only as long as DelphEye.
+                eye::local::stop();
                 timeline::close(app);
             }
         });

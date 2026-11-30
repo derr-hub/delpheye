@@ -34,8 +34,49 @@ function inline(s: string) {
  * Answers as text a person reads: paragraphs, "- " and "1. " lists, bold. Language models write Markdown, often
  * with a list squeezed into one line ("…: - **CPU**: 14% - **Memory**: …"), which is opened up first.
  */
+/** Full Windows paths in an answer become «last part» (the cards above hold the whole path); bold around them goes. */
+export function shortPaths(s: string): string {
+  let out = "";
+  let i = 0;
+  const re = /[A-Za-z]:\\/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) {
+    const start = m.index;
+    let k = start;
+    let depth = 0;
+    for (; k < s.length; k++) {
+      const ch = s[k];
+      if (s.startsWith("**", k) || ch === "\n" || ch === "`" || ch === "«" || ch === "»" || ch === '"') break;
+      if (ch === "(") {
+        // "Program Files (x86)" is part of a path; any other "(" starts a remark.
+        if (!s.startsWith("(x86)", k)) break;
+        depth++;
+      }
+      if (ch === ")") {
+        if (depth === 0) break;
+        depth--;
+      }
+      if ((ch === "," || ch === ";" || ch === ".") && (k + 1 === s.length || /\s/.test(s[k + 1]))) break;
+      if (ch === " " && /[—–-]/.test(s[k + 1] ?? "")) break;
+    }
+    const path = s.slice(start, k).trim();
+    const name = path.replace(/\\+$/, "").split("\\").pop() || path;
+    let head = s.slice(i, start);
+    const quoted = head.endsWith("`") && s[k] === "`";
+    if (head.endsWith("**") || quoted) head = head.slice(0, quoted ? -1 : -2);
+    out += `${head}«${name}»`;
+    i = quoted ? k + 1 : s.startsWith("**", k) ? k + 2 : k;
+    re.lastIndex = i;
+  }
+  return out + s.slice(i);
+}
+
 function Rich({ text }: { text: string }) {
-  const lines = text
+  // A numbered list squeezed into one line ("…: 1. … 2. … 3. …") opens up into lines too.
+  const numbered = /(?:^|\s)1\.\s/.test(text) && (text.match(/(?:^|\s)\d{1,2}\.\s/g) ?? []).length >= 2;
+  // Full Windows paths are already in the cards above; in the text a folder is named by its last part.
+  const tidy = shortPaths(numbered ? text.replace(/\s(\d{1,2})\.\s(?=\S)/g, "\n$1. ") : text);
+  const lines = tidy
     .replace(/\r/g, "")
     .replace(/:\s+-\s+(?=\*\*|\S)/g, ":\n- ")
     .replace(/\.\s+-\s+(?=\*\*)/g, ".\n- ")
@@ -83,7 +124,7 @@ function CardView({ id, card }: { id: number; card: Card }) {
     return (
       <div className={shell} style={{ boxShadow: `inset 3px 0 0 ${TONE[card.tone]}` }}>
         {card.title && <div className="mb-1 text-[0.6875rem] text-muted">{card.title}</div>}
-        {card.sentence.length > 160 || /\n|\*\*|\s-\s\*\*/.test(card.sentence) ? <Rich text={card.sentence} /> : <p className="break-words text-[0.875rem] font-medium leading-snug">{card.sentence}</p>}
+        {card.sentence.length > 160 || /\n|\*\*|\s-\s\*\*/.test(card.sentence) ? <Rich text={card.sentence} /> : <p className="break-words text-[0.875rem] font-medium leading-snug">{shortPaths(card.sentence)}</p>}
         {!!card.todo?.length && (
           <ul className="mt-2 grid gap-1 text-[0.75rem] leading-relaxed text-muted">
             {card.todo.map((x) => (
