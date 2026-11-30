@@ -47,8 +47,9 @@ fn wait(pid: u32) {
     }
 }
 
-pub fn on(j: &crate::journal::Journal) -> bool {
-    crate::watcher::kv_get(j, "watchdog_on").as_deref() != Some("0")
+/// Always: the watchdog is part of the core, so malware cannot switch DelphEye off by ending it.
+pub fn on(_j: &crate::journal::Journal) -> bool {
+    true
 }
 
 static SPAWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

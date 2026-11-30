@@ -42,13 +42,15 @@ fn off(j: &Journal) -> HashSet<String> {
     crate::watcher::kv_get(j, OFF_KEY).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }
 
-/// May `module` do `action` now? Declared by the module, and the module is not switched off.
-pub fn may(j: &Journal, module: &str, action: &str) -> bool {
+/// May `module` do `action`? Only what it declared. The built-in modules work as one system and are never
+/// switched off as a whole; the person's real choices (the Guard acting by itself, the optional traps) live
+/// in those modules' own settings.
+pub fn may(_j: &Journal, module: &str, action: &str) -> bool {
     let declared = BUILTIN.iter().any(|b| b.id == module && b.actions.contains(&action));
     if !declared {
         crate::errlog::write("modules", &format!("{module} tried an undeclared action: {action}"));
     }
-    declared && !off(j).contains(module)
+    declared
 }
 
 // ───────────────────────── add-on modules: languages and themes ─────────────────────────
@@ -194,7 +196,7 @@ pub fn modules_list(app: AppHandle, journal: State<'_, Journal>) -> Vec<Item> {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     let mut out: Vec<Item> = BUILTIN
         .iter()
-        .map(|b| Item { id: b.id.into(), kind: "function".into(), builtin: true, on: !off.contains(b.id), name: String::new(), version: env!("CARGO_PKG_VERSION").into(), author: "DelphEye".into(), listens: s(b.listens), actions: s(b.actions), rights: s(b.rights), lang: String::new(), short: String::new(), base: String::new() })
+        .map(|b| Item { id: b.id.into(), kind: "function".into(), builtin: true, on: true, name: String::new(), version: env!("CARGO_PKG_VERSION").into(), author: "DelphEye".into(), listens: s(b.listens), actions: s(b.actions), rights: s(b.rights), lang: String::new(), short: String::new(), base: String::new() })
         .collect();
     out.extend(installed(&app).into_iter().map(|a| Item { on: !off.contains(&a.id), id: a.id, kind: a.kind, builtin: false, name: a.name, version: a.version, author: a.author, listens: Vec::new(), actions: Vec::new(), rights: Vec::new(), lang: a.lang, short: a.short, base: a.base }));
     out
@@ -203,6 +205,10 @@ pub fn modules_list(app: AppHandle, journal: State<'_, Journal>) -> Vec<Item> {
 /// Switches a module off or back on.
 #[tauri::command]
 pub fn module_set(journal: State<'_, Journal>, id: String, on: bool) {
+    // Add-ons only: the built-in modules have no off switch.
+    if BUILTIN.iter().any(|b| b.id == id) {
+        return;
+    }
     let mut set = off(&journal);
     if on {
         set.remove(&id);

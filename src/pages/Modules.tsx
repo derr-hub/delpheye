@@ -54,39 +54,6 @@ function AddonRow({ m }: { m: ModuleItem }) {
   );
 }
 
-/** Built-in modules: what each may do, and whether it may act at all. */
-function Contracts({ items }: { items: ModuleItem[] }) {
-  const { t } = useTranslation();
-  return (
-    <section className="rounded-card border border-line bg-surface p-5" data-testid="modules-contracts">
-      <h2 className="text-[0.9375rem] font-semibold">{t("modules.contracts.title")}</h2>
-      <p className="mt-1 max-w-[80ch] text-[0.75rem] leading-relaxed text-muted">{t("modules.contracts.lead")}</p>
-      <ul className="mt-3 grid gap-2 md:grid-cols-2">
-        {items.map((m) => (
-          <li key={m.id} className="flex items-start gap-3 rounded-xl border border-line bg-raised/40 px-3.5 py-3" data-testid={`contract-${m.id}`}>
-            <div className="min-w-0 flex-1">
-              <div className="text-[0.8125rem] font-medium">{t(`modules.name.${m.id}`)}</div>
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                {m.actions.map((a) => (
-                  <span key={a} className="rounded bg-raised px-1.5 py-0.5 text-[0.625rem] text-muted">
-                    {t(`modules.action.${a}`, { defaultValue: a })}
-                  </span>
-                ))}
-                {m.rights.map((r) => (
-                  <span key={r} className="rounded bg-warn/10 px-1.5 py-0.5 text-[0.625rem] text-warn">
-                    {t("modules.admin", { what: t(`modules.action.${r.replace(/^admin:/, "")}`, { defaultValue: r }) })}
-                  </span>
-                ))}
-              </div>
-            </div>
-            <Switch on={m.on} onChange={() => setModule(m.id, !m.on)} label={t(`modules.name.${m.id}`)} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 export function Modules() {
   const { t } = useTranslation();
   const items = useModules((s) => s.items);
@@ -95,7 +62,6 @@ export function Modules() {
     loadModules().catch(() => {});
   }, []);
   const addons = items.filter((m) => !m.builtin);
-  const builtin = items.filter((m) => m.builtin);
 
   const add = async () => {
     const path = await pickFile({ multiple: false, filters: [{ name: t("modules.fileType"), extensions: ["delpheye-module", "json"] }] }).catch(() => null);
@@ -132,7 +98,6 @@ export function Modules() {
       </section>
 
       <ModulesPanel bare />
-      {builtin.length > 0 && <Contracts items={builtin} />}
     </div>
   );
 }

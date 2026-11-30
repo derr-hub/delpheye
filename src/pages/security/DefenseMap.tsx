@@ -107,7 +107,7 @@ export function layers(r: ScanReport, canary: boolean | null): Layer[] {
         { id: "encryption", section: "windows", state: test("encryption") },
         { id: "copies", section: "backup", state: worst([test("cloud-folders", r.backup.tests), test("file-history", r.backup.tests), test("system-protection", r.backup.tests)]) },
         { id: "controlled-folders", section: "backup", state: test("controlled-folders", r.backup.tests) },
-        { id: "canary", section: "backup", state: canary === null ? "unknown" : canary ? "ok" : "weak" },
+        { id: "canary", section: "backup", state: canary ? "ok" : "unknown" },
       ],
     },
   ];
