@@ -83,21 +83,3 @@ export async function removeModule(id: string) {
   await invoke("module_remove", { id });
   await Promise.all([loadModules(), applyAddons()]);
 }
-
-/** A language module with the app's English texts, for someone to translate. */
-export function languageTemplate(): string {
-  const en = i18n.getResourceBundle("en", "translation");
-  return JSON.stringify(
-    { format: 1, id: "lang-xx", kind: "language", name: "My language", version: "1.0", author: "", lang: "xx", short: "XX", strings: en },
-    null,
-    2,
-  );
-}
-
-/** A theme module with the current dark colours, for someone to recolour. */
-export function themeTemplate(): string {
-  const css = getComputedStyle(document.documentElement);
-  const names = ["--color-bg", "--color-surface", "--color-raised", "--color-floating", "--color-line", "--color-line-strong", "--color-fg", "--color-muted", "--color-accent", "--color-accent-hover", "--color-safe", "--color-warn", "--color-risk"];
-  const tokens = Object.fromEntries(names.map((n) => [n, css.getPropertyValue(n).trim()]).filter(([, v]) => v));
-  return JSON.stringify({ format: 1, id: "theme-my", kind: "theme", name: "My theme", version: "1.0", author: "", base: document.documentElement.classList.contains("light") ? "light" : "dark", tokens }, null, 2);
-}

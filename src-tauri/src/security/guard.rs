@@ -367,6 +367,11 @@ pub fn start(app: AppHandle) {
         let mut last_sweep = std::time::Instant::now();
         let mut last_slow = std::time::Instant::now();
         let mut deaf_told = false;
+        // Traps: when each was last told about, when they were last put back, and until when the folder notices
+        // are our own writing.
+        let mut canary_told: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+        let mut canary_placed: i64 = now();
+        let mut canary_quiet = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             let mut woke: HashSet<super::nerve::Signal> = HashSet::new();
             match &rx {
@@ -504,10 +509,23 @@ pub fn start(app: AppHandle) {
                 pids = current;
             }
 
-            // Anti-ransomware traps: on a notice from the user folders, or every half minute.
+            // Anti-ransomware traps: on a notice from the user folders, or every half minute. The notices our own
+            // re-placing of a trap causes are not a trip; a trap that stays tripped is told once in ten minutes,
+            // and traps are put back at most once a minute — never a loop of alerts and writes.
             let j = app.state::<Journal>();
-            if (slow || woke.contains(&S::Canary)) && super::canary::on(&j) {
-                let tripped = super::canary::tripped(&j);
+            let ours_writing = std::time::Instant::now() < canary_quiet;
+            if (slow || (woke.contains(&S::Canary) && !ours_writing)) && super::canary::on(&j) {
+                let all = super::canary::tripped(&j);
+                let at = now();
+                let tripped: Vec<(String, &'static str)> = all.iter().filter(|(p, _)| canary_told.get(p).is_none_or(|t| at - t >= 600)).cloned().collect();
+                for (p, _) in &tripped {
+                    canary_told.insert(p.clone(), at);
+                }
+                if !all.is_empty() && at - canary_placed >= 60 {
+                    canary_placed = at;
+                    canary_quiet = std::time::Instant::now() + Duration::from_secs(3);
+                    super::canary::ensure(&j);
+                }
                 if !tripped.is_empty() {
                     // The one that wrote the most just now, never DelphEye's own processes or trusted ones.
                     let writers: Vec<(u32, String, u64)> = sys.as_ref().and_then(|s| culprit(s, &windows_lower)).into_iter().collect();
@@ -528,7 +546,6 @@ pub fn start(app: AppHandle) {
                          format!("Файл-пастку {} ({}). Якщо це не ти — не вмикай програму знову, відкрий «Захист».", if first.1 == "gone" { "видалено або перейменовано" } else { "змінено" }, short(&first.0, 60))),
                         (if who.is_empty() { "Something touched a ransomware trap".into() } else { format!("Looks like ransomware: paused {who}") },
                          format!("A trap file was {} ({}). If it was not you — do not resume it, open Protection.", if first.1 == "gone" { "deleted or renamed" } else { "changed" }, short(&first.0, 60))));
-                    super::canary::ensure(&j);
                 }
             }
         }

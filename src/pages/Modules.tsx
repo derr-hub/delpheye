@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { open as pickFile, save as pickSave } from "@tauri-apps/plugin-dialog";
-import { invoke } from "@tauri-apps/api/core";
-import { FileDown, Languages, Palette, Plus, Trash2 } from "lucide-react";
+import { open as pickFile } from "@tauri-apps/plugin-dialog";
+import { Languages, Palette, Plus, Trash2 } from "lucide-react";
 import { Button, Switch } from "../components/ui";
 import { ModulesPanel } from "./security/Modules";
-import { installModule, languageTemplate, loadModules, removeModule, setModule, themeTemplate, useModules, type ModuleItem } from "../lib/modules";
+import { installModule, loadModules, removeModule, setModule, useModules, type ModuleItem } from "../lib/modules";
 import { setTheme, useTheme } from "../lib/theme";
 
 const ERRORS = ["big", "json", "format", "fields", "kind", "lang", "strings", "base", "tokens", "path"];
@@ -110,15 +109,6 @@ export function Modules() {
     }
   };
 
-  const template = async (kind: "language" | "theme") => {
-    const path = await pickSave({ defaultPath: kind === "language" ? "my-language.delpheye-module" : "my-theme.delpheye-module", filters: [{ name: t("modules.fileType"), extensions: ["delpheye-module"] }] }).catch(() => null);
-    if (!path) return;
-    const file = path.endsWith(".delpheye-module") ? path : `${path}.delpheye-module`;
-    await invoke("module_save", { path: file, content: kind === "language" ? languageTemplate() : themeTemplate() })
-      .then(() => setNote({ ok: true, text: t("modules.saved") }))
-      .catch((e) => setNote({ ok: false, text: t("modules.err.other", { message: String(e) }) }));
-  };
-
   return (
     <div className="grid gap-4 pb-6" data-testid="modules-page">
       <section className="rounded-card border border-line bg-surface p-5">
@@ -138,19 +128,10 @@ export function Modules() {
         ) : (
           <p className="mt-1 text-[0.75rem] text-muted">{t("modules.none")}</p>
         )}
-        <div className="mt-4 flex flex-wrap items-center gap-2 text-[0.75rem] text-muted">
-          <span>{t("modules.make")}</span>
-          <Button variant="quiet" className="!h-8 text-[0.75rem]" icon={<FileDown size={14} />} onClick={() => template("language")}>
-            {t("modules.templateLanguage")}
-          </Button>
-          <Button variant="quiet" className="!h-8 text-[0.75rem]" icon={<FileDown size={14} />} onClick={() => template("theme")}>
-            {t("modules.templateTheme")}
-          </Button>
-        </div>
-        <p className="mt-2 text-[0.6875rem] leading-relaxed text-muted">{t("modules.safe")}</p>
+        <p className="mt-3 text-[0.6875rem] leading-relaxed text-muted">{t("modules.safe")}</p>
       </section>
 
-      <ModulesPanel />
+      <ModulesPanel bare />
       {builtin.length > 0 && <Contracts items={builtin} />}
     </div>
   );

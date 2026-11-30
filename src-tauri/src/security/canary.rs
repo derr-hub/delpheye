@@ -16,7 +16,8 @@ use crate::watcher::{kv_get, kv_set};
 const NAMES: &[&str] = &["!DelphEye-pastka.docx", "~DelphEye-pastka.xlsx"];
 
 pub fn on(j: &Journal) -> bool {
-    kv_get(j, "canary_on").as_deref() != Some("0")
+    // Only when the person switched the traps on: they write into their own folders.
+    kv_get(j, "canary_on").as_deref() == Some("1")
 }
 
 fn recorded(j: &Journal) -> HashMap<String, String> {
@@ -53,6 +54,15 @@ pub fn ensure(j: &Journal) -> Vec<String> {
 
 fn ensure_in(j: &Journal, folders: &[std::path::PathBuf]) -> Vec<String> {
     let mut m = recorded(j);
+    // Traps left in a folder that is no longer watched (now synced to a cloud, say) are taken away.
+    let keep: Vec<String> = folders.iter().flat_map(|d| NAMES.iter().map(move |n| d.join(n).display().to_string())).collect();
+    m.retain(|path, _| {
+        let stay = keep.contains(path);
+        if !stay {
+            let _ = std::fs::remove_file(path);
+        }
+        stay
+    });
     for dir in folders {
         for name in NAMES {
             let p = dir.join(name);
@@ -82,10 +92,11 @@ pub fn remove(j: &Journal) {
 pub fn tripped(j: &Journal) -> Vec<(String, &'static str)> {
     recorded(j)
         .into_iter()
-        .filter_map(|(path, h)| match hash(Path::new(&path)) {
-            None => Some((path, "gone")),
-            Some(now) if now != h => Some((path, "changed")),
-            _ => None,
+        .filter_map(|(path, h)| match std::fs::read(Path::new(&path)) {
+            Ok(b) => (Sha256::digest(&b).iter().map(|x| format!("{x:02x}")).collect::<String>() != h).then_some((path, "changed")),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some((path, "gone")),
+            // Open in another program for a moment (an indexer, a backup): not tripped, look again later.
+            Err(_) => None,
         })
         .collect()
 }
@@ -93,6 +104,10 @@ pub fn tripped(j: &Journal) -> Vec<(String, &'static str)> {
 /// Programs that may touch any file by design and must never be paused for it.
 pub fn trusted(name: &str) -> bool {
     let n = name.to_lowercase();
+    // Cloud sync clients rewrite synced files by design (OneDrive's own service among them).
+    if ["onedrive", "dropbox", "googledrive", "megasync", "icloud", "nextcloud", "pcloud", "yandexdisk", "synology"].iter().any(|p| n.starts_with(p)) {
+        return true;
+    }
     ["explorer.exe", "onedrive.exe", "msmpeng.exe", "searchindexer.exe", "searchprotocolhost.exe", "system", "registry", "mssense.exe", "nissrv.exe", "delpheye.exe", "dropbox.exe", "googledrivefs.exe"].contains(&n.as_str())
 }
 
@@ -123,6 +138,16 @@ pub fn security_canary_set(journal: tauri::State<'_, Journal>, on: bool) -> View
 mod tests {
     use std::path::PathBuf;
     use super::*;
+
+    #[test]
+    fn cloud_folders_get_no_traps() {
+        use super::super::nerve::cloud_synced;
+        assert!(cloud_synced(Path::new(r"C:\Users\u\OneDrive\Документи")));
+        assert!(cloud_synced(Path::new(r"C:\Users\u\OneDrive - Contoso\Desktop")));
+        assert!(cloud_synced(Path::new(r"D:\Dropbox\Work")));
+        assert!(!cloud_synced(Path::new(r"C:\Users\u\Pictures")));
+        assert!(trusted("OneDrive.Sync.Service.exe") && trusted("Dropbox.exe") && !trusted("evil.exe"));
+    }
 
     #[test]
     fn traps_are_made_noticed_and_taken_away() {

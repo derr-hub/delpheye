@@ -249,16 +249,6 @@ pub fn modules_addons(app: AppHandle, journal: State<'_, Journal>) -> Vec<Addon>
     installed(&app).into_iter().filter(|a| !off.contains(&a.id)).collect()
 }
 
-/// Writes a module file (a template for translators or designers) where the person chose to save it.
-#[tauri::command]
-pub fn module_save(path: String, content: String) -> Result<(), String> {
-    let p = PathBuf::from(&path);
-    if !p.is_absolute() || p.extension().is_none_or(|x| x != "delpheye-module") || content.len() as u64 > MAX_BYTES {
-        return Err("path".into());
-    }
-    std::fs::write(p, content).map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

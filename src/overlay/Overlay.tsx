@@ -195,7 +195,8 @@ export function Overlay() {
           frame: payload.fps ? push(h.frame, payload.fps.frameMs) : h.frame,
         }));
       }),
-      listen<Omit<Alert, "at">>("overlay:alert", ({ payload }) => setAlert({ ...payload, at: Date.now() })),
+      // The same alert again while it is on screen does not start it over.
+      listen<Omit<Alert, "at">>("overlay:alert", ({ payload }) => setAlert((prev) => (prev && prev.title === payload.title && prev.body === payload.body ? prev : { ...payload, at: Date.now() }))),
       listen<PhonesNow | null>("headphones:state", ({ payload }) => setPhones(payload)),
       listen<boolean>("overlay:interactive", ({ payload }) => setOpen(payload)),
       listen<boolean>("overlay:host", ({ payload }) => setHost(payload)),

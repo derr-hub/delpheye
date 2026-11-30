@@ -110,7 +110,17 @@ pub fn user_folders() -> Vec<std::path::PathBuf> {
             out.push(p);
         }
     }
+    // A cloud client rewrites and locks the files it syncs; traps there fire on every sync, in a loop.
+    out.retain(|p| !cloud_synced(p));
     out
+}
+
+/// A folder OneDrive, Dropbox, Google Drive and the like keep in sync.
+pub fn cloud_synced(p: &std::path::Path) -> bool {
+    let s = format!("{}\\", p.to_string_lossy().to_lowercase().trim_end_matches('\\'));
+    let roots: Vec<String> = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].iter().filter_map(|k| std::env::var(k).ok()).map(|v| format!("{}\\", v.to_lowercase().trim_end_matches('\\'))).filter(|v| v.len() > 4).collect();
+    roots.iter().any(|r| s.starts_with(r.as_str()))
+        || ["\\onedrive\\", "\\onedrive - ", "\\dropbox\\", "\\google drive\\", "\\icloud drive\\", "\\iclouddrive\\", "\\mega\\", "\\nextcloud\\", "\\yandex.disk\\", "\\pcloud drive\\"].iter().any(|w| s.contains(w))
 }
 
 pub fn start() {

@@ -113,6 +113,22 @@ pub(crate) fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
     if !settings.enabled || settings.off.iter().any(|k| k == kind) {
         return;
     }
+    // The same alert again within a minute is not shown or stored again: whatever goes wrong upstream, the
+    // island and the notifications never turn into a stream.
+    {
+        static RECENT: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+        let key = format!("{kind}|{values}");
+        let mut recent = RECENT.lock().unwrap();
+        recent.retain(|(_, t)| t.elapsed() < Duration::from_secs(60));
+        if recent.iter().any(|(k, _)| *k == key) {
+            return;
+        }
+        // A burst of different alerts is capped too.
+        if recent.len() >= 12 {
+            return;
+        }
+        recent.push((key, Instant::now()));
+    }
     let id = journal
         .with(|db| {
             db.execute_batch(SCHEMA)?;

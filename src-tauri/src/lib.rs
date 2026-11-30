@@ -164,7 +164,6 @@ pub fn run() {
             modules::module_install,
             modules::module_remove,
             modules::modules_addons,
-            modules::module_save,
             feedback::feedback_available,
             feedback::feedback_files,
             feedback::feedback_send,

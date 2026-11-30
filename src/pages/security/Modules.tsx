@@ -18,7 +18,7 @@ interface State {
  * DelphEye's protection as modules, like implants in slots: what each one listens to, what it may do, what
  * rights it needs, whether it works right now, and a switch where switching makes sense.
  */
-export function ModulesPanel() {
+export function ModulesPanel({ bare = false }: { bare?: boolean }) {
   const { t } = useTranslation();
   const eyeMode = useEye((s) => s.settings.mode);
   const [s, setS] = useState<State>({ nerve: null, guard: null, canary: null, watchdog: null, recording: null });
@@ -48,7 +48,7 @@ export function ModulesPanel() {
   return (
     <section className="rounded-card border border-line bg-surface p-5" data-testid="modules-panel">
       <h2 className="text-[0.9375rem] font-semibold">{t("security.modules.title")}</h2>
-      <p className="mt-1 max-w-[80ch] text-[0.75rem] leading-relaxed text-muted">{t("security.modules.lead")}</p>
+      {!bare && <p className="mt-1 max-w-[80ch] text-[0.75rem] leading-relaxed text-muted">{t("security.modules.lead")}</p>}
       <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {items.map((m) => {
           const I = m.icon;
