@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -121,13 +121,19 @@ pub fn reason(code: i32) -> &'static str {
         0x8A15_0109 => "cancelled",
         0x8A15_0061 | 0x8A15_0056 => "different-installer",
         0x8A15_0019 | 0x8A15_0007 => "admin-declined",
+        // The old machine-wide version could not be removed: there were no administrator rights.
+        0x8A15_0030 => "needs-admin",
         0x8A15_0068 | 0x8A15_0069 => "network",
         _ => "failed",
     }
 }
 
-/// Installs the newer version of each id in turn, reporting `updates:progress` before and after
-/// each. Installers that need administrator rights ask through Windows' own prompt.
+/// Installs the newer version of each id, reporting `updates:progress` before and after each.
+///
+/// The whole queue goes to one runner with administrator rights: through the "DelphEye\Updates" task
+/// when the person allowed it once (no prompt at all), or with one Windows prompt for the whole queue.
+/// Without those rights, installers that remove an old machine-wide version fail quietly (winget's
+/// 0x8A150030), which is why updates used to "not work" for some programs.
 #[tauri::command]
 pub async fn updates_install(app: AppHandle, state: State<'_, UpdatesState>, ids: Vec<String>) -> Result<Vec<Outcome>, String> {
     if state.running.swap(true, Ordering::SeqCst) {
@@ -135,41 +141,420 @@ pub async fn updates_install(app: AppHandle, state: State<'_, UpdatesState>, ids
     }
     state.cancel.store(false, Ordering::SeqCst);
     // Only ids from the last listing: never pass anything else to winget.
-    let known: Vec<String> = state.last.lock().unwrap().iter().map(|p| p.id.clone()).collect();
-    let ids: Vec<String> = ids.into_iter().filter(|id| known.contains(id)).collect();
-    let mut outcomes = Vec::new();
-    for id in ids {
-        if state.cancel.load(Ordering::SeqCst) {
-            break;
-        }
-        let _ = app.emit("updates:progress", serde_json::json!({ "id": id, "state": "running" }));
-        let id_for_run = id.clone();
-        let result = tauri::async_runtime::spawn_blocking(move || {
-            winget(&[
-                "upgrade", "--id", &id_for_run, "--exact", "--silent", "--include-unknown",
-                "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity",
-            ])
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-        let code = result.map(|(code, _)| code).unwrap_or(-1);
-        let ok = code == 0;
-        let _ = app.emit("updates:progress", serde_json::json!({ "id": id, "state": if ok { "done" } else { "failed" }, "code": code, "reason": reason(code) }));
-        if ok {
-            crate::errlog::write("updates", &format!("updated {id}"));
-        } else {
-            crate::errlog::write("updates", &format!("could not update {id}: 0x{:08X}", code as u32));
-        }
-        outcomes.push(Outcome { id, ok, code });
-    }
+    let last = state.last.lock().unwrap().clone();
+    let queue: Vec<Package> = ids.iter().filter_map(|id| last.iter().find(|p| &p.id == id).cloned()).collect();
+    let app2 = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let st = app2.state::<UpdatesState>();
+        run_queue(&app2, queue, &st.cancel)
+    })
+    .await
+    .map_err(|e| e.to_string());
     state.running.store(false, Ordering::SeqCst);
-    Ok(outcomes)
+    result?
 }
 
 /// Stops after the program being updated now.
 #[tauri::command]
 pub fn updates_cancel(state: State<'_, UpdatesState>) {
     state.cancel.store(true, Ordering::SeqCst);
+}
+
+// ───────────────────────── one runner for the whole queue ─────────────────────────
+
+const RUNNER: &str = include_str!("updates_runner.ps1");
+const TASK: &str = r"\DelphEye\Updates";
+
+/// Big installs go last, so the quick ones are done while they download.
+fn heavy(id: &str) -> bool {
+    let id = id.to_lowercase();
+    ["visualstudio", "postgresql", "virtualbox", "androidstudio", "unity", "unreal", "docker", "matlab", "office"].iter().any(|w| id.contains(w))
+}
+
+fn data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let d = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("updates");
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// The runner's home once allowed: under Program Files, which only administrators can change, so the
+/// task never runs anything a program without rights could have written.
+fn task_dir() -> std::path::PathBuf {
+    let pf = std::env::var("ProgramW6432").or_else(|_| std::env::var("ProgramFiles")).unwrap_or_else(|_| r"C:\Program Files".into());
+    std::path::Path::new(&pf).join("DelphEye Updater")
+}
+
+fn system32(file: &str) -> std::path::PathBuf {
+    crate::system::Dirs::real().map(|d| d.windows).unwrap_or_else(|| r"C:\Windows".into()).join("System32").join(file)
+}
+
+fn powershell() -> std::path::PathBuf {
+    system32(r"WindowsPowerShell\v1.0\powershell.exe")
+}
+
+/// The task exists and its runner is in place.
+fn task_ready() -> bool {
+    task_dir().join("update.ps1").is_file()
+        && Command::new(system32("schtasks.exe")).args(["/query", "/tn", TASK]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).status().is_ok_and(|s| s.success())
+}
+
+/// A started process we wait for: one we spawned, or one Windows started with administrator rights.
+enum Runner {
+    Child(std::process::Child),
+    Elevated(windows::Win32::Foundation::HANDLE),
+    Task,
+}
+
+impl Runner {
+    fn finished(&mut self) -> bool {
+        match self {
+            Runner::Child(c) => c.try_wait().ok().flatten().is_some(),
+            // SAFETY: the handle came from ShellExecuteExW and stays open until drop.
+            Runner::Elevated(h) => unsafe { windows::Win32::System::Threading::WaitForSingleObject(*h, 0) == windows::Win32::Foundation::WAIT_OBJECT_0 },
+            Runner::Task => false,
+        }
+    }
+}
+
+impl Drop for Runner {
+    fn drop(&mut self) {
+        if let Runner::Elevated(h) = self {
+            // SAFETY: closed once, here.
+            unsafe {
+                let _ = windows::Win32::Foundation::CloseHandle(*h);
+            }
+        }
+    }
+}
+
+/// Starts `exe args` with administrator rights through Windows' own prompt. Err("declined") when the
+/// person says no.
+fn start_elevated(exe: &std::path::Path, args: &str) -> Result<windows::Win32::Foundation::HANDLE, String> {
+    use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    use windows::core::{HSTRING, PCWSTR, w};
+    let file = HSTRING::from(exe.as_os_str());
+    let params = HSTRING::from(args);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: PCWSTR(params.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    // SAFETY: the strings outlive the call; the struct is sized and zeroed as the API expects.
+    match unsafe { ShellExecuteExW(&mut info) } {
+        Ok(()) if !info.hProcess.is_invalid() => Ok(info.hProcess),
+        Ok(()) => Err("noprocess".into()),
+        Err(e) if e.code().0 as u32 == 0x8007_04C7 => Err("declined".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// A path that can go between quotes on a command line.
+fn quotable(p: &std::path::Path) -> Result<String, String> {
+    let s = p.to_string_lossy().into_owned();
+    if s.contains('"') || s.chars().any(char::is_control) { Err("path".into()) } else { Ok(s) }
+}
+
+/// One parsed log line.
+#[derive(Debug, PartialEq)]
+enum Step {
+    Start(String),
+    End(String, i32),
+    Done,
+}
+
+fn step(line: &str) -> Option<Step> {
+    let line = line.trim().trim_start_matches('\u{feff}');
+    if line == "DONE" {
+        return Some(Step::Done);
+    }
+    if let Some(id) = line.strip_prefix("START ") {
+        return Some(Step::Start(id.trim().to_string()));
+    }
+    let rest = line.strip_prefix("END ")?;
+    let (id, code) = rest.trim().rsplit_once(' ')?;
+    // An empty exit code means winget did not run at all.
+    Some(Step::End(id.to_string(), code.trim().parse().unwrap_or(-1)))
+}
+
+/// Writes the queue, starts the runner and follows its log until it is done.
+fn run_queue(app: &AppHandle, mut queue: Vec<Package>, cancel: &AtomicBool) -> Result<Vec<Outcome>, String> {
+    if queue.is_empty() {
+        return Ok(Vec::new());
+    }
+    queue.sort_by_key(|p| heavy(&p.id));
+    let dir = data_dir(app)?;
+    let qfile = dir.join("queue.txt");
+    let stop = dir.join("queue.txt.cancel");
+    let _ = std::fs::remove_file(&stop);
+    let token: String = crate::companion::token().chars().take(32).collect();
+    let mut text = format!("RUN {token}\r\n");
+    for p in &queue {
+        let source = if p.source.chars().all(|c| c.is_ascii_lowercase()) && !p.source.is_empty() { p.source.as_str() } else { "" };
+        text.push_str(&format!("{} {source}\r\n", p.id));
+    }
+    std::fs::write(&qfile, text).map_err(|e| e.to_string())?;
+
+    let (log, mut runner) = if task_ready() {
+        let ok = Command::new(system32("schtasks.exe")).args(["/run", "/tn", TASK]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).status().is_ok_and(|s| s.success());
+        if !ok {
+            return Err("task".into());
+        }
+        (task_dir().join("updates.log"), Runner::Task)
+    } else {
+        let script = dir.join("runner.ps1");
+        std::fs::write(&script, RUNNER).map_err(|e| e.to_string())?;
+        let log = dir.join("run.log");
+        let _ = std::fs::remove_file(&log);
+        let args = format!("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\" -Queue \"{}\" -Log \"{}\"", quotable(&script)?, quotable(&qfile)?, quotable(&log)?);
+        let plain = || -> Result<Runner, String> {
+            Command::new(powershell())
+                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(&script)
+                .arg("-Queue")
+                .arg(&qfile)
+                .arg("-Log")
+                .arg(&log)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map(Runner::Child)
+                .map_err(|e| e.to_string())
+        };
+        let runner = if crate::system::is_elevated() {
+            plain()?
+        } else {
+            match start_elevated(&powershell(), &args) {
+                Ok(h) => Runner::Elevated(h),
+                // Without rights, programs installed for this person alone still update.
+                Err(e) if e == "declined" => {
+                    let _ = app.emit("updates:noadmin", ());
+                    plain()?
+                }
+                Err(e) => return Err(e),
+            }
+        };
+        (log, runner)
+    };
+
+    let head = format!("RUN {token}");
+    let started = std::time::Instant::now();
+    let mut quiet = std::time::Instant::now();
+    let mut seen = 0usize;
+    let mut outcomes = Vec::new();
+    let mut asked_stop = false;
+    let mut ended_at: Option<std::time::Instant> = None;
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        if cancel.load(Ordering::SeqCst) && !asked_stop {
+            asked_stop = true;
+            let _ = std::fs::write(&stop, b"");
+        }
+        let body = std::fs::read(&log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let lines: Vec<&str> = body.lines().collect();
+        // A log from an earlier run is not ours.
+        if lines.first().map(|l| l.trim().trim_start_matches('\u{feff}')) != Some(head.as_str()) {
+            if runner.finished() || started.elapsed() > std::time::Duration::from_secs(120) {
+                return Err("runner".into());
+            }
+            continue;
+        }
+        let mut done = false;
+        for l in lines.iter().skip(1 + seen) {
+            seen += 1;
+            quiet = std::time::Instant::now();
+            match step(l) {
+                Some(Step::Start(id)) => {
+                    let _ = app.emit("updates:progress", serde_json::json!({ "id": id, "state": "running" }));
+                }
+                Some(Step::End(id, code)) => {
+                    let ok = code == 0;
+                    let _ = app.emit("updates:progress", serde_json::json!({ "id": id, "state": if ok { "done" } else { "failed" }, "code": code, "reason": reason(code) }));
+                    crate::errlog::write("updates", &if ok { format!("updated {id}") } else { format!("could not update {id}: 0x{:08X}", code as u32) });
+                    outcomes.push(Outcome { id, ok, code });
+                }
+                Some(Step::Done) => done = true,
+                None => {}
+            }
+        }
+        if done {
+            break;
+        }
+        // The runner ended without its last line: read once more, then stop.
+        if runner.finished() {
+            match ended_at {
+                Some(t) if t.elapsed() > std::time::Duration::from_secs(2) => break,
+                Some(_) => {}
+                None => ended_at = Some(std::time::Instant::now()),
+            }
+        }
+        // A single installer can take long (Visual Studio), but not this long.
+        if quiet.elapsed() > std::time::Duration::from_secs(3 * 3600) {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(&stop);
+    Ok(outcomes)
+}
+
+// ───────────────────────── allowed once: updates without prompts, and on their own ─────────────────────────
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Auto {
+    /// The task is in place: updates run without a Windows prompt.
+    pub ready: bool,
+    /// Updates are installed on their own, once a day.
+    pub auto: bool,
+    pub last: i64,
+}
+
+fn auto_on(app: &AppHandle) -> bool {
+    crate::watcher::kv_get(&app.state::<crate::journal::Journal>(), "updates_auto").as_deref() == Some("1")
+}
+
+#[tauri::command]
+pub async fn updates_auto(app: AppHandle) -> Result<Auto, String> {
+    let ready = tauri::async_runtime::spawn_blocking(task_ready).await.map_err(|e| e.to_string())?;
+    let last = crate::watcher::kv_get(&app.state::<crate::journal::Journal>(), "updates_auto_last").and_then(|v| v.parse().ok()).unwrap_or(0);
+    Ok(Auto { ready, auto: auto_on(&app), last })
+}
+
+/// Turns automatic updates on or off. They need the task, so turning them on first sets it up.
+#[tauri::command]
+pub async fn updates_auto_set(app: AppHandle, on: bool) -> Result<Auto, String> {
+    if on && !tauri::async_runtime::spawn_blocking(task_ready).await.map_err(|e| e.to_string())? {
+        updates_permit(app.clone(), true).await?;
+    }
+    crate::watcher::kv_set(&app.state::<crate::journal::Journal>(), "updates_auto", if on { "1" } else { "0" });
+    updates_auto(app).await
+}
+
+/// Sets up (or removes) the "DelphEye\Updates" task with one Windows prompt. The runner is written into
+/// Program Files by that same elevated step, never copied from a folder others could change.
+#[tauri::command]
+pub async fn updates_permit(app: AppHandle, on: bool) -> Result<Auto, String> {
+    let dir = data_dir(&app)?;
+    let queue = quotable(&dir.join("queue.txt"))?;
+    let user = format!("{}\\{}", std::env::var("USERDOMAIN").unwrap_or_default(), std::env::var("USERNAME").unwrap_or_default());
+    if user.contains(['"', '\'']) || user.len() < 3 {
+        return Err("user".into());
+    }
+    if RUNNER.lines().any(|l| l.starts_with("'@")) {
+        return Err("runner".into());
+    }
+    let script = if on {
+        format!(
+            r#"$ErrorActionPreference = 'Stop'
+$dir = '{dir}'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$runner = @'
+{RUNNER}
+'@
+[System.IO.File]::WriteAllText((Join-Path $dir 'update.ps1'), $runner, (New-Object System.Text.UTF8Encoding($true)))
+$args = '--headless "{ps}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $dir 'update.ps1') + '" -Queue "{queue}" -Log "' + (Join-Path $dir 'updates.log') + '"'
+$action = New-ScheduledTaskAction -Execute '{conhost}' -Argument $args
+$principal = New-ScheduledTaskPrincipal -UserId '{user}' -LogonType Interactive -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskPath '\DelphEye\' -TaskName 'Updates' -Action $action -Principal $principal -Settings $settings -Description 'DelphEye: installs program updates the person chose, without a prompt each time.' -Force | Out-Null
+"#,
+            dir = quotable(&task_dir())?.replace('\'', "''"),
+            ps = quotable(&powershell())?,
+            conhost = quotable(&system32("conhost.exe"))?,
+            queue = queue.replace('\'', "''"),
+            user = user,
+        )
+    } else {
+        format!(
+            "Unregister-ScheduledTask -TaskPath '\\DelphEye\\' -TaskName 'Updates' -Confirm:$false -ErrorAction SilentlyContinue\r\nRemove-Item -LiteralPath '{}' -Recurse -Force -ErrorAction SilentlyContinue\r\n",
+            quotable(&task_dir())?.replace('\'', "''")
+        )
+    };
+    let file = dir.join(if on { "permit.ps1" } else { "unpermit.ps1" });
+    // With a byte-order mark, so Windows PowerShell reads the folder names right in any language.
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice(script.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
+    std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+    let args = format!("-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"", quotable(&file)?);
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let h = start_elevated(&powershell(), &args)?;
+        let runner = Runner::Elevated(h);
+        // SAFETY: the handle is valid until `runner` drops.
+        if let Runner::Elevated(h) = &runner {
+            unsafe {
+                let _ = windows::Win32::System::Threading::WaitForSingleObject(*h, 120_000);
+            }
+        }
+        let _ = std::fs::remove_file(&file);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let ready = tauri::async_runtime::spawn_blocking(task_ready).await.map_err(|e| e.to_string())?;
+    if ready != on {
+        return Err("permit".into());
+    }
+    if !on {
+        crate::watcher::kv_set(&app.state::<crate::journal::Journal>(), "updates_auto", "0");
+    }
+    crate::errlog::write("updates", if on { "updates allowed without a prompt" } else { "updates without a prompt removed" });
+    updates_auto(app).await
+}
+
+/// Once a day, when automatic updates are on: everything with a known version, except programs that are
+/// open right now (an installer would close them) — those wait for the next day.
+pub fn start_auto(app: AppHandle) {
+    std::thread::spawn(move || {
+        // Not in the first minutes after Windows starts.
+        std::thread::sleep(std::time::Duration::from_secs(10 * 60));
+        loop {
+            auto_once(&app);
+            std::thread::sleep(std::time::Duration::from_secs(30 * 60));
+        }
+    });
+}
+
+fn auto_once(app: &AppHandle) {
+    if !auto_on(app) {
+        return;
+    }
+    let journal = app.state::<crate::journal::Journal>();
+    let last: i64 = crate::watcher::kv_get(&journal, "updates_auto_last").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    if now - last < 20 * 3600 || !task_ready() {
+        return;
+    }
+    let state = app.state::<UpdatesState>();
+    if state.running.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    crate::watcher::kv_set(&journal, "updates_auto_last", &now.to_string());
+    let list = winget(&["upgrade", "--include-unknown", "--accept-source-agreements", "--disable-interactivity"]).map(|(_, t)| parse(&t)).unwrap_or_default();
+    *state.last.lock().unwrap() = list.clone();
+    let (open, queue): (Vec<Package>, Vec<Package>) = list.into_iter().filter(|p| !p.explicit && !p.version.eq_ignore_ascii_case("unknown")).partition(|p| !blockers_for(&p.id, &p.name).is_empty());
+    state.cancel.store(false, Ordering::SeqCst);
+    let outcomes = run_queue(app, queue, &state.cancel).unwrap_or_default();
+    state.running.store(false, Ordering::SeqCst);
+    let done: Vec<String> = outcomes.iter().filter(|o| o.ok).map(|o| o.id.clone()).collect();
+    let failed = outcomes.iter().filter(|o| !o.ok).count();
+    crate::errlog::write("updates", &format!("auto: {} updated, {failed} failed, {} open and left for later", done.len(), open.len()));
+    if done.is_empty() && failed == 0 {
+        return;
+    }
+    let uk = app.state::<crate::watcher::WatcherState>().settings.lock().unwrap().lang != "en";
+    let names = |ids: &[String]| ids.iter().take(4).map(|id| id.rsplit('.').next().unwrap_or(id).to_string()).collect::<Vec<_>>().join(", ");
+    let (title, body) = if uk {
+        (format!("Оновлено програм: {}", done.len()), format!("{}{}{}", names(&done), if failed > 0 { format!(". Не вдалося: {failed}") } else { String::new() }, if open.is_empty() { String::new() } else { format!(". Відкриті ({}) оновляться наступного разу", open.len()) }))
+    } else {
+        (format!("Programs updated: {}", done.len()), format!("{}{}{}", names(&done), if failed > 0 { format!(". Failed: {failed}") } else { String::new() }, if open.is_empty() { String::new() } else { format!(". Open ones ({}) will update next time", open.len()) }))
+    };
+    crate::watcher::raise(app, "updates", "info", serde_json::json!({ "title": title, "body": body }));
 }
 
 // ───────────────────────── a program that is open blocks its update ─────────────────────────
@@ -323,6 +708,27 @@ Spotify      Spotify.Spotify   1.2.3   1.2.9    winget\r
         assert_eq!(tokens("Discord.Discord", "Discord"), vec!["discord".to_string()]);
         assert!(tokens("Mozilla.Firefox", "Mozilla Firefox (x64 uk)").contains(&"firefox".to_string()));
         assert!(!tokens("Microsoft.Teams", "Microsoft Teams").contains(&"microsoft".to_string()));
+    }
+
+    #[test]
+    fn runner_log_lines() {
+        assert_eq!(step("\u{feff}START Oracle.JavaRuntimeEnvironment"), Some(Step::Start("Oracle.JavaRuntimeEnvironment".into())));
+        assert_eq!(step("END Microsoft.VCRedist.2015+.x64 -1978335184"), Some(Step::End("Microsoft.VCRedist.2015+.x64".into(), 0x8A15_0030u32 as i32)));
+        assert_eq!(step("END 7zip.7zip 0"), Some(Step::End("7zip.7zip".into(), 0)));
+        assert_eq!(step("DONE"), Some(Step::Done));
+        assert_eq!(step("RUN abc"), None);
+        assert_eq!(reason(0x8A15_0030u32 as i32), "needs-admin");
+    }
+
+    #[test]
+    fn big_installs_go_last() {
+        assert!(heavy("Microsoft.VisualStudio.2022.Community") && heavy("PostgreSQL.PostgreSQL.17"));
+        assert!(!heavy("Obsidian.Obsidian"));
+    }
+
+    #[test]
+    fn the_runner_cannot_end_its_own_here_string() {
+        assert!(!RUNNER.lines().any(|l| l.starts_with("'@")));
     }
 
     #[test]

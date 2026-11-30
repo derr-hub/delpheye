@@ -14,15 +14,26 @@ export interface Package {
 
 export type RowState = { state: "running" } | { state: "done" } | { state: "failed"; reason: string; code: number };
 
+export interface Auto {
+  /** The Windows task is in place: no prompts. */
+  ready: boolean;
+  /** Updates install on their own once a day. */
+  auto: boolean;
+  last: number;
+}
+
 interface UpdatesState {
   phase: "idle" | "loading" | "list" | "installing";
+  auto: Auto | null;
+  /** The last run had no administrator rights. */
+  noAdmin: boolean;
   list: Package[];
   error: string | null;
   checkedAt: number | null;
   rows: Record<string, RowState>;
 }
 
-export const useUpdates = create<UpdatesState>(() => ({ phase: "idle", list: [], error: null, checkedAt: null, rows: {} }));
+export const useUpdates = create<UpdatesState>(() => ({ phase: "idle", auto: null, noAdmin: false, list: [], error: null, checkedAt: null, rows: {} }));
 
 let listening = false;
 function startEvents() {
@@ -33,6 +44,23 @@ function startEvents() {
       payload.state === "failed" ? { state: "failed", reason: payload.reason ?? "failed", code: payload.code ?? -1 } : { state: payload.state };
     useUpdates.setState((s) => ({ rows: { ...s.rows, [payload.id]: row } }));
   });
+  listen("updates:noadmin", () => useUpdates.setState({ noAdmin: true }));
+}
+
+export const loadAuto = () =>
+  invoke<Auto>("updates_auto")
+    .then((auto) => useUpdates.setState({ auto }))
+    .catch(() => {});
+
+/** Allows updates without prompts (one Windows prompt now), or removes that permission. */
+export async function permitUpdates(on: boolean) {
+  const auto = await invoke<Auto>("updates_permit", { on });
+  useUpdates.setState({ auto });
+}
+
+export async function setAutoUpdates(on: boolean) {
+  const auto = await invoke<Auto>("updates_auto_set", { on });
+  useUpdates.setState({ auto });
 }
 
 export async function checkUpdates() {
@@ -51,7 +79,7 @@ export async function installUpdates(ids: string[]) {
   useUpdates.setState((s) => {
     const rows = { ...s.rows };
     for (const id of ids) delete rows[id];
-    return { phase: "installing", rows };
+    return { phase: "installing", rows, noAdmin: false };
   });
   try {
     await invoke<string>("restore_before", { what: "updates" }).catch(() => "");

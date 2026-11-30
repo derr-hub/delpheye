@@ -5,9 +5,67 @@ import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowRight, Check, CircleAlert, Cpu, Loader2, PackageCheck, RefreshCw, Square } from "lucide-react";
-import { Button, Checkbox, Modal } from "../components/ui";
-import { cancelUpdates, checkUpdates, closeAndRetry, installUpdates, useUpdates, type Package, type RowState } from "../lib/updates";
+import { ArrowRight, Check, CircleAlert, Cpu, Loader2, PackageCheck, RefreshCw, ShieldCheck, Square } from "lucide-react";
+import { Button, Checkbox, Modal, Switch } from "../components/ui";
+import { cancelUpdates, checkUpdates, closeAndRetry, installUpdates, loadAuto, permitUpdates, setAutoUpdates, useUpdates, type Package, type RowState } from "../lib/updates";
+
+const unknown = (p: Package) => p.version.toLowerCase() === "unknown";
+
+/** Allow once: no Windows prompts; then updates can install on their own, daily. */
+function AutoCard() {
+  const { t, i18n } = useTranslation();
+  const auto = useUpdates((s) => s.auto);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    loadAuto();
+  }, []);
+  const act = (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    f()
+      .catch((e) => setError(String(e)))
+      .finally(() => setBusy(false));
+  };
+  if (!auto) return null;
+  return (
+    <div className="rounded-card border border-line bg-surface px-4 py-3.5" data-testid="updates-auto">
+      <div className="mb-1 flex items-center gap-1.5 text-[0.8125rem] font-medium text-fg">
+        <ShieldCheck size={14} className="text-accent" />
+        {t("updates.auto.title")}
+      </div>
+      {!auto.ready ? (
+        <>
+          <p>{t("updates.auto.text")}</p>
+          <Button className="mt-2.5 !h-8 text-[0.75rem]" disabled={busy} onClick={() => act(() => permitUpdates(true))} data-testid="updates-permit">
+            {busy ? <Loader2 size={13} className="animate-spin" /> : t("updates.auto.permit")}
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="flex items-center gap-1.5 text-safe">
+            <Check size={13} />
+            {t("updates.auto.ready")}
+          </p>
+          <div className="mt-2.5 flex items-center justify-between gap-3 border-t border-line/60 pt-2.5">
+            <span className="text-fg">{t("updates.auto.autoLabel")}</span>
+            <Switch on={auto.auto} disabled={busy} onChange={() => act(() => setAutoUpdates(!auto.auto))} label={t("updates.auto.autoLabel")} />
+          </div>
+          <p className="mt-1 text-[0.6875rem]">{t("updates.auto.autoText")}</p>
+          {auto.last > 0 && (
+            <p className="mt-1 text-[0.6875rem]">
+              {t("updates.auto.last", { time: new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(auto.last * 1000)) })}
+            </p>
+          )}
+          <button className="mt-1.5 text-[0.6875rem] text-muted hover:text-fg hover:underline" disabled={busy} onClick={() => act(() => permitUpdates(false))}>
+            {t("updates.auto.remove")}
+          </button>
+        </>
+      )}
+      {error && <p className="mt-1.5 text-[0.6875rem] text-risk">{t("updates.auto.failed", { message: error })}</p>}
+    </div>
+  );
+}
 
 function Intro() {
   const { t } = useTranslation();
@@ -123,7 +181,7 @@ function Row({ pkg, chosen, toggle, busy }: { pkg: Package; chosen: boolean; tog
       <div className="min-w-0 flex-1">
         <div className="truncate text-[0.8125rem]">{pkg.name}</div>
         <div className="num flex items-center gap-1.5 text-[0.6875rem] text-muted">
-          <span>{pkg.version === "Unknown" ? t("updates.unknownVersion") : pkg.version}</span>
+          <span title={unknown(pkg) ? t("updates.unknownHint") : undefined}>{unknown(pkg) ? t("updates.unknownVersion") : pkg.version}</span>
           <ArrowRight size={11} className="nudge" />
           <span className="text-fg">{pkg.available}</span>
           {pkg.explicit && <span className="ml-1 rounded bg-raised px-1.5 text-[0.625rem]">{t("updates.explicit")}</span>}
@@ -143,10 +201,11 @@ function Row({ pkg, chosen, toggle, busy }: { pkg: Package; chosen: boolean; tog
 
 function List() {
   const { t } = useTranslation();
-  const { list, phase, rows, checkedAt } = useUpdates();
+  const { list, phase, rows, checkedAt, auto, noAdmin } = useUpdates();
   const busy = phase === "installing";
-  // Everything is chosen at first, except programs winget wants named explicitly.
-  const [off, setOff] = useState<Set<string>>(() => new Set(list.filter((p) => p.explicit).map((p) => p.id)));
+  // Everything is chosen at first, except programs winget wants named explicitly and ones whose installed
+  // version it does not know (the "update" may be a whole new paid version).
+  const [off, setOff] = useState<Set<string>>(() => new Set(list.filter((p) => p.explicit || unknown(p)).map((p) => p.id)));
   const [confirm, setConfirm] = useState<string[] | null>(null);
   const pending = useMemo(() => list.filter((p) => rows[p.id]?.state !== "done"), [list, rows]);
   const chosen = pending.filter((p) => !off.has(p.id)).map((p) => p.id);
@@ -186,6 +245,7 @@ function List() {
               ? t("updates.progress", { done, failed })
               : checkedAt && t("updates.checkedAt", { time: new Date(checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}
           </p>
+          {noAdmin && !busy && <p className="mt-1 text-[0.75rem] text-warn">{t("updates.needsAdminNote")}</p>}
         </div>
         {busy ? (
           <Button icon={<Square size={13} />} onClick={cancelUpdates} data-testid="updates-cancel">
@@ -224,6 +284,7 @@ function List() {
 
       {/* Beside the list: what kind of things will update, and how it is done. */}
       <aside className="grid gap-3 text-[0.75rem] leading-relaxed text-muted lg:sticky lg:top-16">
+        <AutoCard />
         <div className="rounded-card border border-line bg-surface px-4 py-3.5" data-testid="updates-kinds">
           <div className="mb-2 text-[0.8125rem] font-medium text-fg">{t("updates.kinds.title")}</div>
           {(["apps", "runtimes"] as const).map((k) => {
@@ -257,7 +318,7 @@ function List() {
 
       <Modal open={confirm !== null} onClose={() => setConfirm(null)}>
         <h2 className="font-display text-[1.125rem] font-semibold">{t("updates.confirmTitle", { count: confirm?.length ?? 0 })}</h2>
-        <p className="mt-2 text-[0.8125rem] leading-relaxed text-muted">{t("updates.confirmText")}</p>
+        <p className="mt-2 text-[0.8125rem] leading-relaxed text-muted">{t(auto?.ready ? "updates.confirmTextReady" : "updates.confirmTextOnce")}</p>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="quiet" onClick={() => setConfirm(null)}>
             {t("updates.cancel")}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { BellRing, Check, ChevronDown, Sparkles, Webcam, CircleAlert, Cpu, HardDrive, Rocket, ShieldAlert, Smartphone, Wifi, Zap, type LucideIcon } from "lucide-react";
+import { BellRing, Check, ChevronDown, Sparkles, Webcam, CircleAlert, Cpu, HardDrive, PackageCheck, Rocket, ShieldAlert, Smartphone, Wifi, Zap, type LucideIcon } from "lucide-react";
 import { Button, Switch } from "../components/ui";
 import { go, type Page } from "../lib/app";
 import { OPEN_KEY, TOGGLE_KEY, loadOverlay, saveOverlay, testOverlay, useOverlay } from "../lib/overlay";
@@ -14,8 +14,8 @@ const GROUPS: [string, Kind[]][] = [
   ["network", ["device", "twin"]],
 ];
 
-const ICON: Record<Kind, LucideIcon> = { device: Smartphone, twin: Wifi, heat: Cpu, disk: HardDrive, autostart: Rocket, crash: Zap, threat: ShieldAlert, sensor: Webcam, guard: ShieldAlert };
-const PAGE: Record<Kind, Page> = { device: "wifi", twin: "wifi", heat: "monitoring", disk: "cleanup", autostart: "startup", crash: "monitoring", threat: "security", sensor: "privacy", guard: "security" };
+const ICON: Record<Kind, LucideIcon> = { device: Smartphone, twin: Wifi, heat: Cpu, disk: HardDrive, autostart: Rocket, crash: Zap, threat: ShieldAlert, sensor: Webcam, guard: ShieldAlert, updates: PackageCheck };
+const PAGE: Record<Kind, Page> = { device: "wifi", twin: "wifi", heat: "monitoring", disk: "cleanup", autostart: "startup", crash: "monitoring", threat: "security", sensor: "privacy", guard: "security", updates: "updates" };
 const TONE = { info: "text-accent", warn: "text-warn", risk: "text-risk" } as const;
 
 function when(at: number, locale: string) {

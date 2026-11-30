@@ -111,6 +111,7 @@ pub fn run() {
                 }
             }
             security::guard::start(app.handle().clone());
+            updates::start_auto(app.handle().clone());
             watcher::tray(app)?;
             // Started with Windows: straight to the tray, no window.
             if std::env::args().any(|a| a == "--background") {
@@ -252,6 +253,9 @@ pub fn run() {
             updates::updates_list,
             updates::updates_install,
             updates::updates_cancel,
+            updates::updates_auto,
+            updates::updates_auto_set,
+            updates::updates_permit,
             report::report_read,
             errlog::open_log_folder,
             processes::process_details,
