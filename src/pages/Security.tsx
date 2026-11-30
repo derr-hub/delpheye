@@ -778,7 +778,7 @@ export function Security() {
         error={error && <p className="text-[0.75rem] text-risk">{t("cleanup.error.other", { message: error })}</p>}
       />
       <GuardCard />
-      <ModulesPanel />
+      <ModulesPanel only="protection" />
       </div>
     );
   }
@@ -871,7 +871,7 @@ export function Security() {
         </div>
       )}
       <GuardCard />
-      <ModulesPanel />
+      <ModulesPanel only="protection" />
       {!report.elevated && (
         <div className="flex items-center gap-4 rounded-card border border-warn/25 bg-warn/[0.06] px-5 py-2.5">
           <ShieldAlert size={16} className="shrink-0 text-warn" />

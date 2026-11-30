@@ -97,7 +97,7 @@ export function Modules() {
         <p className="mt-3 text-[0.6875rem] leading-relaxed text-muted">{t("modules.safe")}</p>
       </section>
 
-      <ModulesPanel bare />
+      <ModulesPanel />
     </div>
   );
 }

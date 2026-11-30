@@ -3276,6 +3276,11 @@ const uk = {
       needs: "Потребує",
       open: "Відкрити",
       state: { on: "Працює", off: "Вимкнено", unknown: "Невідомо", optional: "Додатково, вимкнено" },
+      group: {
+        protection: { title: "Захист", lead: "Стежать за небезпечними змінами й реагують на них: миттєво помічають, виправляють і не дають вимкнути DelphEye." },
+        memory: { title: "Пам'ять і сповіщення", lead: "Пам'ятають, що відбувалося з комп'ютером, і вчасно кажуть про важливе." },
+        helpers: { title: "Помічники", lead: "Пояснюють, знаходять і доглядають: відповідають на питання й оновлюють програми." },
+      },
       actsSelf: "Діє сам",
       turnOn: "Увімкнути",
       updatesAuto: "Оновлює програми сам щодня",
@@ -6731,6 +6736,11 @@ const en: typeof uk = {
       needs: "Needs",
       open: "Open",
       state: { on: "Working", off: "Off", unknown: "Unknown", optional: "Optional, off" },
+      group: {
+        protection: { title: "Protection", lead: "Watch for dangerous changes and react to them: notice at once, put things right and keep DelphEye from being switched off." },
+        memory: { title: "Memory and alerts", lead: "Remember what happened to the computer and tell you about what matters in time." },
+        helpers: { title: "Helpers", lead: "Explain, find and look after things: answer questions and update programs." },
+      },
       actsSelf: "Acts by itself",
       turnOn: "Turn on",
       updatesAuto: "Updates programs by itself daily",

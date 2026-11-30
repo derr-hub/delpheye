@@ -21,7 +21,15 @@ interface State {
  * They work as one system, so the core has no off switch; only real choices are offered — whether the Guard
  * acts by itself, the optional traps, and for the rest a way to their own page.
  */
-export function ModulesPanel({ bare = false }: { bare?: boolean }) {
+/** The modules by what they are for. */
+const GROUPS: { id: "protection" | "memory" | "helpers"; ids: string[] }[] = [
+  { id: "protection", ids: ["reflex", "guard", "watchdog", "canary"] },
+  { id: "memory", ids: ["timemachine", "watcher"] },
+  { id: "helpers", ids: ["eye", "updates"] },
+];
+
+/** `only` shows one group (Protection shows its own); without it, all three. */
+export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpers" }) {
   const { t } = useTranslation();
   const eyeMode = useEye((s) => s.settings.mode);
   const [s, setS] = useState<State>({ nerve: null, guard: null, canary: null, watchdog: null, recording: null, watcher: null, updates: null });
@@ -53,11 +61,13 @@ export function ModulesPanel({ bare = false }: { bare?: boolean }) {
   ];
 
   return (
-    <section className="rounded-card border border-line bg-surface p-5" data-testid="modules-panel">
-      <h2 className="text-[0.9375rem] font-semibold">{t("security.modules.title")}</h2>
-      {!bare && <p className="mt-1 max-w-[80ch] text-[0.75rem] leading-relaxed text-muted">{t("security.modules.lead")}</p>}
-      <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {items.map((m) => {
+    <>
+    {GROUPS.filter((g) => !only || g.id === only).map((g) => (
+    <section key={g.id} className="rounded-card border border-line bg-surface p-5" data-testid={g.id === "protection" ? "modules-panel" : `modules-${g.id}`}>
+      <h2 className="text-[0.9375rem] font-semibold">{t(`security.modules.group.${g.id}.title`)}</h2>
+      <p className="mt-1 max-w-[80ch] text-[0.75rem] leading-relaxed text-muted">{t(`security.modules.group.${g.id}.lead`)}</p>
+      <div className="mt-4 grid gap-3 md:grid-cols-2">
+        {g.ids.map((id) => items.find((m) => m.id === id)!).map((m) => {
           const I = m.icon;
           const state = m.working === null ? "unknown" : m.working ? "on" : m.optional ? "optional" : "off";
           return (
@@ -96,5 +106,7 @@ export function ModulesPanel({ bare = false }: { bare?: boolean }) {
         })}
       </div>
     </section>
+    ))}
+    </>
   );
 }
