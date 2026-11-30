@@ -265,17 +265,25 @@ pub fn ours(pid: u32, sys: &System) -> bool {
 /// Windows' own programs that attacks borrow; any other program from the Windows folder is never blamed.
 const BORROWED: &[&str] = &["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msiexec.exe"];
 
-/// Who most likely changed a trap: the one process (not ours, not a trusted one, not Windows' own unless
-/// borrowed) that wrote the most — at least a megabyte — since the last look.
+/// Browsers and their engines write caches all the time; they are never blamed for a trap (a browser that
+/// encrypted files would be caught by the antivirus, not by a guess from write volume).
+const BUSY_WRITERS: &[&str] = &["msedgewebview2.exe", "msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "zen.exe", "steam.exe", "steamwebhelper.exe", "discord.exe", "code.exe", "devenv.exe", "teams.exe", "ms-teams.exe", "telegram.exe", "claude.exe"];
+
+/// Who most likely changed a trap: the one process (not any DelphEye's — this copy's or another's —, not a
+/// trusted one or a browser, not Windows' own unless borrowed) that wrote the most since the last look. Real
+/// encryption rewrites file after file, so it takes several megabytes.
 pub fn culprit(sys: &System, windows_lower: &str) -> Option<(u32, String, u64)> {
     sys.processes()
         .iter()
         .filter_map(|(pid, p)| {
             let name = p.name().to_string_lossy().into_owned();
+            let lower = name.to_lowercase();
             let bytes = p.disk_usage().written_bytes;
             let exe = p.exe().map(|e| e.display().to_string().to_lowercase()).unwrap_or_default();
-            let windows_own = exe.starts_with(windows_lower) && !BORROWED.contains(&name.to_lowercase().as_str());
-            (bytes >= 1024 * 1024 && !super::canary::trusted(&name) && !windows_own && !ours(pid.as_u32(), sys)).then_some((pid.as_u32(), name, bytes))
+            let windows_own = exe.starts_with(windows_lower) && !BORROWED.contains(&lower.as_str());
+            // Another DelphEye (an installed copy beside a test one) and its window's engine.
+            let delpheye = exe.contains("delpheye") || p.cmd().iter().any(|a| a.to_string_lossy().to_lowercase().contains("delpheye"));
+            (bytes >= 8 * 1024 * 1024 && !super::canary::trusted(&name) && !BUSY_WRITERS.contains(&lower.as_str()) && !windows_own && !delpheye && !ours(pid.as_u32(), sys)).then_some((pid.as_u32(), name, bytes))
         })
         .max_by_key(|x| x.2)
 }
@@ -531,7 +539,8 @@ pub fn start(app: AppHandle) {
                     let writers: Vec<(u32, String, u64)> = sys.as_ref().and_then(|s| culprit(s, &windows_lower)).into_iter().collect();
                     let first = &tripped[0];
                     let mut paused = Vec::new();
-                    if acting && crate::modules::may(&app.state::<Journal>(), "traps", "process.pause") {
+                    // One disturbed trap is told about; a pause needs several at once, as encryption goes file after file.
+                    if acting && all.len() >= 2 && crate::modules::may(&app.state::<Journal>(), "traps", "process.pause") {
                         for (pid, name, _) in writers.iter().take(1) {
                             if pause(*pid, true) {
                                 app.state::<GuardState>().held.lock().unwrap().push(Held { pid: *pid, name: name.clone(), cmd: format!("{} {}", first.1, first.0), reason: "canary".into(), at: now() });
