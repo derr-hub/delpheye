@@ -46,7 +46,7 @@ pub fn forget_key(p: Provider) {
 }
 fn key(p: Provider) -> Result<String, String> {
     if p == Provider::Local {
-        return Ok(String::new());
+        return Ok(super::local::key().to_string());
     }
     crate::router::vault::load_secret(&p.key_name()).filter(|k| !k.is_empty()).ok_or_else(|| "nokey".to_string())
 }

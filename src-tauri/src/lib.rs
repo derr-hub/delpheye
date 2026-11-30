@@ -143,6 +143,7 @@ pub fn run() {
             overlay::overlay_interactive,
             overlay::overlay_test,
             overlay::overlay_open_main,
+            overlay::overlay_moved,
             feedback::feedback_available,
             feedback::feedback_files,
             feedback::feedback_send,
@@ -249,6 +250,11 @@ pub fn run() {
         ])
         // Closing the window keeps DelphEye watching from the tray, unless the user turned that off.
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(on) = event {
+                if window.label() == "main" {
+                    overlay::host_focus(window.app_handle(), *on);
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" && window.app_handle().state::<watcher::WatcherState>().settings.lock().unwrap().tray_on_close {
                     api.prevent_close();

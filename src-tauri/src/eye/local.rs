@@ -15,6 +15,13 @@ const MODEL_FILE: &str = "Qwen3-4B-Q4_K_M.gguf";
 const RELEASES: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
 
 static SERVER: Mutex<Option<Child>> = Mutex::new(None);
+/// The local server answers only with this key, made fresh each time DelphEye runs: a web page open in a
+/// browser on this computer (or any other program) cannot use the model through 127.0.0.1.
+static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn key() -> &'static str {
+    KEY.get_or_init(crate::companion::token)
+}
 
 fn dir(app: &AppHandle) -> Option<PathBuf> {
     let d = app.path().app_local_data_dir().ok()?.join("ai");
@@ -155,7 +162,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let child = Command::new(exe)
-        .args(["-m", &model.to_string_lossy(), "--host", "127.0.0.1", "--port", &PORT.to_string(), "-ngl", "99", "-c", "8192", "--jinja", "--alias", "qwen3-4b"])
+        .args(["-m", &model.to_string_lossy(), "--host", "127.0.0.1", "--port", &PORT.to_string(), "-ngl", "99", "-c", "8192", "--jinja", "--alias", "qwen3-4b", "--api-key", key()])
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| e.to_string())?;

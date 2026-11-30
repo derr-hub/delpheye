@@ -74,6 +74,8 @@ interface State {
   settings: Settings;
   turns: Turn[];
   busy: boolean;
+  /** What the Eye is waiting for right now, shown instead of "Thinking…" (the local model's cold start). */
+  phase?: "starting" | null;
   /** For the advanced mind: the conversation as the model sees it. */
   history: { role: string; content: string; call?: string; calls?: { id: string; name: string; args: unknown }[] }[];
 }

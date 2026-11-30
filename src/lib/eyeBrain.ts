@@ -93,6 +93,7 @@ function system(ctx: Context | null, notes: Note[]) {
     "You are the Eye, the assistant inside DelphEye, a Windows system tool. Answer in the language the person writes in, briefly and plainly.",
     "You can read the system with tools and propose changes; anything that changes the computer must go through a propose_* tool, never claim you did it yourself.",
     "Never invent paths: find them with find_places or take them from the context below.",
+    "Write for a person, not a log: short sentences or a short list, no JSON field names, no raw true/false.",
     `Context: open Explorer folder: ${ctx?.folder ?? "none"}; selected: ${ctx?.selected.join("; ") || "nothing"}; Desktop: ${ctx?.desktop ?? "?"}; Documents: ${ctx?.documents ?? "?"}; DelphEye runs ${ctx?.elevated ? "as administrator" : "without administrator rights"}.`,
     s.memory && notes.length ? `What you remember about this computer and its person:\n${notes.map((n) => `- ${n.text}`).join("\n")}` : "",
   ]
@@ -102,17 +103,23 @@ function system(ctx: Context | null, notes: Note[]) {
 
 async function waitLocal() {
   await invoke("eye_local_start");
-  // The model takes a few seconds to load the first time.
-  for (let i = 0; i < 60; i++) {
-    try {
-      const r = await fetch("http://127.0.0.1:18792/health");
-      if (r.ok) return;
-    } catch {
-      /* not up yet */
+  // A cold start reads 2.5 GB from disk: seconds on an SSD, up to a few minutes on a slow drive. The person
+  // sees "Starting the local model…" meanwhile, not an error.
+  try {
+    for (let i = 0; i < 240; i++) {
+      try {
+        const r = await fetch("http://127.0.0.1:18792/health");
+        if (r.ok) return;
+      } catch {
+        /* not up yet */
+      }
+      if (i === 1) useEye.setState({ phase: "starting" });
+      await new Promise((r) => setTimeout(r, 1000));
     }
-    await new Promise((r) => setTimeout(r, 1000));
+  } finally {
+    useEye.setState({ phase: null });
   }
-  throw new Error("local");
+  throw new Error("slowstart");
 }
 
 let idle: number | undefined;
@@ -153,8 +160,16 @@ async function advanced(text: string) {
         result = JSON.stringify(places.slice(0, 8));
         if (places.length) say({ who: "eye", card: { kind: "places", sentence: t(a.mods ? "a.modsFound" : "a.found", { query: a.query, n: places.length }), places } });
       } else if (c.name === "system_state") {
+        // Ready words and the same gigabytes the app shows: a small model repeats raw fields as they are.
         const f = facts();
-        result = JSON.stringify({ ...f, top: f.top.slice(0, 5) });
+        result = JSON.stringify({
+          processor_load: f.cpu === null ? "unknown" : `${f.cpu}%`,
+          memory: f.memTotal ? `${gb(f.memUsed)} used of ${gb(f.memTotal)} (${f.mem}%)` : "unknown",
+          processor_temperature: f.temp === null ? "unknown" : `${f.temp} °C (for a laptop up to about 90 °C under load is normal)`,
+          slowing_down_from_heat: f.thermal ? "yes, the processor is throttling now" : "no",
+          emptiest_drive: f.disk ? `${f.disk.mount}: ${gb(f.disk.free)} free of ${gb(f.disk.total)}` : "unknown",
+          most_memory: f.top.slice(0, 5).map((p) => `${p.name.replace(/\.exe$/i, "")}: ${gb(p.memory)} in ${p.count} processes`),
+        });
       } else if (c.name === "open_path") {
         result = await openPath(String(a.path ?? "")).then(() => "opened", (e) => `failed: ${e}`);
       } else if (c.name === "propose_folders") {
@@ -195,7 +210,7 @@ export async function ask(text: string) {
     else await simple(q);
   } catch (e) {
     const msg = String(e);
-    say({ who: "eye", card: { kind: "error", sentence: msg.includes("nokey") ? t("e.nokey") : msg.includes("local") || msg.includes("noserver") || msg.includes("nomodel") ? t("e.local") : t("e.other", { msg: msg.slice(0, 160) }) } });
+    say({ who: "eye", card: { kind: "error", sentence: msg.includes("nokey") ? t("e.nokey") : msg.includes("slowstart") ? t("e.slowStart") : msg.includes("noserver") || msg.includes("nomodel") ? t("e.local") : t("e.other", { msg: msg.slice(0, 160) }) } });
   } finally {
     useEye.setState({ busy: false });
   }

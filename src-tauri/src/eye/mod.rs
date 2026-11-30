@@ -70,9 +70,9 @@ pub fn eye_desktop_plan(names: std::collections::HashMap<String, String>) -> Res
 #[tauri::command]
 pub fn eye_desktop_apply(journal: State<'_, Journal>, moves: Vec<act::Move>) -> Result<i64, String> {
     let desk = context::known_desktop().ok_or("desktop")?;
-    // Only files lying on the Desktop itself, only into folders on it.
-    let inside = |p: &str| PathBuf::from(p).starts_with(&desk);
-    if moves.iter().any(|m| !inside(&m.from) || !inside(&m.to)) {
+    // Only files lying on the Desktop itself, only into a folder right on it. Checked by the exact parent, not
+    // by a prefix: "Desktop\..\Windows\x" starts with the Desktop too.
+    if moves.iter().any(|m| !act::desktop_move_ok(&desk, &m.from, &m.to)) {
         return Err("outside".into());
     }
     let done = act::apply_moves(&moves);

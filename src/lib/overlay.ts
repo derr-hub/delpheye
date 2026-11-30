@@ -8,6 +8,12 @@ export interface OverlaySettings {
   fps: boolean;
   net: boolean;
   alerts: boolean;
+  /** A column instead of a row, for a screen edge. */
+  vertical: boolean;
+  /** Where the island's window was dragged (physical pixels); null = top centre. */
+  pos: [number, number] | null;
+  /** The edge of its window the island keeps to. */
+  side: "left" | "center" | "right";
 }
 
 export interface Fps {

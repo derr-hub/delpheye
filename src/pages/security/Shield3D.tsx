@@ -74,6 +74,9 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
  * A 3D shield made of one piece per protection area around a central seal with the overall
  * score. Hovering lifts a piece; clicking flies the camera into it and calls `onSelect`.
  */
+/** Text for an HTML label: never markup, whatever a translation or a name holds. */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 export default function Shield3D({
   parts,
   score,
@@ -109,7 +112,11 @@ export default function Shield3D({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
-    renderer.setClearColor(0x000000, 0);
+    // The glow pass draws an opaque picture, so the scene paints its own backdrop in the theme's colour:
+    // the card's surface in the dark theme, a cool light grey in the light one (never a black box).
+    const light = () => document.documentElement.classList.contains("light");
+    const backdrop = () => renderer.setClearColor(light() ? 0xe8edf3 : new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--color-surface").trim() || "#171c23"), 1);
+    backdrop();
     el.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -222,7 +229,7 @@ export default function Shield3D({
       shield.add(mesh);
       const label = document.createElement("div");
       label.className = "pointer-events-none absolute left-0 top-0 select-none text-center transition-opacity duration-300";
-      label.innerHTML = `<div style="font-size:12px;font-weight:600;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.85)">${part.title}</div>${
+      label.innerHTML = `<div style="font-size:12px;font-weight:600;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.85)">${esc(part.title)}</div>${
         part.score !== null ? `<div style="margin-top:2px;display:inline-block;min-width:34px;padding:1px 8px;border-radius:999px;font-size:13px;font-weight:700;color:#fff;background:rgba(8,11,16,.62);box-shadow:inset 0 0 0 1.5px ${cssOf(part.score)}, 0 0 12px ${cssOf(part.score)}66">${part.score}</div>` : ""
       }`;
       labels.appendChild(label);
@@ -265,6 +272,15 @@ export default function Shield3D({
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.6, 0.72);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
+    // On a light backdrop the glow would bleach everything: only the brightest light glows, and softly.
+    const theme = () => {
+      backdrop();
+      bloom.threshold = light() ? 1.05 : 0.72;
+      bloom.strength = light() ? 0.22 : 0.55;
+    };
+    theme();
+    const themeWatch = new MutationObserver(theme);
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
     const size = () => {
       const w = el.clientWidth;
@@ -391,6 +407,7 @@ export default function Shield3D({
       api.current = null;
       for (const d of disposables) d.dispose();
       composer.dispose();
+      themeWatch.disconnect();
       renderer.dispose();
       renderer.domElement.remove();
       labels.innerHTML = "";

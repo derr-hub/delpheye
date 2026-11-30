@@ -75,21 +75,32 @@ pub struct Pairing {
     pub device: Option<String>,
 }
 
-fn random_digits(n: usize) -> String {
-    let mut seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(7) as u64 ^ std::process::id() as u64;
-    (0..n)
-        .map(|_| {
-            // xorshift: plenty for a short-lived pairing code shown on screen.
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            char::from(b'0' + (seed % 10) as u8)
-        })
-        .collect()
+/// Bytes from Windows' own cryptographic generator: codes and tokens no one can predict from the clock.
+pub fn secure_bytes(n: usize) -> Vec<u8> {
+    use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    let mut buf = vec![0u8; n];
+    // SAFETY: the buffer lives through the call and its length is passed with it.
+    let ok = unsafe { BCryptGenRandom(None, &mut buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.is_ok();
+    assert!(ok, "BCryptGenRandom failed");
+    buf
 }
 
-fn token() -> String {
-    format!("{}{}", random_digits(16), random_digits(16))
+/// Random digits without bias: bytes of 250 and above are thrown away.
+fn random_digits(n: usize) -> String {
+    let mut out = String::with_capacity(n);
+    while out.len() < n {
+        for b in secure_bytes(n * 2) {
+            if b < 250 && out.len() < n {
+                out.push(char::from(b'0' + b % 10));
+            }
+        }
+    }
+    out
+}
+
+/// 256 random bits as hex.
+pub fn token() -> String {
+    secure_bytes(32).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 pub fn private(ip: IpAddr) -> bool {

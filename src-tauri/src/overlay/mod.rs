@@ -37,11 +37,18 @@ pub struct Settings {
     pub net: bool,
     /// The watcher's alerts unfold from the island instead of a Windows notification.
     pub alerts: bool,
+    /// A column instead of a row: for a screen edge, beside the browser's tabs rather than over them.
+    pub vertical: bool,
+    /// Where the person dragged the island's window (physical pixels); none = top centre.
+    pub pos: Option<[i32; 2]>,
+    /// Which edge of its window the island keeps to: "left", "center" or "right" (it follows the
+    /// screen edge the window was dragged to).
+    pub side: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: false, pc: true, fps: true, net: true, alerts: true }
+        Self { enabled: false, pc: true, fps: true, net: true, alerts: true, vertical: false, pos: None, side: "center".into() }
     }
 }
 
@@ -101,18 +108,52 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
         .build()
         .map_err(|e| crate::errlog::write("overlay", &format!("window: {e}")))
         .ok()?;
-    place(&w);
+    place(app, &w);
     let _ = w.set_ignore_cursor_events(true);
     Some(w)
 }
 
-/// Top centre of the main screen.
-fn place(w: &WebviewWindow) {
+/// Where the person put it, if that spot is still on a screen; otherwise top centre of the main screen.
+fn place(app: &AppHandle, w: &WebviewWindow) {
+    let saved = app.state::<OverlayState>().settings.lock().unwrap().pos;
+    if let Some([x, y]) = saved {
+        let on_screen = w.available_monitors().unwrap_or_default().iter().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            x >= p.x - 8 && y >= p.y - 8 && x < p.x + s.width as i32 && y < p.y + s.height as i32
+        });
+        if on_screen {
+            let _ = w.set_position(PhysicalPosition::new(x, y));
+            return;
+        }
+    }
     let Ok(Some(m)) = w.primary_monitor() else { return };
     let scale = m.scale_factor();
     let x = m.position().x + ((m.size().width as f64 - WIDTH * scale) / 2.0) as i32;
     let y = m.position().y + (4.0 * scale) as i32;
     let _ = w.set_position(PhysicalPosition::new(x, y));
+}
+
+/// After a drag: keeps the whole window on its screen, notes which edge it is at, remembers the spot.
+fn settle(app: &AppHandle) -> Option<Settings> {
+    let w = app.get_webview_window(LABEL)?;
+    let at = w.outer_position().ok()?;
+    let m = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())?;
+    let (mp, ms, scale) = (m.position(), m.size(), m.scale_factor());
+    let (ww, wh) = ((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
+    let x = at.x.clamp(mp.x, mp.x + ms.width as i32 - ww);
+    let y = at.y.clamp(mp.y, mp.y + ms.height as i32 - wh);
+    if (x, y) != (at.x, at.y) {
+        let _ = w.set_position(PhysicalPosition::new(x, y));
+    }
+    let edge = (96.0 * scale) as i32;
+    let side = if x - mp.x <= edge { "left" } else if mp.x + ms.width as i32 - (x + ww) <= edge { "right" } else { "center" };
+    let state = app.state::<OverlayState>();
+    let mut s = state.settings.lock().unwrap().clone();
+    s.pos = Some([x, y]);
+    s.side = side.into();
+    save(&app.state::<Journal>(), &s);
+    *state.settings.lock().unwrap() = s.clone();
+    Some(s)
 }
 
 fn visible(app: &AppHandle) -> bool {
@@ -122,7 +163,7 @@ fn visible(app: &AppHandle) -> bool {
 fn show(app: &AppHandle, on: bool) {
     if on {
         if let Some(w) = window(app) {
-            place(&w);
+            place(app, &w);
             let _ = w.show();
             let _ = w.set_always_on_top(true);
             if app.state::<OverlayState>().settings.lock().unwrap().fps {
@@ -303,6 +344,22 @@ pub async fn overlay_save(app: AppHandle, settings: Settings) {
     *app.state::<OverlayState>().settings.lock().unwrap() = settings.clone();
     show(&app, settings.enabled);
     let _ = app.emit("overlay:settings", &settings);
+}
+
+/// The island was dragged to a new spot.
+#[tauri::command]
+pub async fn overlay_moved(app: AppHandle) -> Option<Settings> {
+    let s = settle(&app)?;
+    let _ = app.emit("overlay:settings", &s);
+    Some(s)
+}
+
+/// DelphEye's own window came in front or went behind: the island steps aside over it, so it never
+/// covers the app's title bar (and the Eye in it).
+pub fn host_focus(app: &AppHandle, focused: bool) {
+    if app.get_webview_window(LABEL).is_some() {
+        let _ = app.emit_to(LABEL, "overlay:host", focused);
+    }
 }
 
 /// The island closes its panel (Escape, a click outside it): clicks pass through again.

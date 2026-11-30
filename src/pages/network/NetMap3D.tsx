@@ -189,7 +189,9 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
           const curve = new THREE.CatmullRomCurve3([pos.clone(), mid, router.position.clone(), h.pos.clone().lerp(router.position, 0.4).add(new THREE.Vector3(0, 1.2, 0)), h.pos.clone()]);
           const line = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.01, 4), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false }));
           live.add(line);
-          const traffic = (c.rx ?? 0) + (c.tx ?? 0);
+          // A counter that was reset reads negative for a moment: no traffic then, not a NaN speed.
+          const raw = (c.rx ?? 0) + (c.tx ?? 0);
+          const traffic = Number.isFinite(raw) && raw > 0 ? raw : 0;
           const packets: THREE.Mesh[] = [];
           const count = traffic > 0 ? Math.min(4, 1 + Math.floor(Math.log10(1 + traffic / 1024))) : 1;
           for (let k = 0; k < count; k++) {
@@ -408,7 +410,8 @@ export function NetMap3D({ snapshot, onApp }: { snapshot: Snapshot; onApp: (pid:
       if (!reduced)
         for (const a of arcs)
           for (const p of a.packets) {
-            p.userData.offset = (p.userData.offset + a.speed * dt) % 1;
+            const next = (p.userData.offset + a.speed * dt) % 1;
+            p.userData.offset = Number.isFinite(next) && next >= 0 ? next : 0;
             p.position.copy(a.curve.getPointAt(p.userData.offset));
           }
       live.children.forEach((o) => {

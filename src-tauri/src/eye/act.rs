@@ -162,11 +162,23 @@ pub fn undo_mkdirs(made: &[String]) -> usize {
 }
 
 /// Starts a program, a script or a document the person pointed at.
+/// A Desktop move the Eye may make: a thing lying right on the Desktop, into a folder right on the Desktop,
+/// with no "." or ".." anywhere in either path.
+pub fn desktop_move_ok(desk: &Path, from: &str, to: &str) -> bool {
+    use std::path::Component;
+    let plain = |p: &Path| p.components().all(|c| !matches!(c, Component::ParentDir | Component::CurDir));
+    let (from, to) = (Path::new(from), Path::new(to));
+    plain(from) && plain(to) && from.parent() == Some(desk) && to.parent().and_then(Path::parent) == Some(desk)
+}
+
 pub fn run(path: &Path, admin: bool) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::HSTRING;
-    if !path.exists() {
+    // Only a file on this computer: not a folder, not a share on another machine (\\server\...), not a web
+    // address. Whatever the request says, it must point at something the person can see in Explorer.
+    let s = path.to_string_lossy();
+    if !path.is_absolute() || s.starts_with(r"\\") || s.contains("://") || !path.is_file() {
         return Err("missing".into());
     }
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -186,6 +198,16 @@ pub fn run(path: &Path, admin: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_moves_stay_on_the_desktop() {
+        let desk = Path::new(r"C:\Users\u\Desktop");
+        assert!(desktop_move_ok(desk, r"C:\Users\u\Desktop\Steam.lnk", r"C:\Users\u\Desktop\Ігри\Steam.lnk"));
+        assert!(!desktop_move_ok(desk, r"C:\Users\u\Desktop\..\..\..\Windows\win.ini", r"C:\Users\u\Desktop\Ігри\win.ini"));
+        assert!(!desktop_move_ok(desk, r"C:\Users\u\Desktop\a.txt", r"C:\Users\u\Desktop\x\..\..\a.txt"));
+        assert!(!desktop_move_ok(desk, r"C:\Windows\a.txt", r"C:\Users\u\Desktop\x\a.txt"));
+        assert!(!desktop_move_ok(desk, r"C:\Users\u\Desktop\a.txt", r"C:\Users\u\Desktop\x\y\a.txt"));
+    }
 
     #[test]
     fn folder_names_cannot_escape() {

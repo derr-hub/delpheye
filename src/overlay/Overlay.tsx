@@ -3,7 +3,8 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { AlertTriangle, BellRing, Cpu, EyeOff, Gauge, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AlertTriangle, BellRing, Columns2, Cpu, EyeOff, Gauge, GripHorizontal, LocateFixed, Rows2, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
 import type { Headphones, OverlaySettings, PhonesNow, Tick } from "../lib/overlay";
 import { OPEN_KEY, PHONES_KEY, TOGGLE_KEY } from "../lib/overlay";
 import { LiveEye, type EyeData } from "../components/LiveEye";
@@ -163,6 +164,8 @@ export function Overlay() {
   const [alert, setAlert] = useState<Alert | null>(null);
   const [open, setOpen] = useState(false);
   const [phones, setPhones] = useState<PhonesNow | null>(null);
+  // DelphEye's own window is in front: the island steps aside so the app's title bar stays free.
+  const [host, setHost] = useState(false);
   const island = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -193,6 +196,7 @@ export function Overlay() {
       listen<Omit<Alert, "at">>("overlay:alert", ({ payload }) => setAlert({ ...payload, at: Date.now() })),
       listen<PhonesNow | null>("headphones:state", ({ payload }) => setPhones(payload)),
       listen<boolean>("overlay:interactive", ({ payload }) => setOpen(payload)),
+      listen<boolean>("overlay:host", ({ payload }) => setHost(payload)),
     ];
     return () => offs.forEach((p) => p.then((off) => off()));
   }, []);
@@ -230,15 +234,28 @@ export function Overlay() {
   const mode = open ? "panel" : alert ? "alert" : "pill";
   const LevelIcon = alert?.level === "risk" ? ShieldAlert : alert?.level === "warn" ? AlertTriangle : alert?.kind === "test" ? BellRing : alert?.kind === "headphones" ? HeadphonesIcon : Info;
   const levelColor = alert?.level === "risk" ? RED : alert?.level === "warn" ? AMBER : BLUE;
+  const vertical = settings.vertical && mode === "pill";
+  const justify = settings.side === "left" ? "justify-start pl-1.5" : settings.side === "right" ? "justify-end pr-1.5" : "justify-center";
+  // Dragging moves the whole (transparent) window; when it lets go, the spot is kept and the island
+  // turns to the screen edge it was brought to.
+  const drag = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    getCurrentWindow()
+      .startDragging()
+      .then(() => invoke<OverlaySettings | null>("overlay_moved"))
+      .then((s) => s && setSettings(s))
+      .catch(() => {});
+  };
 
   return (
-    <div className="flex h-screen w-screen select-none justify-center pt-1.5 font-sans text-white" data-testid="overlay">
+    <div className={`flex h-screen w-screen select-none ${justify} pt-1.5 font-sans text-white transition-opacity duration-300 ${host && !open && !alert ? "opacity-0" : "opacity-100"}`} data-testid="overlay">
       <LayoutGroup>
         <motion.div
           ref={island}
           layout
           transition={SPRING}
-          style={{ borderRadius: mode === "pill" ? 999 : mode === "alert" ? 30 : 32 }}
+          style={{ borderRadius: mode === "pill" ? (vertical ? 22 : 999) : mode === "alert" ? 30 : 32 }}
           className="relative h-fit overflow-hidden bg-[rgb(14_18_24/0.92)] shadow-[0_14px_44px_-8px_rgba(0,0,0,0.75),inset_0_0_0_1px_rgba(255,255,255,0.08),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl"
           data-testid="overlay-island"
           data-mode={mode}
@@ -251,7 +268,8 @@ export function Overlay() {
                 initial={{ opacity: 0, filter: "blur(6px)" }}
                 animate={{ opacity: 1, filter: "blur(0px)" }}
                 exit={{ opacity: 0, filter: "blur(6px)" }}
-                className="tabular-nums flex h-[38px] items-center gap-3.5 px-4 text-[0.75rem] font-medium"
+                className={`tabular-nums flex items-center text-[0.75rem] font-medium ${vertical ? "flex-col gap-2.5 px-2.5 py-3" : "h-[38px] gap-3.5 px-4"}`}
+                data-vertical={vertical || undefined}
               >
                 {fps ? (
                   <span className="flex items-baseline gap-1" data-testid="overlay-fps">
@@ -335,7 +353,20 @@ export function Overlay() {
                 <div className="mb-3 flex items-center gap-2 px-1">
                   <LiveEye data={eye} mini className="pointer-events-none h-6 w-6" />
                   <span className="text-[0.8125rem] font-semibold">DelphEye</span>
-                  <span className="ml-auto text-[0.625rem] text-white/35">{t("overlay.keys", { open: OPEN_KEY, toggle: TOGGLE_KEY })}</span>
+                  {/* Grab here to move the island anywhere on the screen. */}
+                  <span onPointerDown={drag} className="ml-1 flex cursor-grab items-center gap-1 rounded-full px-2 py-1 text-[0.625rem] text-white/45 hover:bg-white/10 hover:text-white/80 active:cursor-grabbing" title={t("overlay.drag")} data-testid="overlay-drag">
+                    <GripHorizontal size={13} />
+                    {t("overlay.dragShort")}
+                  </span>
+                  <span className="ml-auto" />
+                  <button onClick={() => invoke("overlay_save", { settings: { ...settings, vertical: !settings.vertical } })} className="rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white" title={t(settings.vertical ? "overlay.horizontal" : "overlay.vertical")} data-testid="overlay-vertical">
+                    {settings.vertical ? <Rows2 size={14} /> : <Columns2 size={14} />}
+                  </button>
+                  {settings.pos && (
+                    <button onClick={() => invoke("overlay_save", { settings: { ...settings, pos: null, side: "center" } })} className="rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white" title={t("overlay.resetPlace")} data-testid="overlay-reset-place">
+                      <LocateFixed size={14} />
+                    </button>
+                  )}
                   <button onClick={() => invoke("overlay_interactive", { on: false })} className="ml-1 rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white" aria-label={t("overlay.close")}>
                     <X size={14} />
                   </button>
@@ -406,6 +437,8 @@ export function Overlay() {
                   <LiveEye data={eye} mini className="pointer-events-none h-5 w-5" />
                   {t("overlay.askEyeLong")}
                 </button>
+
+                <div className="mt-2 px-1 text-[0.625rem] text-white/35">{t("overlay.keys", { open: OPEN_KEY, toggle: TOGGLE_KEY })}</div>
 
                 <div className="mt-3 flex gap-2">
                   <button onClick={() => invoke("overlay_open_main", { page: null })} className="flex-1 rounded-full bg-white py-2 text-[0.75rem] font-semibold text-black hover:bg-white/85" data-testid="overlay-open-main">

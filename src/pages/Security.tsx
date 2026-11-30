@@ -1,6 +1,6 @@
 import { Hero } from "../components/Hero";
 import { Bug, ShieldHalf, Puzzle, HardDriveDownload, Router, KeyRound, Fingerprint, Eye, EyeOff, Loader2, Copy, Check, ArrowRight, Wifi } from "lucide-react";
-import { lazy, Suspense, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 
 const Shield3D = lazy(() => import("./security/Shield3D"));
 import { invoke } from "@tauri-apps/api/core";
@@ -794,12 +794,10 @@ export function Security() {
           <Shield />
         </>
       ) : (
-        // The 3D shield always stands on a dark stage, in both themes; the controls on it use the dark tokens.
-        <div
-          className="relative overflow-hidden rounded-card border border-line bg-black text-[#e6e9ee]"
-          style={{ "--color-fg": "#e6e9ee", "--color-muted": "#8b95a5", "--color-line": "#2a313b", "--color-surface": "#171b21", "--color-raised": "#1f242c", "--color-bg": "#0f1216", "--color-accent": "#4cc2ff" } as CSSProperties}
-        >
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgb(76_194_255/0.12),transparent_60%)]" />
+        // The 3D shield stands on the app's own surface in either theme, with a soft pool of light behind it,
+        // so the buttons on it are the app's buttons and read in both themes.
+        <div className="shield-stage relative overflow-hidden rounded-card border border-line bg-surface">
+          
           {/* Beside the shield on a wide window; above it on a narrower one, so the two never overlap. */}
           <div className="relative z-10 max-w-[22rem] px-5 pt-4 xl:absolute xl:left-5 xl:top-4 xl:max-w-[17.5rem] xl:p-0">
             <div className="text-[0.6875rem] uppercase tracking-wider text-muted">{t("security.shield.label")}</div>
@@ -819,7 +817,7 @@ export function Security() {
               ← {t("security.view.whole")}
             </button>
           )}
-          <div className="h-[29.375rem]">
+          <div className="h-[clamp(30rem,64vh,46rem)]">
             <Suspense fallback={<div className="flex h-full items-center justify-center text-muted">…</div>}>
               <Shield3D
                 parts={SECTIONS.map((s) => ({

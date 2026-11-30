@@ -13,6 +13,67 @@ const TONE: Record<Tone, string> = { ok: "var(--color-safe)", warn: "var(--color
 const PROVIDERS: Provider[] = ["claude", "gpt", "gemini", "deepseek"];
 const CHIPS = ["slow", "mods", "folders", "desktop", "run", "memory"];
 
+/** **bold** and `code` inside one line of a model's answer. */
+function inline(s: string) {
+  return s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) =>
+    p.startsWith("**") && p.endsWith("**") ? (
+      <strong key={i} className="font-semibold">
+        {p.slice(2, -2)}
+      </strong>
+    ) : p.startsWith("`") && p.endsWith("`") ? (
+      <code key={i} className="num rounded bg-raised px-1 text-[0.75rem]">
+        {p.slice(1, -1)}
+      </code>
+    ) : (
+      p
+    ),
+  );
+}
+
+/**
+ * Answers as text a person reads: paragraphs, "- " and "1. " lists, bold. Language models write Markdown, often
+ * with a list squeezed into one line ("…: - **CPU**: 14% - **Memory**: …"), which is opened up first.
+ */
+function Rich({ text }: { text: string }) {
+  const lines = text
+    .replace(/\r/g, "")
+    .replace(/:\s+-\s+(?=\*\*|\S)/g, ":\n- ")
+    .replace(/\.\s+-\s+(?=\*\*)/g, ".\n- ")
+    .split("\n")
+    .map((l) => l.trim());
+  const blocks: { list: boolean; items: string[] }[] = [];
+  for (const l of lines) {
+    if (!l) {
+      blocks.push({ list: false, items: [] });
+      continue;
+    }
+    const item = l.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
+    const last = blocks[blocks.length - 1];
+    if (item) {
+      if (last?.list) last.items.push(item[1]);
+      else blocks.push({ list: true, items: [item[1]] });
+    } else if (last && !last.list && last.items.length) last.items.push(l);
+    else blocks.push({ list: false, items: [l.replace(/^#+\s*/, "")] });
+  }
+  return (
+    <div className="grid gap-1.5 break-words text-[0.8125rem] leading-relaxed">
+      {blocks
+        .filter((b) => b.items.length)
+        .map((b, i) =>
+          b.list ? (
+            <ul key={i} className="grid list-disc gap-0.5 pl-4 marker:text-muted">
+              {b.items.map((x, k) => (
+                <li key={k}>{inline(x)}</li>
+              ))}
+            </ul>
+          ) : (
+            <p key={i}>{inline(b.items.join(" "))}</p>
+          ),
+        )}
+    </div>
+  );
+}
+
 function CardView({ id, card }: { id: number; card: Card }) {
   const { t } = useTranslation();
   const [edit, setEdit] = useState(card.kind === "mkdirs" ? card.folders.join("\n") : "");
@@ -22,7 +83,7 @@ function CardView({ id, card }: { id: number; card: Card }) {
     return (
       <div className={shell} style={{ boxShadow: `inset 3px 0 0 ${TONE[card.tone]}` }}>
         {card.title && <div className="mb-1 text-[0.6875rem] text-muted">{card.title}</div>}
-        <p className="text-[0.875rem] font-medium leading-snug">{card.sentence}</p>
+        {card.sentence.length > 160 || /\n|\*\*|\s-\s\*\*/.test(card.sentence) ? <Rich text={card.sentence} /> : <p className="break-words text-[0.875rem] font-medium leading-snug">{card.sentence}</p>}
         {!!card.facts?.length && (
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {card.facts.map((f) => (
@@ -272,11 +333,11 @@ function SettingsView() {
                   {t("eye.set.download")}
                 </Button>
               )}
-              <div className="flex items-center gap-2">
+              <div className="grid gap-1.5">
                 <span className="text-muted">{t("eye.set.idle")}</span>
                 <div className="segmented flex rounded-lg p-0.5">
                   {([5, 15, 30, 0] as const).map((m) => (
-                    <button key={m} onClick={() => saveSettings({ idleMin: m })} className={seg(s.idleMin === m)}>
+                    <button key={m} onClick={() => saveSettings({ idleMin: m })} className={`flex-1 whitespace-nowrap ${seg(s.idleMin === m)}`}>
                       {m ? t("eye.set.min", { n: m }) : t("eye.set.always")}
                     </button>
                   ))}
@@ -301,11 +362,11 @@ function SettingsView() {
             </div>
             {s.memory && (
               <>
-                <div className="flex items-center gap-2">
+                <div className="grid gap-1.5">
                   <span className="text-muted">{t("eye.set.memorySize")}</span>
                   <div className="segmented flex rounded-lg p-0.5">
                     {([10, 25, 50] as const).map((m) => (
-                      <button key={m} onClick={() => saveSettings({ memoryMb: m })} className={seg(s.memoryMb === m)}>
+                      <button key={m} onClick={() => saveSettings({ memoryMb: m })} className={`flex-1 whitespace-nowrap ${seg(s.memoryMb === m)}`}>
                         {m} МБ
                       </button>
                     ))}
@@ -339,7 +400,7 @@ function SettingsView() {
 /** The Eye's panel: ask in words, get answers as cards, confirm what it proposes. */
 export function EyePanel() {
   const { t } = useTranslation();
-  const { open, turns, busy, settings } = useEye();
+  const { open, turns, busy, settings, phase } = useEye();
   const eye = useEyeData();
   const [text, setText] = useState("");
   const [setup, setSetup] = useState(false);
@@ -380,15 +441,15 @@ export function EyePanel() {
             {setup ? (
               <SettingsView />
             ) : (
-              <div className="grid gap-2.5">
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
                 {!turns.length && <p className="text-[0.8125rem] leading-relaxed text-muted">{t("eye.hello")}</p>}
                 {turns.map((x) =>
                   x.who === "me" ? (
-                    <motion.div key={x.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="ml-10 justify-self-end rounded-xl rounded-br-sm bg-accent/15 px-3 py-2 text-[0.8125rem]">
+                    <motion.div key={x.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="ml-10 min-w-0 max-w-[calc(100%-2.5rem)] justify-self-end whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-accent/15 px-3 py-2 text-[0.8125rem]">
                       {x.text}
                     </motion.div>
                   ) : (
-                    <motion.div key={x.id} initial={{ opacity: 0, y: 8, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.3 }} className="mr-4">
+                    <motion.div key={x.id} initial={{ opacity: 0, y: 8, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.3 }} className="mr-4 min-w-0">
                       {x.card && <CardView id={x.id} card={x.card} />}
                     </motion.div>
                   ),
@@ -396,7 +457,7 @@ export function EyePanel() {
                 {busy && (
                   <div className="flex items-center gap-2 text-[0.75rem] text-muted">
                     <Loader2 size={13} className="animate-spin" />
-                    {t("eye.thinking")}
+                    {phase === "starting" ? t("eye.starting") : t("eye.thinking")}
                   </div>
                 )}
                 <div ref={end} />

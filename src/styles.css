@@ -543,3 +543,8 @@ html.light .glass-float {
   .shell ul > li > button { height: 1.75rem; }
   .shell ul { gap: 0.125rem; }
 }
+
+/* The 3D shield's stage in the light theme: the grey the 3D scene ends up painting behind the shield (its colour after tone mapping). */
+html.light .shield-stage {
+  background: #e1e2e2;
+}
