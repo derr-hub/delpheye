@@ -3300,6 +3300,9 @@ const uk = {
     },
     map: {
       label: "Карта оборони",
+      demo: "Показати, як це виглядає",
+      demoHint: "Пробний постріл: так з'являється атака, яку зупинив DelphEye. З системою нічого не відбувається.",
+      demoWhat: "пробна атака",
       internet: "Інтернет",
       internetSub: "звідки приходять атаки",
       layer: { network: "Мережа", perimeter: "Периметр", signin: "Вхід", execution: "Виконання", core: "Ядро", data: "Дані" },
@@ -6760,6 +6763,9 @@ const en: typeof uk = {
     },
     map: {
       label: "Defense map",
+      demo: "Show how it looks",
+      demoHint: "A practice shot: this is how an attack DelphEye stopped appears. Nothing happens to the system.",
+      demoWhat: "practice attack",
       internet: "Internet",
       internetSub: "where attacks come from",
       layer: { network: "Network", perimeter: "Perimeter", signin: "Sign-in", execution: "Execution", core: "Core", data: "Data" },

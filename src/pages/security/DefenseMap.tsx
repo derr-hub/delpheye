@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { Globe } from "lucide-react";
+import { Globe, Play } from "lucide-react";
 import type { ScanReport, Section } from "../../lib/security";
 
 /**
@@ -25,10 +25,15 @@ interface Layer {
   modules: string[];
 }
 interface Stop {
+  /** The guard's journal entry; a practice shot has a negative one. */
+  id: number;
   barrier: string;
   at: number;
   what: string;
 }
+
+/** Motion is for news only: nothing moves for someone who asked Windows for less motion. */
+const still = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const COLOR: Record<State, string> = { ok: "var(--color-safe)", weak: "var(--color-warn)", bad: "var(--color-risk)", unknown: "var(--color-muted)" };
 
@@ -124,7 +129,7 @@ interface GuardAction {
 function stopsFrom(actions: GuardAction[]): Stop[] {
   const day = Date.now() / 1000 - 86_400;
   const where: Record<string, string> = { autostart: "autostart", proxy: "proxy", pause: "processes", canary: "canary", block: "processes" };
-  return actions.filter((a) => a.at >= day && where[a.details.action]).map((a) => ({ barrier: where[a.details.action], at: a.at, what: a.details.name ?? "" }));
+  return actions.filter((a) => a.at >= day && where[a.details.action]).map((a) => ({ id: a.id, barrier: where[a.details.action], at: a.at, what: a.details.name ?? "" }));
 }
 
 export function DefenseMap({ report, onOpen }: { report: ScanReport; onOpen: (s: Section) => void }) {
@@ -132,10 +137,51 @@ export function DefenseMap({ report, onOpen }: { report: ScanReport; onOpen: (s:
   const box = useRef<HTMLDivElement>(null);
   const [stops, setStops] = useState<Stop[]>([]);
   const [canary, setCanary] = useState<boolean | null>(null);
-  const [lines, setLines] = useState<{ x1: number; y1: number; x2: number; y2: number; at: number; what: string }[]>([]);
+  const [lines, setLines] = useState<{ id: number; x1: number; y1: number; x2: number; y2: number; at: number; what: string; fresh: boolean }[]>([]);
+  /** Stops already on the map when it opened: drawn still. Only the ones that come after fly in. */
+  const known = useRef<Set<number> | null>(null);
+  const [fresh, setFresh] = useState<Set<number>>(new Set());
+  /** Barriers flashing their shield right now. */
+  const [hit, setHit] = useState<Set<string>>(new Set());
+  const practice = useRef(-1);
+  const arrive = (list: Stop[]) => {
+    if (known.current === null) {
+      known.current = new Set(list.map((s) => s.id));
+      return;
+    }
+    const added = list.filter((s) => !known.current!.has(s.id));
+    if (!added.length) return;
+    added.forEach((s) => known.current!.add(s.id));
+    if (still()) return;
+    setFresh((f) => new Set([...f, ...added.map((s) => s.id)]));
+    // The shield lights up as the shot reaches it, and dims again.
+    window.setTimeout(() => setHit((h) => new Set([...h, ...added.map((s) => s.barrier)])), 1050);
+    window.setTimeout(() => {
+      setHit((h) => new Set([...h].filter((b) => !added.some((s) => s.barrier === b))));
+      setFresh((f) => new Set([...f].filter((id) => !added.some((s) => s.id === id))));
+    }, 2900);
+  };
+  /** A practice shot: shows how a stopped attack looks; nothing happens to the system. */
+  const demo = () => {
+    const barriers = ls.flatMap((l) => l.barriers.map((b) => b.id));
+    const shot: Stop = { id: practice.current--, barrier: barriers[Math.floor(Math.random() * barriers.length)] ?? "autostart", at: Date.now() / 1000, what: t("security.map.demoWhat") };
+    setStops((s) => {
+      const next = [...s, shot];
+      arrive(next);
+      return next;
+    });
+    window.setTimeout(() => setStops((s) => s.filter((x) => x.id !== shot.id)), 6000);
+  };
   useEffect(() => {
     const load = () => {
-      invoke<{ recent: GuardAction[] }>("security_guard").then((v) => setStops(stopsFrom(v.recent))).catch(() => {});
+      invoke<{ recent: GuardAction[] }>("security_guard")
+        .then((v) => {
+          const list = stopsFrom(v.recent);
+          arrive(list);
+          // Practice shots still in flight stay.
+          setStops((s) => [...list, ...s.filter((x) => x.id < 0)]);
+        })
+        .catch(() => {});
       invoke<{ on: boolean }>("security_canary").then((c) => setCanary(c.on)).catch(() => setCanary(null));
     };
     load();
@@ -157,7 +203,7 @@ export function DefenseMap({ report, onOpen }: { report: ScanReport; onOpen: (s:
           .map((s) => {
             const b = el.querySelector(`[data-barrier="${s.barrier}"]`)?.getBoundingClientRect();
             if (!b) return null;
-            return { x1: src.right - r.left + el.scrollLeft, y1: src.top + src.height / 2 - r.top, x2: b.left - r.left + el.scrollLeft + 6, y2: b.top + b.height / 2 - r.top, at: s.at, what: s.what };
+            return { id: s.id, x1: src.right - r.left + el.scrollLeft, y1: src.top + src.height / 2 - r.top, x2: b.left - r.left + el.scrollLeft + 6, y2: b.top + b.height / 2 - r.top, at: s.at, what: s.what, fresh: fresh.has(s.id) };
           })
           .filter((x): x is NonNullable<typeof x> => !!x),
       );
@@ -166,7 +212,7 @@ export function DefenseMap({ report, onOpen }: { report: ScanReport; onOpen: (s:
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [stops, report]);
+  }, [stops, report, fresh]);
 
   const time = (s: number) => new Date(s * 1000).toLocaleTimeString(i18n.language.startsWith("en") ? "en-GB" : "uk-UA", { hour: "2-digit", minute: "2-digit" });
   return (
@@ -174,17 +220,37 @@ export function DefenseMap({ report, onOpen }: { report: ScanReport; onOpen: (s:
       <div className="relative overflow-x-auto" ref={box}>
         {/* Attack lines behind the layers: they show in the gaps, as if piercing each layer on the way. */}
         <svg className="pointer-events-none absolute inset-0 h-full" style={{ width: box.current?.scrollWidth ?? "100%" }}>
-          {lines.map((l, i) => {
+          {lines.map((l) => {
             const mx = (l.x1 + l.x2) / 2;
+            const d = `M${l.x1},${l.y1} C${mx},${l.y1} ${mx},${l.y2} ${l.x2 - 10},${l.y2}`;
+            // In the last hour the line still runs towards the barrier; older ones rest.
+            const recent = Date.now() / 1000 - l.at < 3600 && !still();
             return (
-              <g key={i}>
-                <path d={`M${l.x1},${l.y1} C${mx},${l.y1} ${mx},${l.y2} ${l.x2 - 10},${l.y2}`} fill="none" stroke="var(--color-risk)" strokeWidth={1.5} strokeDasharray="5 4" opacity={0.8} />
-                <circle cx={l.x2 - 6} cy={l.y2} r={6} fill="var(--color-risk)" />
-                <path d={`M${l.x2 - 8.5},${l.y2 - 2.5} L${l.x2 - 3.5},${l.y2 + 2.5} M${l.x2 - 3.5},${l.y2 - 2.5} L${l.x2 - 8.5},${l.y2 + 2.5}`} stroke="var(--color-bg)" strokeWidth={1.6} />
+              <g key={l.id}>
+                <path d={d} fill="none" stroke="var(--color-risk)" strokeWidth={1.5} strokeDasharray="5 4" opacity={recent ? 0.85 : 0.45} className={recent ? "siege-flow" : undefined} />
+                <circle cx={l.x2 - 6} cy={l.y2} r={6} fill="var(--color-risk)" className={l.fresh ? "siege-mark" : undefined} />
+                <path d={`M${l.x2 - 8.5},${l.y2 - 2.5} L${l.x2 - 3.5},${l.y2 + 2.5} M${l.x2 - 3.5},${l.y2 - 2.5} L${l.x2 - 8.5},${l.y2 + 2.5}`} stroke="var(--color-bg)" strokeWidth={1.6} className={l.fresh ? "siege-mark" : undefined} />
                 <title>{`${time(l.at)} · ${l.what}`}</title>
               </g>
             );
           })}
+        </svg>
+        {/* A new stop flies above the layers: a bright head with a tail from the internet to the barrier, then
+            a ring where it hits. */}
+        <svg className="pointer-events-none absolute inset-0 z-20 h-full" style={{ width: box.current?.scrollWidth ?? "100%" }}>
+          {lines
+            .filter((l) => l.fresh)
+            .map((l) => {
+              const mx = (l.x1 + l.x2) / 2;
+              const d = `M${l.x1},${l.y1} C${mx},${l.y1} ${mx},${l.y2} ${l.x2 - 10},${l.y2}`;
+              return (
+                <g key={l.id}>
+                  <path d={d} fill="none" stroke="var(--color-risk)" strokeWidth={3} strokeLinecap="round" pathLength={100} strokeDasharray="14 100" className="siege-tail" style={{ filter: "drop-shadow(0 0 4px var(--color-risk))" }} />
+                  <circle r={5} fill="var(--color-risk)" className="siege-head" style={{ offsetPath: `path("${d}")`, filter: "drop-shadow(0 0 8px var(--color-risk))" }} />
+                  <circle cx={l.x2 - 6} cy={l.y2} r={6} fill="none" stroke="var(--color-risk)" strokeWidth={2} className="siege-ring" />
+                </g>
+              );
+            })}
         </svg>
         <div className="relative z-10 grid min-w-[50rem] grid-cols-[5.25rem_repeat(6,minmax(0,1fr))] gap-2.5 p-4">
           {/* The internet: where every attack comes from. */}
@@ -213,7 +279,7 @@ export function DefenseMap({ report, onOpen }: { report: ScanReport; onOpen: (s:
                         data-barrier={b.id}
                         onClick={() => onOpen(b.section)}
                         title={t(`security.map.why.${b.state}`)}
-                        className={`group flex min-h-[2.25rem] min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[0.6875rem] transition-colors hover:border-accent/40 ${stopped ? "border-risk/60 bg-[color-mix(in_srgb,var(--color-risk)_12%,var(--color-surface))]" : "border-line bg-surface"}`}
+                        className={`group flex min-h-[2.25rem] min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[0.6875rem] transition-colors hover:border-accent/40 ${stopped ? "border-risk/60 bg-[color-mix(in_srgb,var(--color-risk)_12%,var(--color-surface))]" : "border-line bg-surface"} ${hit.has(b.id) ? "siege-shield" : ""}`}
                       >
                         <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: COLOR[b.state] }} />
                         <span className="min-w-0 flex-1 leading-tight [hyphens:auto]" lang={i18n.language}>{t(`security.map.barrier.${b.id}`)}</span>
@@ -246,6 +312,10 @@ export function DefenseMap({ report, onOpen }: { report: ScanReport; onOpen: (s:
           {t("security.map.stopped")}
         </span>
         <span className="ml-auto">{t("security.map.hint")}</span>
+        <button onClick={demo} className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-accent hover:bg-accent/10" title={t("security.map.demoHint")} data-testid="siege-demo">
+          <Play size={11} />
+          {t("security.map.demo")}
+        </button>
       </div>
     </div>
   );
