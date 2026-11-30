@@ -2716,6 +2716,8 @@ const uk = {
     stop: "Зупинити після поточної",
     unknownVersion: "версія невідома",
     explicit: "лише вручну",
+    ownUpdater: "оновлюється сам",
+    ownUpdaterHint: "Цю програму оновлює її власний лаунчер чи служба оновлень, тому вона не вибрана сама. Через winget вона може питати підтвердження й зупиняти чергу.",
     running: "Оновлюється…",
     done: "Оновлено",
     reason: {
@@ -2729,6 +2731,7 @@ const uk = {
       "different-installer": "Встановлена іншим способом — оновлюй у самій програмі",
       "admin-declined": "Не дано прав адміністратора",
       "needs-admin": "Потрібні права адміністратора, щоб прибрати стару версію",
+      timeout: "Інсталятор чекав надто довго (мабуть, на своє вікно) — його зупинено, черга пішла далі",
       network: "Немає з'єднання",
       failed: "Не вдалося",
     },
@@ -6096,6 +6099,8 @@ const en: typeof uk = {
     stop: "Stop after the current one",
     unknownVersion: "version unknown",
     explicit: "manual only",
+    ownUpdater: "updates itself",
+    ownUpdaterHint: "Its own launcher or updater keeps this program current, so it is not chosen by itself. Through winget it may ask for confirmation and hold up the queue.",
     running: "Updating…",
     done: "Updated",
     reason: {
@@ -6109,6 +6114,7 @@ const en: typeof uk = {
       "different-installer": "Installed another way — update it from the program itself",
       "admin-declined": "Administrator rights not given",
       "needs-admin": "Needs administrator rights to remove the old version",
+      timeout: "The installer waited too long (probably on a window of its own) — it was stopped and the queue went on",
       network: "No connection",
       failed: "Failed",
     },

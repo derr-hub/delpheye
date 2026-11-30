@@ -185,6 +185,11 @@ function Row({ pkg, chosen, toggle, busy }: { pkg: Package; chosen: boolean; tog
           <ArrowRight size={11} className="nudge" />
           <span className="text-fg">{pkg.available}</span>
           {pkg.explicit && <span className="ml-1 rounded bg-raised px-1.5 text-[0.625rem]">{t("updates.explicit")}</span>}
+          {pkg.ownUpdater && (
+            <span className="ml-1 rounded bg-raised px-1.5 text-[0.625rem]" title={t("updates.ownUpdaterHint")}>
+              {t("updates.ownUpdater")}
+            </span>
+          )}
         </div>
       </div>
       <div className="shrink-0">
@@ -205,7 +210,7 @@ function List() {
   const busy = phase === "installing";
   // Everything is chosen at first, except programs winget wants named explicitly and ones whose installed
   // version it does not know (the "update" may be a whole new paid version).
-  const [off, setOff] = useState<Set<string>>(() => new Set(list.filter((p) => p.explicit || unknown(p)).map((p) => p.id)));
+  const [off, setOff] = useState<Set<string>>(() => new Set(list.filter((p) => p.explicit || p.ownUpdater || unknown(p)).map((p) => p.id)));
   const [confirm, setConfirm] = useState<string[] | null>(null);
   const pending = useMemo(() => list.filter((p) => rows[p.id]?.state !== "done"), [list, rows]);
   const chosen = pending.filter((p) => !off.has(p.id)).map((p) => p.id);

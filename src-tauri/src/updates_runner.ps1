@@ -28,8 +28,18 @@ try {
     $source = @()
     if ($parts.Count -gt 1 -and $parts[1] -match '^[a-z]{1,20}$') { $source = @('--source', $parts[1]) }
     Write-Step "START $id"
-    & $winget upgrade --id $id --exact --silent --include-unknown @source --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
-    Write-Step "END $id $LASTEXITCODE"
+    # An installer that waits on a window of its own must not hold the whole queue: it gets a time limit
+    # (a long one for the big ones), then it and its installer are ended and the queue goes on.
+    $minutes = if ($id -match 'VisualStudio|PostgreSQL|VirtualBox|AndroidStudio|Unity|Unreal|Docker|Office') { 180 } else { 40 }
+    $argv = @('upgrade', '--id', $id, '--exact', '--silent', '--include-unknown') + $source + @('--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
+    $p = Start-Process -FilePath $winget -ArgumentList $argv -WindowStyle Hidden -PassThru
+    $null = $p.Handle
+    if ($p.WaitForExit($minutes * 60 * 1000)) {
+      Write-Step "END $id $($p.ExitCode)"
+    } else {
+      & taskkill.exe /PID $p.Id /T /F | Out-Null
+      Write-Step "END $id -2"
+    }
   }
 }
 finally {

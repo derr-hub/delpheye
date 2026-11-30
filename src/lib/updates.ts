@@ -10,6 +10,8 @@ export interface Package {
   source: string;
   /** winget only updates it when asked for it by name. */
   explicit: boolean;
+  /** Kept up to date by its own launcher; not chosen by default. */
+  ownUpdater: boolean;
 }
 
 export type RowState = { state: "running" } | { state: "done" } | { state: "failed"; reason: string; code: number };

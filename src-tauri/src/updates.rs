@@ -24,7 +24,12 @@ pub struct Package {
     pub source: String,
     /// winget lists it, but will only upgrade it when asked for by name (pinned or similar).
     pub explicit: bool,
+    /// Kept up to date by its own launcher or updater; winget only gets in the way (Epic Online Services
+    /// even asks "are you sure?" while winget removes the old version).
+    pub own_updater: bool,
 }
+
+const OWN_UPDATER: &[&str] = &["EpicGames.EpicOnlineServices", "EpicGames.EpicGamesLauncher", "Valve.Steam", "GOG.Galaxy", "Microsoft.OneDrive", "Microsoft.Edge", "Google.Chrome", "Discord.Discord", "Microsoft.Teams", "ElectronicArts.EADesktop", "Ubisoft.Connect", "Blizzard.BattleNet", "Wargaming.GameCenter", "RiotGames.RiotClient"];
 
 /// Reads every table winget printed. Rows end at the first empty line after a table.
 pub fn parse(output: &str) -> Vec<Package> {
@@ -56,10 +61,12 @@ pub fn parse(output: &str) -> Vec<Package> {
                         available: cell(3),
                         source: if starts.len() >= 5 { cell(4) } else { String::new() },
                         explicit: tables > 1,
+                        own_updater: false,
                     };
                     // Summary lines ("12 upgrades available.") have no id-shaped second column.
                     if !pkg.id.is_empty() && !pkg.id.contains(' ') && !pkg.available.is_empty() {
-                        out.push(pkg);
+                        let own_updater = OWN_UPDATER.iter().any(|o| o.eq_ignore_ascii_case(&pkg.id));
+                        out.push(Package { own_updater, ..pkg });
                     }
                 }
                 j += 1;
@@ -123,6 +130,8 @@ pub fn reason(code: i32) -> &'static str {
         0x8A15_0019 | 0x8A15_0007 => "admin-declined",
         // The old machine-wide version could not be removed: there were no administrator rights.
         0x8A15_0030 => "needs-admin",
+        // The runner ended an installer that waited too long (usually on a window of its own).
+        0xFFFF_FFFE => "timeout",
         0x8A15_0068 | 0x8A15_0069 => "network",
         _ => "failed",
     }
@@ -281,12 +290,39 @@ fn step(line: &str) -> Option<Step> {
     Some(Step::End(id.to_string(), code.trim().parse().unwrap_or(-1)))
 }
 
-/// Writes the queue, starts the runner and follows its log until it is done.
+/// Programs installed for this person alone update without administrator rights, the rest with them.
+/// Run as administrator, an installer for one person ends by starting its program "as the user" through
+/// Explorer, which fails with "no program associated with this file" — one such window per program.
 fn run_queue(app: &AppHandle, mut queue: Vec<Package>, cancel: &AtomicBool) -> Result<Vec<Outcome>, String> {
+    queue.sort_by_key(|p| heavy(&p.id));
+    let (mine, machine): (Vec<Package>, Vec<Package>) = queue.into_iter().partition(|p| for_me_only(&p.name));
+    let mut out = run_part(app, mine, false, cancel)?;
+    if !cancel.load(Ordering::SeqCst) {
+        out.extend(run_part(app, machine, true, cancel)?);
+    }
+    Ok(out)
+}
+
+/// Windows lists the program among this person's own installs and not among the computer's.
+fn for_me_only(name: &str) -> bool {
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    let want: String = name.to_lowercase().chars().take(12).collect();
+    let listed = |root, path: &str| {
+        RegKey::predef(root).open_subkey(path).ok().is_some_and(|k| {
+            k.enum_keys().flatten().any(|sub| k.open_subkey(&sub).ok().and_then(|e| e.get_value::<String, _>("DisplayName").ok()).is_some_and(|d| d.to_lowercase().starts_with(&want)))
+        })
+    };
+    listed(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall")
+        && !listed(HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall")
+        && !listed(HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
+}
+
+/// Writes the queue, starts the runner (with administrator rights when `admin`) and follows its log.
+fn run_part(app: &AppHandle, queue: Vec<Package>, admin: bool, cancel: &AtomicBool) -> Result<Vec<Outcome>, String> {
     if queue.is_empty() {
         return Ok(Vec::new());
     }
-    queue.sort_by_key(|p| heavy(&p.id));
     let dir = data_dir(app)?;
     let qfile = dir.join("queue.txt");
     let stop = dir.join("queue.txt.cancel");
@@ -299,7 +335,7 @@ fn run_queue(app: &AppHandle, mut queue: Vec<Package>, cancel: &AtomicBool) -> R
     }
     std::fs::write(&qfile, text).map_err(|e| e.to_string())?;
 
-    let (log, mut runner) = if task_ready() {
+    let (log, mut runner) = if admin && task_ready() {
         let ok = Command::new(system32("schtasks.exe")).args(["/run", "/tn", TASK]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW).status().is_ok_and(|s| s.success());
         if !ok {
             return Err("task".into());
@@ -327,7 +363,7 @@ fn run_queue(app: &AppHandle, mut queue: Vec<Package>, cancel: &AtomicBool) -> R
                 .map(Runner::Child)
                 .map_err(|e| e.to_string())
         };
-        let runner = if crate::system::is_elevated() {
+        let runner = if !admin || crate::system::is_elevated() {
             plain()?
         } else {
             match start_elevated(&powershell(), &args) {
@@ -537,7 +573,7 @@ fn auto_once(app: &AppHandle) {
     crate::watcher::kv_set(&journal, "updates_auto_last", &now.to_string());
     let list = winget(&["upgrade", "--include-unknown", "--accept-source-agreements", "--disable-interactivity"]).map(|(_, t)| parse(&t)).unwrap_or_default();
     *state.last.lock().unwrap() = list.clone();
-    let (open, queue): (Vec<Package>, Vec<Package>) = list.into_iter().filter(|p| !p.explicit && !p.version.eq_ignore_ascii_case("unknown")).partition(|p| !blockers_for(&p.id, &p.name).is_empty());
+    let (open, queue): (Vec<Package>, Vec<Package>) = list.into_iter().filter(|p| !p.explicit && !p.own_updater && !p.version.eq_ignore_ascii_case("unknown")).partition(|p| !blockers_for(&p.id, &p.name).is_empty());
     state.cancel.store(false, Ordering::SeqCst);
     let outcomes = run_queue(app, queue, &state.cancel).unwrap_or_default();
     state.running.store(false, Ordering::SeqCst);
@@ -571,7 +607,7 @@ pub fn tokens(id: &str, name: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for part in id.split(['.', '-', '_']).chain(name.split([' ', '-', '.', '(', ')'])) {
         let p = part.trim().to_lowercase();
-        if p.len() >= 4 && !["microsoft", "windows", "inc", "corporation", "software", "x64", "x86", "64-bit", "update", "edition", "desktop", "app"].contains(&p.as_str()) && !out.contains(&p) {
+        if p.len() >= 4 && !["microsoft", "windows", "inc", "corporation", "software", "x64", "x86", "64-bit", "update", "edition", "desktop", "app", "services", "service", "online", "games", "game", "launcher", "client", "runtime", "helper", "tools", "studio", "player", "center", "connect"].contains(&p.as_str()) && !out.contains(&p) {
             out.push(p);
         }
     }
@@ -691,7 +727,7 @@ Spotify      Spotify.Spotify   1.2.3   1.2.9    winget\r
     fn tables_are_read_by_column_in_any_language() {
         let list = parse(SAMPLE);
         assert_eq!(list.len(), 4, "{list:#?}");
-        assert_eq!(list[0], Package { name: "7-Zip 26.00 (x64)".into(), id: "7zip.7zip".into(), version: "26.00".into(), available: "26.06".into(), source: "winget".into(), explicit: false });
+        assert_eq!(list[0], Package { name: "7-Zip 26.00 (x64)".into(), id: "7zip.7zip".into(), version: "26.00".into(), available: "26.06".into(), source: "winget".into(), explicit: false, own_updater: false });
         assert_eq!(list[1].name, "Microsoft Visual C++ v14 Redistributable (x64) - 14.51.36247");
         assert_eq!(list[1].id, "Microsoft.VCRedist.2015+.x64");
         assert_eq!((list[2].version.as_str(), list[2].available.as_str()), ("Unknown", "1.0.9200"));
