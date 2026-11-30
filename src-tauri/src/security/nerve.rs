@@ -26,7 +26,6 @@ pub enum Signal {
     Proxy,
     Dns,
     Hosts,
-    Canary,
 }
 
 static TX: OnceLock<Mutex<Sender<Signal>>> = OnceLock::new();
@@ -54,7 +53,7 @@ pub fn take_receiver() -> Option<Receiver<Signal>> {
     RX.get()?.lock().unwrap().take()
 }
 
-/// Anyone may raise a signal (the canary check, a test).
+/// Anyone may raise a signal (a test).
 pub fn send(s: Signal) {
     SIGNALS.fetch_add(1, Ordering::Relaxed);
     let _ = bus().lock().unwrap().send(s);
@@ -96,32 +95,6 @@ fn arm_key(hkey: HKEY, subtree: bool, event: HANDLE) -> bool {
     unsafe { RegNotifyChangeKeyValue(hkey, subtree, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, Some(event), true) }.is_ok()
 }
 
-/// The folders the traps live in, and the startup folders.
-pub fn user_folders() -> Vec<std::path::PathBuf> {
-    let mut out = Vec::new();
-    if let Some(d) = crate::eye::context::known_desktop() {
-        out.push(d);
-    }
-    if let Some(d) = crate::eye::context::known_documents() {
-        out.push(d);
-    }
-    if let Some(p) = std::env::var_os("USERPROFILE").map(|h| std::path::Path::new(&h).join("Pictures")) {
-        if p.is_dir() {
-            out.push(p);
-        }
-    }
-    // A cloud client rewrites and locks the files it syncs; traps there fire on every sync, in a loop.
-    out.retain(|p| !cloud_synced(p));
-    out
-}
-
-/// A folder OneDrive, Dropbox, Google Drive and the like keep in sync.
-pub fn cloud_synced(p: &std::path::Path) -> bool {
-    let s = format!("{}\\", p.to_string_lossy().to_lowercase().trim_end_matches('\\'));
-    let roots: Vec<String> = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].iter().filter_map(|k| std::env::var(k).ok()).map(|v| format!("{}\\", v.to_lowercase().trim_end_matches('\\'))).filter(|v| v.len() > 4).collect();
-    roots.iter().any(|r| s.starts_with(r.as_str()))
-        || ["\\onedrive\\", "\\onedrive - ", "\\dropbox\\", "\\google drive\\", "\\icloud drive\\", "\\iclouddrive\\", "\\mega\\", "\\nextcloud\\", "\\yandex.disk\\", "\\pcloud drive\\"].iter().any(|w| s.contains(w))
-}
 
 pub fn start() {
     std::thread::spawn(move || {
@@ -154,9 +127,6 @@ pub fn start() {
         }
         if let Some(a) = std::env::var_os("APPDATA") {
             dirs.push((std::path::Path::new(&a).join(r"Microsoft\Windows\Start Menu\Programs\Startup"), Signal::Autostart));
-        }
-        for f in user_folders() {
-            dirs.push((f, Signal::Canary));
         }
         for (dir, signal) in dirs {
             // SAFETY: a change-notification handle for a folder; closed with FindCloseChangeNotification.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { BellRing, Bug, Clock, Dog, Eye, PackageCheck, Radar, Zap, type LucideIcon } from "lucide-react";
+import { BellRing, Clock, Dog, Eye, PackageCheck, Radar, Zap, type LucideIcon } from "lucide-react";
 import { Switch } from "../../components/ui";
 import { go } from "../../lib/app";
 import { useEye } from "../../lib/eye";
@@ -9,7 +9,6 @@ import { useEye } from "../../lib/eye";
 interface State {
   nerve: { alive: boolean; watches: string[]; signals: number } | null;
   guard: { running: boolean; on: boolean; auto: boolean; elevated: boolean } | null;
-  canary: { on: boolean; files: string[] } | null;
   watchdog: boolean | null;
   recording: boolean | null;
   watcher: boolean | null;
@@ -19,11 +18,11 @@ interface State {
 /**
  * DelphEye's modules: what each one listens to, what it may do, what rights it needs and whether it works.
  * They work as one system, so the core has no off switch; only real choices are offered — whether the Guard
- * acts by itself, the optional traps, and for the rest a way to their own page.
+ * acts by itself, and for the rest a way to their own page.
  */
 /** The modules by what they are for. */
 const GROUPS: { id: "protection" | "memory" | "helpers"; ids: string[] }[] = [
-  { id: "protection", ids: ["reflex", "guard", "watchdog", "canary"] },
+  { id: "protection", ids: ["reflex", "guard", "watchdog"] },
   { id: "memory", ids: ["timemachine", "watcher"] },
   { id: "helpers", ids: ["eye", "updates"] },
 ];
@@ -32,17 +31,16 @@ const GROUPS: { id: "protection" | "memory" | "helpers"; ids: string[] }[] = [
 export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpers" }) {
   const { t } = useTranslation();
   const eyeMode = useEye((s) => s.settings.mode);
-  const [s, setS] = useState<State>({ nerve: null, guard: null, canary: null, watchdog: null, recording: null, watcher: null, updates: null });
+  const [s, setS] = useState<State>({ nerve: null, guard: null, watchdog: null, recording: null, watcher: null, updates: null });
   const load = () =>
     Promise.all([
       invoke<State["nerve"]>("security_guard_status").catch(() => null),
       invoke<State["guard"]>("security_guard").catch(() => null),
-      invoke<State["canary"]>("security_canary").catch(() => null),
       invoke<boolean>("security_watchdog").catch(() => null),
       invoke<{ paused: boolean }>("timeline_stats").then((x) => (x ? !x.paused : null)).catch(() => null),
       invoke<{ enabled: boolean }>("watcher_settings").then((x) => x.enabled).catch(() => null),
       invoke<{ ready: boolean; auto: boolean }>("updates_auto").catch(() => null),
-    ]).then(([nerve, guard, canary, watchdog, recording, watcher, updates]) => setS({ nerve, guard, canary, watchdog, recording, watcher, updates }));
+    ]).then(([nerve, guard, watchdog, recording, watcher, updates]) => setS({ nerve, guard, watchdog, recording, watcher, updates }));
   useEffect(() => {
     load();
     const id = window.setInterval(load, 5000);
@@ -57,7 +55,6 @@ export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpe
     { id: "timemachine", icon: Clock, working: s.recording, open: () => go("timeline") },
     { id: "eye", icon: Eye, working: true, detail: t(`eye.set.${eyeMode}`) },
     { id: "updates", icon: PackageCheck, working: true, detail: s.updates ? t(s.updates.auto ? "security.modules.updatesAuto" : "security.modules.updatesManual") : undefined, open: () => go("updates") },
-    { id: "canary", icon: Bug, optional: true, working: s.canary?.on ?? null, detail: s.canary?.on ? t("security.modules.canaryDetail", { n: s.canary.files.length }) : undefined, toggle: s.canary ? { on: s.canary.on, set: (on) => invoke("security_canary_set", { on }).then(load), label: t("security.modules.turnOn") } : undefined },
   ];
 
   return (

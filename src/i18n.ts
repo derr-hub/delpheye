@@ -3288,7 +3288,7 @@ const uk = {
       reflexDetail: "Спостережень: {{watches}} · сигналів: {{signals}}",
       canaryDetail: "Пасток на місці: {{n}}",
       m: {
-        reflex: { listens: "Сповіщення Windows про зміни реєстру, файлу hosts, папок автозапуску й твоїх папок", does: "Миттєво будить Вартового й Пастки", needs: "Нічого" },
+        reflex: { listens: "Сповіщення Windows про зміни реєстру, файлу hosts і папок автозапуску", does: "Миттєво будить Вартового", needs: "Нічого" },
         guard: { listens: "Сигнали Рефлексу; сам перевіряє все раз на 10 с і нові програми кожні 1,5 с", does: "Прибирає небезпечне з автозапуску, повертає проксі, призупиняє чи відрізає від мережі програму; усе можна повернути", needs: "Для відрізання від мережі — права адміністратора" },
         canary: { listens: "Додаткова сигналізація: приховані файли-приманки у твоїх теках (не в тих, що синхронізує хмара)", does: "Якщо кілька пасток змінено разом — тривога й пауза програми, що масово пише на диск. Не блокує наперед: головний захист файлів — резервна копія й «Контрольований доступ до папок»", needs: "Дозволу створити кілька прихованих файлів" },
         watcher: { listens: "Тривоги інших модулів, перегрів, диск, нові пристрої в мережі", does: "Повідомляє в острові чи сповіщенням Windows; однакове — не частіше разу на хвилину", needs: "Нічого" },
@@ -6751,7 +6751,7 @@ const en: typeof uk = {
       reflexDetail: "Watches: {{watches}} · signals: {{signals}}",
       canaryDetail: "Traps in place: {{n}}",
       m: {
-        reflex: { listens: "Windows' notices of changes to the registry, the hosts file, startup folders and your folders", does: "Wakes the Guard and the Traps at once", needs: "Nothing" },
+        reflex: { listens: "Windows' notices of changes to the registry, the hosts file and startup folders", does: "Wakes the Guard at once", needs: "Nothing" },
         guard: { listens: "Reflex signals; checks everything itself every 10 s and new programs every 1.5 s", does: "Takes dangerous entries out of autostart, switches the proxy back, pauses or cuts a program off the network; all can be undone", needs: "Administrator rights to cut off the network" },
         canary: { listens: "An extra alarm: hidden bait files in your folders (not in cloud-synced ones)", does: "When several traps change together — an alert and a pause of the program writing to disk en masse. It does not block in advance: files are protected by a backup and Controlled folder access", needs: "Permission to create a few hidden files" },
         watcher: { listens: "Alerts of the other modules, overheating, disk, new devices on the network", does: "Tells you in the island or a Windows notification; the same one at most once a minute", needs: "Nothing" },

@@ -276,8 +276,6 @@ pub fn run() {
             security::guard::security_guard_release,
             security::guard::security_guard_undo,
             security::guard::security_guard_status,
-            security::canary::security_canary,
-            security::canary::security_canary_set,
             security::watchdog::security_watchdog,
             security::watchdog::security_watchdog_set,
             security::guard::security_guard_block,

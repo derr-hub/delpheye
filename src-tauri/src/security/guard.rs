@@ -262,31 +262,7 @@ pub fn ours(pid: u32, sys: &System) -> bool {
     false
 }
 
-/// Windows' own programs that attacks borrow; any other program from the Windows folder is never blamed.
-const BORROWED: &[&str] = &["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msiexec.exe"];
 
-/// Browsers and their engines write caches all the time; they are never blamed for a trap (a browser that
-/// encrypted files would be caught by the antivirus, not by a guess from write volume).
-const BUSY_WRITERS: &[&str] = &["msedgewebview2.exe", "msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "zen.exe", "steam.exe", "steamwebhelper.exe", "discord.exe", "code.exe", "devenv.exe", "teams.exe", "ms-teams.exe", "telegram.exe", "claude.exe"];
-
-/// Who most likely changed a trap: the one process (not any DelphEye's — this copy's or another's —, not a
-/// trusted one or a browser, not Windows' own unless borrowed) that wrote the most since the last look. Real
-/// encryption rewrites file after file, so it takes several megabytes.
-pub fn culprit(sys: &System, windows_lower: &str) -> Option<(u32, String, u64)> {
-    sys.processes()
-        .iter()
-        .filter_map(|(pid, p)| {
-            let name = p.name().to_string_lossy().into_owned();
-            let lower = name.to_lowercase();
-            let bytes = p.disk_usage().written_bytes;
-            let exe = p.exe().map(|e| e.display().to_string().to_lowercase()).unwrap_or_default();
-            let windows_own = exe.starts_with(windows_lower) && !BORROWED.contains(&lower.as_str());
-            // Another DelphEye (an installed copy beside a test one) and its window's engine.
-            let delpheye = exe.contains("delpheye") || p.cmd().iter().any(|a| a.to_string_lossy().to_lowercase().contains("delpheye"));
-            (bytes >= 8 * 1024 * 1024 && !super::canary::trusted(&name) && !BUSY_WRITERS.contains(&lower.as_str()) && !windows_own && !delpheye && !ours(pid.as_u32(), sys)).then_some((pid.as_u32(), name, bytes))
-        })
-        .max_by_key(|x| x.2)
-}
 
 // ───────────────────────── the loop ─────────────────────────
 
@@ -366,20 +342,14 @@ pub fn start(app: AppHandle) {
                 ("DelphEye закрили примусово".into(), "Його завершили не через меню (Диспетчер завдань, скрипт чи шкідлива програма). Сторож запустив його знову. Якщо це не ти — перевір «Захист».".into()),
                 ("DelphEye was ended by force".into(), "It was ended outside its menu (Task Manager, a script or malware). The watchdog started it again. If it was not you — check Protection.".into()));
         }
-        if super::canary::on(&app.state::<Journal>()) {
-            super::canary::ensure(&app.state::<Journal>());
-        }
+        // Traps from an earlier version are taken away (the feature was withdrawn).
+        super::canary::cleanup(&app.state::<Journal>());
         app.state::<GuardState>().running.store(true, Ordering::SeqCst);
         // Signals from the nervous system wake the guard at once; without them it still sweeps on its own.
         let rx = super::nerve::take_receiver();
         let mut last_sweep = std::time::Instant::now();
         let mut last_slow = std::time::Instant::now();
         let mut deaf_told = false;
-        // Traps: when each was last told about, when they were last put back, and until when the folder notices
-        // are our own writing.
-        let mut canary_told: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
-        let mut canary_placed: i64 = now();
-        let mut canary_quiet = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             let mut woke: HashSet<super::nerve::Signal> = HashSet::new();
             match &rx {
@@ -517,46 +487,6 @@ pub fn start(app: AppHandle) {
                 pids = current;
             }
 
-            // Anti-ransomware traps: on a notice from the user folders, or every half minute. The notices our own
-            // re-placing of a trap causes are not a trip; a trap that stays tripped is told once in ten minutes,
-            // and traps are put back at most once a minute — never a loop of alerts and writes.
-            let j = app.state::<Journal>();
-            let ours_writing = std::time::Instant::now() < canary_quiet;
-            if (slow || (woke.contains(&S::Canary) && !ours_writing)) && super::canary::on(&j) {
-                let all = super::canary::tripped(&j);
-                let at = now();
-                let tripped: Vec<(String, &'static str)> = all.iter().filter(|(p, _)| canary_told.get(p).is_none_or(|t| at - t >= 600)).cloned().collect();
-                for (p, _) in &tripped {
-                    canary_told.insert(p.clone(), at);
-                }
-                if !all.is_empty() && at - canary_placed >= 60 {
-                    canary_placed = at;
-                    canary_quiet = std::time::Instant::now() + Duration::from_secs(3);
-                    super::canary::ensure(&j);
-                }
-                if !tripped.is_empty() {
-                    // The one that wrote the most just now, never DelphEye's own processes or trusted ones.
-                    let writers: Vec<(u32, String, u64)> = sys.as_ref().and_then(|s| culprit(s, &windows_lower)).into_iter().collect();
-                    let first = &tripped[0];
-                    let mut paused = Vec::new();
-                    // One disturbed trap is told about; a pause needs several at once, as encryption goes file after file.
-                    if acting && all.len() >= 2 && crate::modules::may(&app.state::<Journal>(), "traps", "process.pause") {
-                        for (pid, name, _) in writers.iter().take(1) {
-                            if pause(*pid, true) {
-                                app.state::<GuardState>().held.lock().unwrap().push(Held { pid: *pid, name: name.clone(), cmd: format!("{} {}", first.1, first.0), reason: "canary".into(), at: now() });
-                                paused.push(name.clone());
-                            }
-                        }
-                    }
-                    record(&app, json!({ "action": "canary", "name": paused.first().cloned().unwrap_or_default(), "path": first.0, "what": first.1, "paused": paused }));
-                    let who = if paused.is_empty() { String::new() } else { paused.join(", ") };
-                    tell(&app, "risk",
-                        (if who.is_empty() { "Хтось зачепив пастку від шифрувальників".into() } else { format!("Схоже на шифрувальник: призупинено {who}") },
-                         format!("Файл-пастку {} ({}). Якщо це не ти — не вмикай програму знову, відкрий «Захист».", if first.1 == "gone" { "видалено або перейменовано" } else { "змінено" }, short(&first.0, 60))),
-                        (if who.is_empty() { "Something touched a ransomware trap".into() } else { format!("Looks like ransomware: paused {who}") },
-                         format!("A trap file was {} ({}). If it was not you — do not resume it, open Protection.", if first.1 == "gone" { "deleted or renamed" } else { "changed" }, short(&first.0, 60))));
-                }
-            }
         }
     });
 }

@@ -28,7 +28,6 @@ pub struct Builtin {
 pub const BUILTIN: &[Builtin] = &[
     Builtin { id: "reflex", listens: &["registry.autostart", "registry.proxy", "registry.dns", "file.hosts", "file.traps"], actions: &["signal"], rights: &[] },
     Builtin { id: "guard", listens: &["reflex", "process.start", "sweep"], actions: &["autostart.remove", "proxy.revert", "process.pause", "network.block"], rights: &["admin:network.block", "admin:autostart.machine"] },
-    Builtin { id: "traps", listens: &["file.traps"], actions: &["files.place", "process.pause"], rights: &[] },
     Builtin { id: "watchdog", listens: &["process.exit"], actions: &["app.restart"], rights: &[] },
     Builtin { id: "timeline", listens: &["system.minute", "eventlog", "programs"], actions: &["record"], rights: &[] },
     Builtin { id: "watcher", listens: &["timeline", "guard", "router"], actions: &["notify"], rights: &[] },
