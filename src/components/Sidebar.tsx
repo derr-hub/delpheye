@@ -12,6 +12,7 @@ import { openFeedback } from "../lib/feedback";
 import { useApp, type Page } from "../lib/app";
 import { UpdateChip } from "./UpdateChip";
 import { unread, useWatcher } from "../lib/watcher";
+import { useModules } from "../lib/modules";
 
 export const PAGES: { id: Page; icon: ComponentType<IconProps> }[] = [
   { id: "overview", icon: EyeIcons.overview },
@@ -29,13 +30,16 @@ export const PAGES: { id: Page; icon: ComponentType<IconProps> }[] = [
   { id: "security", icon: EyeIcons.security },
   { id: "watcher", icon: EyeIcons.watcher },
   { id: "journal", icon: EyeIcons.journal },
+  { id: "modules", icon: EyeIcons.modules },
   { id: "lab", icon: EyeIcons.lab },
 ];
 
 export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) => void }) {
   const { t, i18n } = useTranslation();
   const elevated = useApp((s) => s.status?.elevated);
-  const lang = i18n.language.startsWith("uk") ? "uk" : "en";
+  const extra = useModules((s) => s.languages);
+  const codes = ["uk", "en", ...extra.map((l) => l.lang)];
+  const lang = codes.includes(i18n.language) ? i18n.language : i18n.language.startsWith("uk") ? "uk" : "en";
   const alerts = useWatcher((s) => s.alerts);
   const fresh = unread(alerts);
   const list = useRef<HTMLUListElement>(null);
@@ -90,7 +94,7 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
       )}
       <div className="flex items-center gap-1.5">
       <div className="flex flex-1 segmented rounded-lg p-0.5 text-[0.75rem]">
-        {(["uk", "en"] as const).map((code) => (
+        {codes.map((code) => (
           <button
             key={code}
             onClick={() => i18n.changeLanguage(code)}
@@ -106,7 +110,7 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
                 transition={{ type: "spring", stiffness: 420, damping: 34 }}
               />
             )}
-            <span className="relative">{code === "uk" ? "Укр" : "Eng"}</span>
+            <span className="relative">{code === "uk" ? "Укр" : code === "en" ? "Eng" : extra.find((l) => l.lang === code)?.short ?? code}</span>
           </button>
         ))}
       </div>

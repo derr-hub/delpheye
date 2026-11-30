@@ -410,7 +410,7 @@ pub fn start(app: AppHandle) {
                 let Some((severity, reason)) = judge_entry(e) else { continue };
                 let place = format!(r"{}\{}", if e.machine { "HKLM" } else { "HKCU" }, e.path);
                 let can = e.removable && (!e.machine || elevated);
-                if severity == Severity::High && acting && can {
+                if severity == Severity::High && acting && can && crate::modules::may(&app.state::<Journal>(), "guard", "autostart.remove") {
                     let removed = hive(e.machine).open_subkey_with_flags(&e.path, KEY_READ | KEY_SET_VALUE | flags(e.wow32)).and_then(|k| k.delete_value(&e.name)).is_ok();
                     if removed {
                         record(&app, json!({ "action": "autostart", "machine": e.machine, "wow32": e.wow32, "path": e.path, "name": e.name, "value": e.value, "reason": reason }));
@@ -436,7 +436,7 @@ pub fn start(app: AppHandle) {
             if p != last_proxy {
                 if foreign_proxy(&p) && !foreign_proxy(&last_proxy) && !allowed.contains(&proxy_key(&p)) {
                     let shown = if p.pac.is_empty() { p.server.clone() } else { p.pac.clone() };
-                    if acting && set_proxy(&last_proxy) {
+                    if acting && crate::modules::may(&app.state::<Journal>(), "guard", "proxy.revert") && set_proxy(&last_proxy) {
                         record(&app, json!({ "action": "proxy", "before": { "enable": last_proxy.enable, "server": last_proxy.server, "pac": last_proxy.pac }, "after": { "enable": p.enable, "server": p.server, "pac": p.pac } }));
                         tell(&app, "risk",
                             ("Перехоплення трафіку зупинено".into(), format!("Хтось увімкнув проксі {} — весь веб-трафік ішов би через чужий сервер. Вартовий повернув як було; якщо це ти (VPN, робота), поверни в «Захисті».", short(&shown, 60))),
@@ -488,7 +488,7 @@ pub fn start(app: AppHandle) {
                     if ours(pid, s) {
                         continue;
                     }
-                    if severity == Severity::High && acting && pausable(reason, &cmd) && pause(pid, true) {
+                    if severity == Severity::High && acting && pausable(reason, &cmd) && crate::modules::may(&app.state::<Journal>(), "guard", "process.pause") && pause(pid, true) {
                         let held = Held { pid, name: name.clone(), cmd: cmd.clone(), reason: reason.into(), at: now() };
                         app.state::<GuardState>().held.lock().unwrap().push(held);
                         record(&app, json!({ "action": "pause", "pid": pid, "name": name, "cmd": cmd, "reason": reason }));
@@ -513,7 +513,7 @@ pub fn start(app: AppHandle) {
                     let writers: Vec<(u32, String, u64)> = sys.as_ref().and_then(|s| culprit(s, &windows_lower)).into_iter().collect();
                     let first = &tripped[0];
                     let mut paused = Vec::new();
-                    if acting {
+                    if acting && crate::modules::may(&app.state::<Journal>(), "traps", "process.pause") {
                         for (pid, name, _) in writers.iter().take(1) {
                             if pause(*pid, true) {
                                 app.state::<GuardState>().held.lock().unwrap().push(Held { pid: *pid, name: name.clone(), cmd: format!("{} {}", first.1, first.0), reason: "canary".into(), at: now() });
@@ -610,6 +610,9 @@ pub fn security_guard_release(state: State<'_, GuardState>, journal: State<'_, J
 /// rights; undone from the guard's list.
 #[tauri::command]
 pub fn security_guard_block(journal: State<'_, Journal>, pid: u32) -> Result<(), String> {
+    if !crate::modules::may(&journal, "guard", "network.block") {
+        return Err("module-off".into());
+    }
     if !crate::system::is_elevated() {
         return Err("needs-admin".into());
     }

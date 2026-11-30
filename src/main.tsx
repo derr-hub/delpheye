@@ -24,11 +24,14 @@ async function boot() {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     if (getCurrentWindow().label === "overlay") {
       const { Overlay } = await import("./overlay/Overlay");
+      import("./lib/modules").then((m) => m.applyAddons()).catch(() => {});
       ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<Overlay />);
       return;
     }
   }
   startTheme();
+  // Languages and themes from modules: applied as soon as they are read.
+  if ("__TAURI_INTERNALS__" in window) import("./lib/modules").then((m) => m.applyAddons()).catch(() => {});
   document.documentElement.classList.add("fluid");
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>

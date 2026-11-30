@@ -156,6 +156,16 @@ export const EyeIcons = {
     </>,
     [15, 14.5],
   ),
+  modules: make(
+    "Modules",
+    <>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <path d="M17 13.5v7M13.5 17h7" />
+    </>,
+    [7, 7],
+  ),
   lab: make(
     "Answers",
     <>

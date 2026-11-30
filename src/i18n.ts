@@ -4,6 +4,7 @@ import { initReactI18next } from "react-i18next";
 const uk = {
   nav: {
     overview: "Огляд",
+    modules: "Модулі",
     cleanup: "Очищення",
     leftovers: "Залишки програм",
     startup: "Автозапуск",
@@ -1285,6 +1286,62 @@ const uk = {
     later: "Пізніше",
     downloading: "Завантажую… {{value}}%",
     error: "Не вдалося оновити: {{message}}",
+  },
+  modules: {
+    title: "Модулі",
+    lead: "DelphEye складається з модулів, як імпланти в слотах. Вбудовані — це захист, Машина часу, Око й оновлення: кожен оголошує, що може робити, і дія поза оголошеним не виконається. Додаткові модулі — мови й теми — додаються з файлу.",
+    add: "Додати модуль",
+    addons: "Мови й теми",
+    none: "Ще немає. Отримай файл модуля (.delpheye-module) і натисни «Додати модуль».",
+    make: "Зробити свій:",
+    templateLanguage: "Шаблон мови",
+    templateTheme: "Шаблон теми",
+    safe: "Модулі мов і тем — лише тексти й кольори, без коду: такий файл не може нічого запустити. Кожен текст і колір перевіряється, адреси й зайве відкидаються.",
+    fileType: "Модуль DelphEye",
+    added: "Додано: {{name}}",
+    saved: "Шаблон збережено. Заповни його й додай як модуль.",
+    useLanguage: "Обрати мову",
+    useTheme: "Увімкнути тему",
+    inUse: "Використовується",
+    remove: "Прибрати модуль",
+    kind: { language: "Мова", theme: "Тема", function: "Функція" },
+    base: { dark: "на основі темної", light: "на основі світлої" },
+    admin: "адмін: {{what}}",
+    contracts: {
+      title: "Що кожен модуль може робити",
+      lead: "Дозволи вбудованих модулів. Вимкнений модуль не виконає жодної дії, навіть якщо щось його розбудить; дію, якої модуль не оголосив, DelphEye не виконає й запише в журнал помилок.",
+    },
+    name: { reflex: "Рефлекс", guard: "Вартовий", traps: "Пастки", watchdog: "Сторож", timeline: "Машина часу", watcher: "Наглядач", eye: "Око", updates: "Оновлення" },
+    action: {
+      signal: "будити інших",
+      "autostart.remove": "прибирати з автозапуску",
+      "autostart.machine": "автозапуск для всіх",
+      "proxy.revert": "повертати проксі",
+      "process.pause": "призупиняти процеси",
+      "network.block": "відрізати від мережі",
+      "files.place": "класти пастки",
+      "app.restart": "перезапускати DelphEye",
+      record: "записувати історію",
+      notify: "сповіщати",
+      propose: "пропонувати дії",
+      "folders.make": "створювати папки",
+      "desktop.tidy": "впорядковувати стіл",
+      "file.run": "запускати файли",
+      "programs.update": "оновлювати програми",
+    },
+    err: {
+      big: "Файл завеликий для модуля (більше 4 МБ).",
+      json: "Це не файл модуля DelphEye.",
+      format: "Модуль для іншої версії DelphEye.",
+      fields: "У модуля немає назви чи правильного ідентифікатора.",
+      kind: "Невідомий вид модуля: можна лише мову або тему.",
+      lang: "Мовний модуль має мати код мови (не uk чи en) і коротку назву до 4 літер.",
+      strings: "У мовному модулі немає текстів.",
+      base: "Тема має бути на основі темної або світлої.",
+      tokens: "У темі немає жодного правильного кольору.",
+      path: "Цей файл не можна відкрити.",
+      other: "Не вийшло: {{message}}",
+    },
   },
   whatsnew: {
     log: "Що нового",
@@ -3422,6 +3479,7 @@ const uk = {
 const en: typeof uk = {
   nav: {
     overview: "Overview",
+    modules: "Modules",
     cleanup: "Cleanup",
     leftovers: "App leftovers",
     startup: "Startup",
@@ -4683,6 +4741,62 @@ const en: typeof uk = {
     later: "Later",
     downloading: "Downloading… {{value}}%",
     error: "Could not update: {{message}}",
+  },
+  modules: {
+    title: "Modules",
+    lead: "DelphEye is made of modules, like implants in slots. Built-in ones are protection, the time machine, the Eye and updates: each states what it may do, and an action beyond that is not carried out. Add-on modules — languages and themes — come from a file.",
+    add: "Add a module",
+    addons: "Languages and themes",
+    none: "None yet. Get a module file (.delpheye-module) and click \"Add a module\".",
+    make: "Make your own:",
+    templateLanguage: "Language template",
+    templateTheme: "Theme template",
+    safe: "Language and theme modules are only texts and colours, no code: such a file cannot run anything. Every text and colour is checked; addresses and anything extra are dropped.",
+    fileType: "DelphEye module",
+    added: "Added: {{name}}",
+    saved: "Template saved. Fill it in and add it as a module.",
+    useLanguage: "Use this language",
+    useTheme: "Use this theme",
+    inUse: "In use",
+    remove: "Remove the module",
+    kind: { language: "Language", theme: "Theme", function: "Function" },
+    base: { dark: "based on dark", light: "based on light" },
+    admin: "admin: {{what}}",
+    contracts: {
+      title: "What each module may do",
+      lead: "Permissions of the built-in modules. A switched-off module carries out no action even if something wakes it; an action a module did not declare is not carried out and goes to the error log.",
+    },
+    name: { reflex: "Reflex", guard: "Guard", traps: "Traps", watchdog: "Watchdog", timeline: "Time machine", watcher: "Watcher", eye: "Eye", updates: "Updates" },
+    action: {
+      signal: "wake the others",
+      "autostart.remove": "remove from autostart",
+      "autostart.machine": "autostart for everyone",
+      "proxy.revert": "revert the proxy",
+      "process.pause": "pause processes",
+      "network.block": "cut off the network",
+      "files.place": "place traps",
+      "app.restart": "restart DelphEye",
+      record: "record history",
+      notify: "notify",
+      propose: "propose actions",
+      "folders.make": "make folders",
+      "desktop.tidy": "tidy the desktop",
+      "file.run": "run files",
+      "programs.update": "update programs",
+    },
+    err: {
+      big: "The file is too big for a module (over 4 MB).",
+      json: "This is not a DelphEye module file.",
+      format: "The module is for another DelphEye version.",
+      fields: "The module has no name or a wrong id.",
+      kind: "Unknown module kind: only a language or a theme.",
+      lang: "A language module needs a language code (not uk or en) and a short label of up to 4 letters.",
+      strings: "The language module has no texts.",
+      base: "A theme must be based on dark or light.",
+      tokens: "The theme has no valid colour.",
+      path: "This file cannot be opened.",
+      other: "Did not work: {{message}}",
+    },
   },
   whatsnew: {
     log: "What's new",
@@ -6813,6 +6927,16 @@ const en: typeof uk = {
 
 const LANG_KEY = "delpheye.lang";
 
+/** The language chosen last time, read before the app starts (a module's language comes later). */
+const WANTED = (() => {
+  try {
+    return localStorage.getItem(LANG_KEY);
+  } catch {
+    return null;
+  }
+})();
+export const wantedLang = () => WANTED;
+
 function initialLang(): "uk" | "en" {
   try {
     const saved = localStorage.getItem(LANG_KEY);
@@ -6846,6 +6970,6 @@ export default i18n;
 // Another DelphEye window (the overlay) changed the language: follow it here too.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
-    if (e.key === LANG_KEY && (e.newValue === "uk" || e.newValue === "en") && e.newValue !== i18n.language) i18n.changeLanguage(e.newValue);
+    if (e.key === LANG_KEY && e.newValue && /^[a-z-]{2,8}$/.test(e.newValue) && e.newValue !== i18n.language && i18n.hasResourceBundle(e.newValue, "translation")) i18n.changeLanguage(e.newValue);
   });
 }

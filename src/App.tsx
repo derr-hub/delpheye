@@ -44,6 +44,7 @@ import { Lab } from "./pages/Lab";
 import { Journal } from "./pages/Journal";
 import { Overview } from "./pages/Overview";
 import { Timeline } from "./pages/Timeline";
+import { Modules } from "./pages/Modules";
 
 function PageBody({ page }: { page: Page }) {
   switch (page) {
@@ -81,6 +82,8 @@ function PageBody({ page }: { page: Page }) {
       return <Security />;
     case "lab":
       return <Lab />;
+    case "modules":
+      return <Modules />;
   }
 }
 

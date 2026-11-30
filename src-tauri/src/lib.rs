@@ -9,6 +9,7 @@ mod history;
 mod journal;
 mod leftovers;
 mod metrics;
+mod modules;
 mod monitor;
 mod network;
 mod headphones;
@@ -158,6 +159,12 @@ pub fn run() {
             overlay::overlay_open_main,
             overlay::overlay_moved,
             overlay::overlay_preset,
+            modules::modules_list,
+            modules::module_set,
+            modules::module_install,
+            modules::module_remove,
+            modules::modules_addons,
+            modules::module_save,
             feedback::feedback_available,
             feedback::feedback_files,
             feedback::feedback_send,

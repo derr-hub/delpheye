@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { Check } from "lucide-react";
+import { Check, Palette } from "lucide-react";
 import { setTheme, useTheme, type ThemePref } from "../lib/theme";
 
 const DRAW = { duration: 0.55, ease: [0.65, 0, 0.35, 1] as const };
@@ -39,6 +39,12 @@ function ThemeIcon({ kind, play, size = 16 }: { kind: ThemePref; play: number; s
           <motion.path d="M17 4.5v2M16 5.5h2" {...common} {...draw(0.45)} />
         </>
       )}
+      {kind.startsWith("module:") && (
+        <>
+          <motion.circle cx={12} cy={12} r={8.5} {...common} {...draw()} />
+          <motion.path d="M12 3.5v17M5 8l14 8" {...common} {...draw(0.3)} />
+        </>
+      )}
       {kind === "system" && (
         <>
           <motion.rect x={3} y={4} width={18} height={12} rx={2} {...common} {...draw()} />
@@ -53,6 +59,8 @@ function ThemeIcon({ kind, play, size = 16 }: { kind: ThemePref; play: number; s
 export function ThemeMenu() {
   const { t } = useTranslation();
   const pref = useTheme((s) => s.pref);
+  const themes = useTheme((s) => s.themes);
+  const mode = pref.startsWith("module:") ? (themes.find((x) => `module:${x.id}` === pref)?.name ?? "") : t(`theme.${pref}`);
   const [open, setOpen] = useState(false);
   const [play, setPlay] = useState(0);
   const box = useRef<HTMLDivElement>(null);
@@ -79,8 +87,8 @@ export function ThemeMenu() {
     <div ref={box} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        title={t("theme.label", { mode: t(`theme.${pref}`) })}
-        aria-label={t("theme.label", { mode: t(`theme.${pref}`) })}
+        title={t("theme.label", { mode })}
+        aria-label={t("theme.label", { mode })}
         aria-expanded={open}
         data-testid="theme-toggle"
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line text-muted transition-colors hover:bg-raised hover:text-fg"
@@ -115,6 +123,24 @@ export function ThemeMenu() {
                 {pref === p && <Check size={13} className="text-accent" />}
               </button>
             ))}
+            {/* Themes from modules. */}
+            {themes.map((x) => {
+              const p = `module:${x.id}` as const;
+              return (
+                <button
+                  key={p}
+                  role="menuitemradio"
+                  aria-checked={pref === p}
+                  onClick={() => pick(p)}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[0.75rem] ${pref === p ? "bg-accent/10 text-fg" : "text-muted hover:bg-raised hover:text-fg"}`}
+                  data-testid={`theme-${p}`}
+                >
+                  <Palette size={16} className={pref === p ? "text-accent" : ""} style={{ color: pref === p ? undefined : x.tokens["--color-accent"] }} />
+                  <span className="flex-1 truncate">{x.name}</span>
+                  {pref === p && <Check size={13} className="text-accent" />}
+                </button>
+              );
+            })}
           </motion.div>
         )}
       </AnimatePresence>
