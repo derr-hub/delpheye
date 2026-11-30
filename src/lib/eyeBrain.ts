@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import i18n from "../i18n";
+import { crashStory, heatStory, summary, when, type Story } from "./past";
 import { context, facts, findPlaces, openPath, patch, say, understand, useEye, type Card, type Context, type Move, type Provider } from "./eye";
 
 const t = (k: string, v?: Record<string, unknown>) => i18n.t(`eye.${k}`, v ?? {}) as string;
@@ -37,6 +38,11 @@ function stateCard(kind: "slow" | "hot" | "memory" | "disk"): Card {
   return { kind: "answer", title: t("q.slow"), tone: f.thermal || (f.cpu ?? 0) >= 85 || (f.mem ?? 0) >= 90 ? "bad" : (f.cpu ?? 0) >= 60 || (f.mem ?? 0) >= 80 ? "warn" : "ok", sentence, facts: facts2 };
 }
 
+/** A time-machine answer as the Eye's card. */
+function fromStory(s: Story, title: string): Card {
+  return { kind: "answer", title, tone: s.tone, sentence: s.sentence, facts: s.facts, todo: s.todo };
+}
+
 const GROUPS = ["games", "browsers", "chat", "dev", "media", "docs", "tools", "other"];
 const groupNames = () => Object.fromEntries(GROUPS.map((g) => [g, t(`group.${g}`)]));
 
@@ -68,6 +74,12 @@ async function simple(text: string) {
       const path = ctx?.selected[0];
       return say({ who: "eye", card: path ? { kind: "run", path, admin: intent.admin, state: "plan" } : { kind: "answer", tone: "info", sentence: t("a.selectFirst") } });
     }
+    case "pastHeat":
+      return say({ who: "eye", card: fromStory(await heatStory(when(intent.text)), t("q.pastHeat")) });
+    case "pastCrash":
+      return say({ who: "eye", card: fromStory(await crashStory(intent.query), t("q.pastCrash")) });
+    case "pastSummary":
+      return say({ who: "eye", card: fromStory(await summary(when(intent.text)), t("q.pastSummary")) });
     case "help":
       return say({ who: "eye", card: { kind: "help" } });
     default:
@@ -84,6 +96,9 @@ const TOOLS = [
   { name: "propose_folders", description: "Propose creating folders (the person confirms). Paths are relative to base, '/' separated, e.g. 'Mods/Maps'.", parameters: { type: "object", properties: { base: { type: "string", description: "absolute folder; empty = the open Explorer folder or the Desktop" }, folders: { type: "array", items: { type: "string" } } }, required: ["folders"] } },
   { name: "propose_desktop_tidy", description: "Propose grouping the Desktop's shortcuts and files into folders by theme (the person confirms).", parameters: { type: "object", properties: {} } },
   { name: "propose_run", description: "Propose running a program, script (.ps1, .bat) or file (the person confirms). Use the selected file when the person says 'this'.", parameters: { type: "object", properties: { path: { type: "string" }, admin: { type: "boolean" } }, required: ["path"] } },
+  { name: "past_heat", description: "From the time machine: how hot the computer was over a stretch of time and why (which program loaded it, throttling). Give 'when' in the person's own words, e.g. '15 хв тому', 'вчора ввечері'; empty = the last three hours.", parameters: { type: "object", properties: { when: { type: "string" } } } },
+  { name: "past_crash", description: "From the time machine: the latest crash or hang of a program or game (or of Windows) and its likely cause, found by comparing every time it happened with what changed and what the computer was like. 'name' = program or game name, empty = the latest of any.", parameters: { type: "object", properties: { name: { type: "string" } } } },
+  { name: "past_summary", description: "From the time machine: what happened over a stretch (crashes, overheating, installs). 'when' in words, empty = the last day.", parameters: { type: "object", properties: { when: { type: "string" } } } },
   { name: "remember", description: "Remember a short fact about this computer or its person for later (only when it will help next time).", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
 ];
 
@@ -94,6 +109,7 @@ function system(ctx: Context | null, notes: Note[]) {
     "You can read the system with tools and propose changes; anything that changes the computer must go through a propose_* tool, never claim you did it yourself.",
     "Never invent paths: find them with find_places or take them from the context below.",
     "Write for a person, not a log: short sentences or a short list, no JSON field names, no raw true/false.",
+    "You are also the voice of the computer's time machine: for anything about the past (it was hot, a game crashed, what happened yesterday) call past_heat, past_crash or past_summary and answer from what they return; never guess causes.",
     `Context: open Explorer folder: ${ctx?.folder ?? "none"}; selected: ${ctx?.selected.join("; ") || "nothing"}; Desktop: ${ctx?.desktop ?? "?"}; Documents: ${ctx?.documents ?? "?"}; DelphEye runs ${ctx?.elevated ? "as administrator" : "without administrator rights"}.`,
     s.memory && notes.length ? `What you remember about this computer and its person:\n${notes.map((n) => `- ${n.text}`).join("\n")}` : "",
   ]
@@ -170,6 +186,9 @@ async function advanced(text: string) {
           emptiest_drive: f.disk ? `${f.disk.mount}: ${gb(f.disk.free)} free of ${gb(f.disk.total)}` : "unknown",
           most_memory: f.top.slice(0, 5).map((p) => `${p.name.replace(/\.exe$/i, "")}: ${gb(p.memory)} in ${p.count} processes`),
         });
+      } else if (c.name === "past_heat" || c.name === "past_crash" || c.name === "past_summary") {
+        const s = c.name === "past_heat" ? await heatStory(when(String(a.when ?? ""))) : c.name === "past_crash" ? await crashStory(String(a.name ?? "")) : await summary(when(String(a.when ?? "")));
+        result = [s.sentence, ...s.facts.map((f) => `${f.label}: ${f.value}`), ...(s.todo ?? []).map((x) => `Tip: ${x}`)].join("\n");
       } else if (c.name === "open_path") {
         result = await openPath(String(a.path ?? "")).then(() => "opened", (e) => `failed: ${e}`);
       } else if (c.name === "propose_folders") {

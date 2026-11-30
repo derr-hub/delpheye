@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { ArchiveRestore, Brush, ChevronDown, Eye, History, ListX, Rocket, ShieldHalf, ShieldOff, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, Brush, ChevronDown, Eye, History, Radar, ListX, Rocket, ShieldHalf, ShieldOff, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import type { CategoryResult } from "../lib/cleanup";
 import { useFmt } from "../lib/format";
 import { useCleanupNames } from "./cleanup/Report";
@@ -44,6 +44,7 @@ const TONE: Record<string, string> = {
   security: "bg-safe/12 text-safe",
   process: "bg-warn/12 text-warn",
   eye: "bg-intellect/12 text-intellect",
+  guard: "bg-risk/12 text-risk",
 };
 
 function Row({ entry }: { entry: Entry }) {
@@ -53,12 +54,12 @@ function Row({ entry }: { entry: Entry }) {
   const [open, setOpen] = useState(false);
   const categories = entry.details?.categories ?? [];
   const items = entry.details?.items ?? [];
-  const Icon: LucideIcon = { trash: Trash2, quarantine: ArchiveRestore, restore: Undo2, purge: ShieldOff, startup: Rocket, security: ShieldHalf, process: ListX, eye: Eye }[entry.kind] ?? Brush;
+  const Icon: LucideIcon = { trash: Trash2, quarantine: ArchiveRestore, restore: Undo2, purge: ShieldOff, startup: Rocket, security: ShieldHalf, process: ListX, eye: Eye, guard: Radar }[entry.kind] ?? Brush;
   const known = ["cleanup", "trash", "quarantine", "restore", "purge", "startup", "security", "process"].includes(entry.kind);
   // The Eye's actions have their own titles: made folders, tidied the desktop, ran a file, undid something.
   const eye = entry.kind === "eye" ? (entry.details?.action ?? "run") : null;
   // Quarantine and restore move things but free nothing, so they show a count instead.
-  const frees = !["quarantine", "restore", "startup", "security", "process", "eye"].includes(entry.kind);
+  const frees = !["quarantine", "restore", "startup", "security", "process", "eye", "guard"].includes(entry.kind);
 
   return (
     <li className="border-b border-line last:border-b-0" data-testid="journal-entry">
@@ -72,7 +73,7 @@ function Row({ entry }: { entry: Entry }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[0.875rem] font-medium">
-            {eye ? t(`journal.eye.${eye}`) : known ? t(`journal.${entry.kind}`) : entry.kind}
+            {eye ? t(`journal.eye.${eye}`) : entry.kind === "guard" ? t(`security.guard.did.${String((entry.details as { action?: string } | null)?.action ?? "pause")}`, { name: String((entry.details as { name?: string } | null)?.name ?? "") }) : known ? t(`journal.${entry.kind}`) : entry.kind}
             {entry.details?.sandbox && (
               <span className="rounded-full bg-warn/10 px-2 py-0.5 text-[0.6875rem] font-normal text-warn">{t("app.sandbox")}</span>
             )}

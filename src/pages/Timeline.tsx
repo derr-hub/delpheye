@@ -14,6 +14,7 @@ import { Compare } from "./timeline/Compare";
 import { Connections } from "./timeline/Connections";
 import { Rewind } from "./timeline/Rewind";
 import { Memory, Snapshots } from "./timeline/Archive";
+import { TimelineSimple } from "./timeline/Simple";
 
 const DAY = 86_400;
 const PRESETS = [
@@ -60,6 +61,22 @@ export function Timeline() {
   const [events, setEvents] = useState<TimelineEvent[] | null>(null);
   const [present, setPresent] = useState<Row[]>([]);
   const [tab, setTab] = useState<Section>("line");
+  // Simple for everyone by default; the technical view keeps everything it had.
+  const [mode, setModeState] = useState<"simple" | "technical">(() => {
+    try {
+      return localStorage.getItem("timeline.mode") === "technical" ? "technical" : "simple";
+    } catch {
+      return "simple";
+    }
+  });
+  const setMode = (m: "simple" | "technical") => {
+    setModeState(m);
+    try {
+      localStorage.setItem("timeline.mode", m);
+    } catch {
+      /* this session only */
+    }
+  };
   const [view, setView] = useState<View>(() => ({ from: seconds() - 7 * DAY, to: seconds() }));
   const [cursor, setCursor] = useState(seconds);
   const [picked, setPicked] = useState<TimelineEvent | null>(null);
@@ -88,6 +105,7 @@ export function Timeline() {
     if (!past) return;
     useApp.setState({ past: null });
     setTab("line");
+    setModeState("technical");
     setView({ from: past.at - past.hours * 3600, to: past.at + 300 });
     setCursor(past.at);
     setTracks((on) => new Set([...on, ...(past.tracks as TrackId[])]));
@@ -242,6 +260,19 @@ export function Timeline() {
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 pb-6" data-testid="timeline-page">
+      <div className="flex justify-end">
+        <div className="segmented flex rounded-lg p-0.5 text-[0.75rem]" data-testid="timeline-mode">
+          {(["simple", "technical"] as const).map((m) => (
+            <button key={m} onClick={() => setMode(m)} className={`rounded-md px-3 py-1 ${mode === m ? "is-on text-fg" : "text-muted hover:text-fg"}`}>
+              {t(`timeline.mode.${m}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {mode === "simple" ? (
+        <TimelineSimple stats={stats} events={events} />
+      ) : (
+      <>
       <div>
         {/* One segmented bar, as on both systems; what the chosen part is for stands under it. */}
         <div className="flex gap-0.5 rounded-xl p-1" role="tablist">
@@ -471,6 +502,8 @@ export function Timeline() {
             <EventList events={inView} picked={picked} cursor={cursor} onPick={focus} />
           </div>
         </>
+      )}
+      </>
       )}
     </div>
   );

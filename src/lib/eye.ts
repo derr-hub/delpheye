@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { useMetrics } from "./metrics";
 import { useMonitor } from "./monitor";
+import { when as pastWhen } from "./past";
 
 /**
  * The Eye's mind. In simple mode it understands common requests by itself, with no model and nothing sent
@@ -44,7 +45,7 @@ export type Tone = "ok" | "warn" | "bad" | "info";
 
 /** What the Eye says or proposes, drawn as a card. */
 export type Card =
-  | { kind: "answer"; title?: string; sentence: string; tone: Tone; facts?: { label: string; value: string }[] }
+  | { kind: "answer"; title?: string; sentence: string; tone: Tone; facts?: { label: string; value: string }[]; todo?: string[] }
   | { kind: "places"; sentence: string; places: Place[] }
   | { kind: "mkdirs"; base: string; folders: string[]; state: "plan" | "done" | "cancelled"; undo?: number }
   | { kind: "desktop"; moves: Move[]; state: "plan" | "done" | "cancelled"; undo?: number }
@@ -107,6 +108,10 @@ export type Intent =
   | { type: "memory" }
   | { type: "disk" }
   | { type: "hot" }
+  /** About the past, from the time machine: heat at a moment, a crash, what happened. */
+  | { type: "pastHeat"; text: string }
+  | { type: "pastCrash"; query: string }
+  | { type: "pastSummary"; text: string }
   | { type: "help" }
   | { type: "unknown" };
 
@@ -161,6 +166,15 @@ export function understand(text: string): Intent {
   const FIND = "знайди|найди|відкрий|открой|покажи|де|где|лежать|лежат|лежить|лежит|знаходяться|находятся|знаходиться|находится|мої|мои|мені|мне|find|open|show|where|are|is|the|my|for|from|of|від|для|гри|игры|гру|игру|ігри|ігор|игр|games|game|програми|программы|програму|программу|папку|папка|папки|файли|файлы|файл";
   if (any(/пап(ку|ки|ок)|folder|підпап|subfolder/iu) && has("створи|зроби|створити|зробити|make|create|создай|сделай")) return { type: "mkdirs", folders: folderTree(text) };
   if (any(/робоч\p{L}* ст[оі]л|desktop|ярлик|іконк|иконк|значк/iu) && any(/впоряд|структур|розклад|розсорт|сорт|упоряд|organi|sort|tidy|прибер|групу/iu)) return { type: "desktop" };
+  // The past: the time machine answers.
+  const crashed = /вилеті|вилета|виліт|вылет|крашн|краш|впал[аои]|упал[аои]?|завис|закрил\p{L}* сам|crash|froze|hung|closed by itself/iu;
+  if (any(crashed)) {
+    const q = strip(`чому|почему|why|did|was|the|my|в мене|у мене|у меня|мені|мне|вилетіла|вилетів|вилетіло|вилетила|вилетили|вылетела|вылетел|вылетело|крашнулась|крашнувся|крашнулася|крашнулся|впала|впав|упала|упал|зависла|завис|зависло|закрилась|закрилася|сама|сам|crashed|crash|froze|hung|програма|программа|program|додаток|приложение|app|щойно|только что|недавно|вчора|вчера|сьогодні|сегодня|yesterday|today|just|now|тому|назад|ago|хв|хвилин|минут|min|годину|час|hour`);
+    return { type: "pastCrash", query: q };
+  }
+  if (any(/що (сталося|відбувалося|було)|что (случилось|произошло|было|происходило)|what happened|що нового сталося/iu)) return { type: "pastSummary", text };
+  const heatWord = /гріл|грів|гріє|нагр|грел|греет|перегр|температур|гаряч|горяч|hot|heat|temperature/iu;
+  if (any(heatWord) && (any(/гріл[оа]с|грівся|нагрівся|грелс|грелось|нагрелс|was hot|got hot|overheated|heated up/iu) || pastWhen(text) !== null)) return { type: "pastHeat", text };
   if (has("запусти|запусть|виконай|выполни|run|execute|start")) return { type: "run", admin: any(/адмін|админ|admin/iu) };
   if (has("моди|мод|модів|моды|модов|mods|mod|воркшоп|workshop")) return { type: "mods", query: strip(`моди|мод|модів|моды|модов|mods|mod|воркшоп|workshop|${FIND}`) };
   if (has("знайди|найди|відкрий|открой|покажи|find|open|show") || any(/(де|где) (лежить|лежит|лежать|лежат|знаходиться|находится|знаходяться|находятся)|where (is|are)/iu)) {

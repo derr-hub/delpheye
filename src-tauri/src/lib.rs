@@ -85,6 +85,7 @@ pub fn run() {
         .manage(startup::StartupState::default())
         .manage(monitor::MonitorState::default())
         .manage(security::SecurityState::default())
+        .manage(security::guard::GuardState::default())
         .manage(updates::UpdatesState::default())
         .manage(router::RouterState::default())
         .manage(watcher::WatcherState::default())
@@ -99,6 +100,7 @@ pub fn run() {
             privacy::start(app.handle().clone());
             wifi::start_history(app.handle().clone());
             watcher::start(app.handle().clone());
+            security::guard::start(app.handle().clone());
             watcher::tray(app)?;
             // Started with Windows: straight to the tray, no window.
             if std::env::args().any(|a| a == "--background") {
@@ -247,6 +249,10 @@ pub fn run() {
             security::security_scan,
             security::security_reputation,
             security::security_act,
+            security::guard::security_guard,
+            security::guard::security_guard_auto,
+            security::guard::security_guard_release,
+            security::guard::security_guard_undo,
         ])
         // Closing the window keeps DelphEye watching from the tray, unless the user turned that off.
         .on_window_event(|window, event| {

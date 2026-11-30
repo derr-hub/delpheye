@@ -10,6 +10,8 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 pub fn render(lang: &str, kind: &str, v: &Value) -> (String, String) {
     let uk = lang != "en";
     match kind {
+        // The guard words its own alerts, already in the person's language.
+        "guard" => (s(v, "title").to_string(), s(v, "body").to_string()),
         "device" if !s(v, "loginFailed").is_empty() => {
             if uk {
                 ("Наглядач не зміг увійти в роутер".into(), "Збережений пароль роутера не підійшов. Щоб не заблокувати роутер, DelphEye більше не пробує сам — увійди у «Wi-Fi → Професійний».".into())

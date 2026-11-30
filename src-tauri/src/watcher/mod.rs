@@ -107,7 +107,7 @@ pub fn load_settings(j: &Journal) -> Settings {
 
 // ───────────────────────── raising an alert ─────────────────────────
 
-fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
+pub(crate) fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
     let journal = app.state::<Journal>();
     let settings = app.state::<WatcherState>().settings.lock().unwrap().clone();
     if !settings.enabled || settings.off.iter().any(|k| k == kind) {

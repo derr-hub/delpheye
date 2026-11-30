@@ -14,14 +14,16 @@ pub struct Running {
     pub name: String,
     /// `None` when Windows hides it (system processes, without administrator rights).
     pub exe: Option<String>,
+    /// The command line it was started with (empty when Windows does not tell).
+    pub cmd: String,
 }
 
 pub fn list() -> Vec<Running> {
     let Ok(mut sys) = System::new() else { return Vec::new() };
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always));
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always).with_cmd(UpdateKind::Always));
     sys.processes()
         .values()
-        .map(|p| Running { pid: p.pid().as_u32(), name: p.name().to_string_lossy().into_owned(), exe: p.exe().map(|e| e.display().to_string()) })
+        .map(|p| Running { pid: p.pid().as_u32(), name: p.name().to_string_lossy().into_owned(), exe: p.exe().map(|e| e.display().to_string()), cmd: p.cmd().iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ") })
         .collect()
 }
 
@@ -76,7 +78,7 @@ mod tests {
     use super::*;
 
     fn running(pid: u32, name: &str, exe: Option<&str>) -> Running {
-        Running { pid, name: name.into(), exe: exe.map(str::to_string) }
+        Running { pid, name: name.into(), exe: exe.map(str::to_string), cmd: String::new() }
     }
 
     #[test]

@@ -14,8 +14,8 @@ const GROUPS: [string, Kind[]][] = [
   ["network", ["device", "twin"]],
 ];
 
-const ICON: Record<Kind, LucideIcon> = { device: Smartphone, twin: Wifi, heat: Cpu, disk: HardDrive, autostart: Rocket, crash: Zap, threat: ShieldAlert, sensor: Webcam };
-const PAGE: Record<Kind, Page> = { device: "wifi", twin: "wifi", heat: "monitoring", disk: "cleanup", autostart: "startup", crash: "monitoring", threat: "security", sensor: "privacy" };
+const ICON: Record<Kind, LucideIcon> = { device: Smartphone, twin: Wifi, heat: Cpu, disk: HardDrive, autostart: Rocket, crash: Zap, threat: ShieldAlert, sensor: Webcam, guard: ShieldAlert };
+const PAGE: Record<Kind, Page> = { device: "wifi", twin: "wifi", heat: "monitoring", disk: "cleanup", autostart: "startup", crash: "monitoring", threat: "security", sensor: "privacy", guard: "security" };
 const TONE = { info: "text-accent", warn: "text-warn", risk: "text-risk" } as const;
 
 function when(at: number, locale: string) {

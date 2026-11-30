@@ -62,7 +62,7 @@ const SCHEMA: &str = "
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub id: i64,
-    at: i64,
+    pub at: i64,
     pub kind: String,
     bytes: u64,
     files: u64,

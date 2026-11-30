@@ -7,9 +7,11 @@
 
 mod backup;
 mod certs;
+mod deep;
 mod exposure;
 pub mod extensions;
 pub mod finding;
+pub mod guard;
 mod hardening;
 pub mod pwned;
 mod patterns;
@@ -83,6 +85,14 @@ fn scan(windows: &Path, elevated: bool) -> ScanReport {
     findings.extend(persistence::run_commands());
     findings.extend(persistence::startup_scripts());
     findings.extend(persistence::browser_policies());
+    // The deeper look (security/deep.rs): footholds and redirections the lists above do not reach.
+    findings.extend(deep::odd_run_lists());
+    findings.extend(deep::boot_execute());
+    findings.extend(deep::verifier_dlls());
+    findings.extend(deep::services(&deep::services_list(), windows, &processes::signature));
+    findings.extend(deep::com_hijack(&deep::com_entries(), &processes::signature));
+    findings.extend(deep::accessibility(windows));
+    findings.extend(deep::running_commands(&running));
     findings.extend(processes::check(&running, windows, &processes::signature));
     let (hosts, hosts_path) = tamper::hosts_file(windows);
     findings.extend(tamper::hosts(&hosts, &hosts_path));
@@ -90,6 +100,13 @@ fn scan(windows: &Path, elevated: bool) -> ScanReport {
     findings.extend(tamper::dns());
     findings.extend(tamper::defender_exclusions());
     findings.extend(tamper::root_certificates(&certs::roots));
+    findings.extend(deep::winhttp_proxy());
+    findings.extend(deep::env_proxy());
+    findings.extend(deep::router_dns(tamper::KNOWN_DNS, &tamper::private));
+    findings.extend(deep::nrpt());
+    findings.extend(deep::defender_policies());
+    findings.extend(deep::updates_blocked());
+    findings.extend(deep::browser_start_policies());
 
     findings.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.area.cmp(b.area)).then(a.title.cmp(&b.title)));
     for (i, f) in findings.iter_mut().enumerate() {

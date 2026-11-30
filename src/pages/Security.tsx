@@ -3,6 +3,7 @@ import { Bug, ShieldHalf, Puzzle, HardDriveDownload, Router, KeyRound, Fingerpri
 import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 
 const Shield3D = lazy(() => import("./security/Shield3D"));
+import { GuardCard } from "./security/Guard";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -755,6 +756,7 @@ export function Security() {
   }
   if (!report) {
     return (
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       <Hero
         icon={ShieldCheck}
         title={t("security.introTitle")}
@@ -771,6 +773,8 @@ export function Security() {
         }
         error={error && <p className="text-[0.75rem] text-risk">{t("cleanup.error.other", { message: error })}</p>}
       />
+      <GuardCard />
+      </div>
     );
   }
 
@@ -838,6 +842,7 @@ export function Security() {
           </div>
         </div>
       )}
+      <GuardCard />
       {!report.elevated && (
         <div className="flex items-center gap-4 rounded-card border border-warn/25 bg-warn/[0.06] px-5 py-2.5">
           <ShieldAlert size={16} className="shrink-0 text-warn" />

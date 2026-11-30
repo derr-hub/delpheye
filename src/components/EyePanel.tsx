@@ -84,6 +84,16 @@ function CardView({ id, card }: { id: number; card: Card }) {
       <div className={shell} style={{ boxShadow: `inset 3px 0 0 ${TONE[card.tone]}` }}>
         {card.title && <div className="mb-1 text-[0.6875rem] text-muted">{card.title}</div>}
         {card.sentence.length > 160 || /\n|\*\*|\s-\s\*\*/.test(card.sentence) ? <Rich text={card.sentence} /> : <p className="break-words text-[0.875rem] font-medium leading-snug">{card.sentence}</p>}
+        {!!card.todo?.length && (
+          <ul className="mt-2 grid gap-1 text-[0.75rem] leading-relaxed text-muted">
+            {card.todo.map((x) => (
+              <li key={x} className="flex gap-1.5">
+                <span className="text-accent">→</span>
+                <span>{x}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {!!card.facts?.length && (
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {card.facts.map((f) => (

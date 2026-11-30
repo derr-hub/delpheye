@@ -68,12 +68,12 @@ pub fn proxy() -> Vec<Finding> {
 }
 
 /// Well-known public resolvers: choosing one is a normal privacy or speed choice.
-const KNOWN_DNS: &[&str] = &[
+pub const KNOWN_DNS: &[&str] = &[
     "8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9", "149.112.112.112", "208.67.222.222", "208.67.220.220", "94.140.14.14",
     "94.140.15.15", "76.76.2.0", "76.76.10.0", "2001:4860:4860::8888", "2001:4860:4860::8844", "2606:4700:4700::1111", "2606:4700:4700::1001",
 ];
 
-fn private(ip: &str) -> bool {
+pub fn private(ip: &str) -> bool {
     let octets: Vec<u8> = ip.split('.').filter_map(|o| o.parse().ok()).collect();
     match octets.as_slice() {
         [10, ..] | [192, 168, ..] | [127, ..] => true,

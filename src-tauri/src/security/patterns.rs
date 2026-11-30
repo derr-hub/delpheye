@@ -28,8 +28,11 @@ pub fn command_risk(command: &str) -> Option<(Severity, &'static str)> {
     if powershell && has(&["downloadstring", "downloadfile", "net.webclient", "invoke-webrequest", "iwr ", "start-bitstransfer"]) && web {
         return Some((Severity::High, "ps-download"));
     }
+    // Evaluating text as code: with a download or decoding it is an attack; on its own many shells and
+    // developer tools do it with their own scripts, so it is only worth a look.
     if powershell && has(&["iex", "invoke-expression"]) {
-        return Some((Severity::High, "ps-iex"));
+        let fed = web || has(&["frombase64", "downloadstring", "net.webclient", "-enc", "invoke-webrequest", "iwr "]);
+        return Some((if fed { Severity::High } else { Severity::Medium }, "ps-iex"));
     }
     if has(&["mshta"]) && (web || has(&["javascript:", "vbscript:"])) {
         return Some((Severity::High, "mshta"));

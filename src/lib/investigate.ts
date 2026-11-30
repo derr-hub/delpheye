@@ -186,7 +186,9 @@ export async function investigate(problem: TimelineEvent, all: TimelineEvent[], 
       // Common to these crashes and rare otherwise.
       if (n >= 2 && n / peaks.length >= 0.7 && often(get, line) <= 0.25) conditions.push({ id, values: { n, of: peaks.length, line } });
     };
-    check("hot", 90, (r) => r.cpuTempMax ?? r.cpuTemp);
+    // "It was hot" says nothing about a heat alarm itself: that would only repeat the alarm.
+    const aboutHeat = problem.kind === "alert" && /throttl|hot|heat|temp/i.test(problem.name);
+    if (!aboutHeat) check("hot", 90, (r) => r.cpuTempMax ?? r.cpuTemp);
     check("ram", 90, (r) => r.ram);
     check("gpu", 80, (r) => r.gpu);
     if (!conditions.length) conditions.push({ id: "normal", values: { n: peaks.length } });
@@ -329,7 +331,10 @@ export async function investigate(problem: TimelineEvent, all: TimelineEvent[], 
     const earlier = Number(s.against.find((p) => p.id === "existedBefore")?.values?.n ?? 0);
     const doubt = earlier > 0 && (earlier < 2 || !same);
     s.score = Math.max(0, Math.min(1, s.cause.score + [...s.for, ...s.against].reduce((a, p) => a + (p.id === "existedBefore" && doubt ? -0.15 : (worth[p.id] ?? 0)), 0)));
-    const solid = s.for.some((p) => p.id === "repeats" || p.id === "tied" || p.id === "maker") || s.cause.reasons.includes("heat");
+    // Heat just before one crash explains that crash; for a problem that repeats, it counts only when the
+    // crashes were hot nearly every time — otherwise it is a coincidence next to the program's own fault.
+    const heatHolds = siblings.length <= 2 || conditions.some((c) => c.id === "hot");
+    const solid = s.for.some((p) => p.id === "repeats" || (p.id === "tied" && !(s.cause.e.kind === "alert" && !heatHolds)) || p.id === "maker") || (s.cause.reasons.includes("heat") && heatHolds);
     const cleared = s.against.some((p) => (p.id === "existedBefore" && !doubt) || p.id === "harmlessBefore");
     s.level = cleared && !solid ? "out" : solid && s.score >= 0.45 && !cleared ? "likely" : s.score >= 0.3 && (s.for.some((p) => p.id !== "sameGiant") || (siblings.length <= 2 && lone.length === 1 && lone[0] === s && (s.cause.e.kind === "driver" || s.cause.e.kind === "update"))) ? "possible" : "timing";
   }
