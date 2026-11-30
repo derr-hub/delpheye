@@ -4,6 +4,8 @@ import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 
 const Shield3D = lazy(() => import("./security/Shield3D"));
 import { GuardCard } from "./security/Guard";
+import { DefenseMap } from "./security/DefenseMap";
+import { ModulesPanel } from "./security/Modules";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -714,11 +716,13 @@ function SectionCards({ active, onPick }: { active: Section; onPick: (s: Section
 }
 
 const VIEW_KEY = "security.view";
-const loadView = (): "3d" | "cards" => {
+type ViewKind = "map" | "3d" | "cards";
+const loadView = (): ViewKind => {
   try {
-    return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "3d";
+    const v = localStorage.getItem(VIEW_KEY);
+    return v === "cards" || v === "3d" ? v : "map";
   } catch {
-    return "3d";
+    return "map";
   }
 };
 
@@ -726,8 +730,8 @@ export function Security() {
   const { t } = useTranslation();
   const { phase, report, tab, error } = useSecurity();
   const [declined, setDeclined] = useState(false);
-  const [view, setViewState] = useState<"3d" | "cards">(loadView);
-  const setView = (v: "3d" | "cards") => {
+  const [view, setViewState] = useState<ViewKind>(loadView);
+  const setView = (v: ViewKind) => {
     setViewState(v);
     try {
       localStorage.setItem(VIEW_KEY, v);
@@ -774,16 +778,17 @@ export function Security() {
         error={error && <p className="text-[0.75rem] text-risk">{t("cleanup.error.other", { message: error })}</p>}
       />
       <GuardCard />
+      <ModulesPanel />
       </div>
     );
   }
 
-  const shown: Section | null = view === "3d" ? zoom : active;
+  const shown: Section | null = view === "cards" ? active : zoom;
   const Icon = SECTION_ICON[shown ?? active];
   const scores = sectionScores(report);
   const toggle = (
     <div className="flex segmented rounded-lg p-0.5 text-[0.75rem]">
-      {(["3d", "cards"] as const).map((v) => (
+      {(["map", "3d", "cards"] as const).map((v) => (
         <button key={v} onClick={() => setView(v)} className={`rounded-md px-2.5 py-1 ${view === v ? "bg-raised text-fg" : "text-muted hover:text-fg"}`} data-testid={`security-view-${v}`}>
           {t(`security.view.${v}`)}
         </button>
@@ -796,6 +801,29 @@ export function Security() {
         <>
           <div className="flex justify-end">{toggle}</div>
           <Shield />
+        </>
+      ) : view === "map" ? (
+        <>
+          <div className="flex flex-wrap items-end gap-3 px-1">
+            <div className="min-w-0 flex-1">
+              <div className="text-[0.6875rem] uppercase tracking-wider text-muted">{t("security.map.label")}</div>
+              <div className="font-display text-[1.375rem] font-semibold" style={{ color: report.findings.some((f) => f.severity === "high") ? "var(--color-risk)" : toneOf(shieldScore(report)) }} data-testid="security-verdict">
+                {t(report.findings.some((f) => f.severity === "high") ? "security.shield.bad" : shieldScore(report) >= 85 ? "security.shield.good" : shieldScore(report) >= 60 ? "security.shield.fair" : "security.shield.poor")}
+                <span className="num ml-2 text-[0.875rem] font-medium text-muted">{shieldScore(report)}/100</span>
+              </div>
+            </div>
+            {toggle}
+            <Button icon={<RefreshCw size={14} />} onClick={scan} data-testid="security-rescan">
+              {t("security.rescan")}
+            </Button>
+          </div>
+          <DefenseMap
+            report={report}
+            onOpen={(s) => {
+              setZoom(s);
+              window.setTimeout(() => document.querySelector("[data-testid^=panel-]")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+            }}
+          />
         </>
       ) : (
         // The 3D shield stands on the app's own surface in either theme, with a soft pool of light behind it,
@@ -843,6 +871,7 @@ export function Security() {
         </div>
       )}
       <GuardCard />
+      <ModulesPanel />
       {!report.elevated && (
         <div className="flex items-center gap-4 rounded-card border border-warn/25 bg-warn/[0.06] px-5 py-2.5">
           <ShieldAlert size={16} className="shrink-0 text-warn" />

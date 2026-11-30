@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { Ban, Globe, Pause, Play, Radar, Rocket, Undo2, X } from "lucide-react";
+import { Ban, Bug, Globe, Pause, Play, Radar, RotateCcw, Rocket, ShieldOff, Undo2, WifiOff, X } from "lucide-react";
 import { Switch } from "../../components/ui";
 import { go } from "../../lib/app";
 
@@ -16,7 +16,7 @@ interface Action {
   id: number;
   at: number;
   undone: boolean;
-  details: { action: "autostart" | "proxy" | "pause" | "resume" | "end"; name?: string; value?: string; after?: { server: string; pac: string } };
+  details: { action: "autostart" | "proxy" | "pause" | "resume" | "end" | "canary" | "block" | "restarted"; name?: string; value?: string; after?: { server: string; pac: string } };
 }
 interface View {
   running: boolean;
@@ -34,6 +34,7 @@ interface View {
 export function GuardCard() {
   const { t, i18n } = useTranslation();
   const [v, setV] = useState<View | null>(null);
+  const [blockErr, setBlockErr] = useState<string | null>(null);
   const load = () => invoke<View>("security_guard").then(setV).catch(() => {});
   useEffect(() => {
     load();
@@ -43,7 +44,7 @@ export function GuardCard() {
   if (!v) return null;
   const time = (s: number) => new Date(s * 1000).toLocaleString(i18n.language.startsWith("uk") ? "uk-UA" : "en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const watching = v.running && v.on;
-  const icon = { autostart: Rocket, proxy: Globe, pause: Pause, resume: Play, end: Ban } as const;
+  const icon = { autostart: Rocket, proxy: Globe, pause: Pause, resume: Play, end: Ban, canary: Bug, block: ShieldOff, restarted: RotateCcw } as const;
   return (
     <section className="min-w-0 rounded-card border border-line bg-surface p-5" data-testid="guard-card">
       <div className="flex flex-wrap items-start gap-3">
@@ -86,6 +87,21 @@ export function GuardCard() {
                 </div>
                 <div className="text-[0.6875rem] text-muted">{t(`security.reason.${h.reason}`, { defaultValue: t(`security.guard.why.${h.reason}`, { defaultValue: "" }) })}</div>
               </div>
+              <button
+                onClick={() =>
+                  invoke("security_guard_block", { pid: h.pid })
+                    .then(() => {
+                      setBlockErr(null);
+                      load();
+                    })
+                    .catch((e) => setBlockErr(String(e)))
+                }
+                title={v.elevated ? t("security.guard.blockHint") : t("security.guard.blockAdmin")}
+                className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[0.75rem] hover:bg-raised"
+              >
+                <WifiOff size={13} />
+                {t("security.guard.block")}
+              </button>
               <button onClick={() => invoke("security_guard_release", { pid: h.pid, end: false }).then(load)} className="rounded-lg border border-line px-3 py-1.5 text-[0.75rem] hover:bg-raised">
                 {t("security.guard.resume")}
               </button>
@@ -98,11 +114,12 @@ export function GuardCard() {
         </div>
       )}
 
+      {blockErr && <p className="mt-2 text-[0.75rem] text-warn">{t(blockErr.includes("needs-admin") ? "security.guard.blockAdmin" : "security.guard.blockFailed")}</p>}
       {v.recent.length > 0 && (
         <ul className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-1 border-t border-line/60 pt-3" data-testid="guard-recent">
           {v.recent.slice(0, 6).map((a) => {
             const I = icon[a.details.action] ?? Radar;
-            const canUndo = (a.details.action === "autostart" || a.details.action === "proxy") && !a.undone;
+            const canUndo = (a.details.action === "autostart" || a.details.action === "proxy" || a.details.action === "block") && !a.undone;
             return (
               <li key={a.id} className="flex items-center gap-3 py-1.5 text-[0.75rem]">
                 <I size={14} className="shrink-0 text-muted" />

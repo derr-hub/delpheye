@@ -115,7 +115,7 @@ export default function Shield3D({
     // The glow pass draws an opaque picture, so the scene paints its own backdrop in the theme's colour:
     // the card's surface in the dark theme, a cool light grey in the light one (never a black box).
     const light = () => document.documentElement.classList.contains("light");
-    const backdrop = () => renderer.setClearColor(light() ? 0xe8edf3 : new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--color-surface").trim() || "#171c23"), 1);
+    const backdrop = () => renderer.setClearColor(light() ? 0xe8edf3 : 0x171c23, 1);
     backdrop();
     el.appendChild(renderer.domElement);
 

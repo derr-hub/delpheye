@@ -61,6 +61,10 @@ fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
 pub fn run() {
     // A copy started to replace this one (with administrator rights) waits for it to close first,
     // or the single-instance check below would hand over to the copy that is about to exit.
+    // The watchdog copy only waits for DelphEye to end; it never opens a window.
+    if security::watchdog::maybe_run() {
+        return;
+    }
     if let Some(pid) = std::env::args().find_map(|a| a.strip_prefix("--after=").and_then(|p| p.parse::<u32>().ok())) {
         system::wait_for_exit(pid, 8000);
     }
@@ -100,6 +104,12 @@ pub fn run() {
             privacy::start(app.handle().clone());
             wifi::start_history(app.handle().clone());
             watcher::start(app.handle().clone());
+            security::nerve::start();
+            if security::watchdog::on(&app.state::<journal::Journal>()) {
+                if let Ok(dir) = app.path().app_local_data_dir() {
+                    security::watchdog::spawn(&dir);
+                }
+            }
             security::guard::start(app.handle().clone());
             watcher::tray(app)?;
             // Started with Windows: straight to the tray, no window.
@@ -253,6 +263,12 @@ pub fn run() {
             security::guard::security_guard_auto,
             security::guard::security_guard_release,
             security::guard::security_guard_undo,
+            security::guard::security_guard_status,
+            security::canary::security_canary,
+            security::canary::security_canary_set,
+            security::watchdog::security_watchdog,
+            security::watchdog::security_watchdog_set,
+            security::guard::security_guard_block,
         ])
         // Closing the window keeps DelphEye watching from the tray, unless the user turned that off.
         .on_window_event(|window, event| {
@@ -272,6 +288,9 @@ pub fn run() {
         .expect("error while running tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                if let Ok(dir) = app.path().app_local_data_dir() {
+                    security::watchdog::clean_exit(&dir);
+                }
                 timeline::close(app);
             }
         });

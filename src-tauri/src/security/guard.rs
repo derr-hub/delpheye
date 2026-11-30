@@ -29,7 +29,12 @@ use super::finding::Severity;
 use super::patterns::{self, command_risk};
 use crate::journal::Journal;
 
+/// The full sweep when the nervous system is silent.
 const TICK: Duration = Duration::from_secs(3);
+/// The full sweep as a safety net while notices arrive.
+const SWEEP: Duration = Duration::from_secs(10);
+/// How often newly started programs are looked at (Windows sends no notice for them without admin rights).
+const PROCESS_TICK: Duration = Duration::from_millis(1500);
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +245,41 @@ pub fn pausable(reason: &str, cmd: &str) -> bool {
     }
 }
 
+/// Whether a process is DelphEye itself or one of its own (the WebView that draws its window, the watchdog,
+/// helpers): the guard never pauses those, whatever they do.
+pub fn ours(pid: u32, sys: &System) -> bool {
+    let me = std::process::id();
+    let mut at = sysinfo::Pid::from_u32(pid);
+    for _ in 0..16 {
+        if at.as_u32() == me {
+            return true;
+        }
+        match sys.process(at).and_then(|p| p.parent()) {
+            Some(parent) if parent != at => at = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Windows' own programs that attacks borrow; any other program from the Windows folder is never blamed.
+const BORROWED: &[&str] = &["powershell.exe", "pwsh.exe", "cmd.exe", "wscript.exe", "cscript.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "certutil.exe", "bitsadmin.exe", "msiexec.exe"];
+
+/// Who most likely changed a trap: the one process (not ours, not a trusted one, not Windows' own unless
+/// borrowed) that wrote the most — at least a megabyte — since the last look.
+pub fn culprit(sys: &System, windows_lower: &str) -> Option<(u32, String, u64)> {
+    sys.processes()
+        .iter()
+        .filter_map(|(pid, p)| {
+            let name = p.name().to_string_lossy().into_owned();
+            let bytes = p.disk_usage().written_bytes;
+            let exe = p.exe().map(|e| e.display().to_string().to_lowercase()).unwrap_or_default();
+            let windows_own = exe.starts_with(windows_lower) && !BORROWED.contains(&name.to_lowercase().as_str());
+            (bytes >= 1024 * 1024 && !super::canary::trusted(&name) && !windows_own && !ours(pid.as_u32(), sys)).then_some((pid.as_u32(), name, bytes))
+        })
+        .max_by_key(|x| x.2)
+}
+
 // ───────────────────────── the loop ─────────────────────────
 
 fn lang_uk(app: &AppHandle) -> bool {
@@ -304,24 +344,66 @@ pub fn start(app: AppHandle) {
         let mut hosts_seen: HashSet<String> = super::tamper::hosts(&hosts_text, &hosts_path).into_iter().map(|f| f.detail).collect();
         let mut dns_seen: HashSet<String> = super::tamper::dns().into_iter().map(|f| f.title).collect();
         let mut sys = System::new().ok();
-        let refresh = |sys: &mut System| sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet).with_cmd(UpdateKind::OnlyIfNotSet));
+        let refresh = |sys: &mut System| sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet).with_cmd(UpdateKind::OnlyIfNotSet).with_disk_usage());
         let mut pids: HashSet<u32> = HashSet::new();
         if let Some(s) = sys.as_mut() {
             refresh(s);
             pids = s.processes().keys().map(|p| p.as_u32()).collect();
         }
         let mut told: HashSet<String> = HashSet::new();
-        let mut tick = 0u64;
+        // Started again by the watchdog: someone or something ended DelphEye without closing it.
+        if std::env::args().any(|a| a == "--restarted") {
+            record(&app, json!({ "action": "restarted", "name": "DelphEye" }));
+            tell(&app, "risk",
+                ("DelphEye закрили примусово".into(), "Його завершили не через меню (Диспетчер завдань, скрипт чи шкідлива програма). Сторож запустив його знову. Якщо це не ти — перевір «Захист».".into()),
+                ("DelphEye was ended by force".into(), "It was ended outside its menu (Task Manager, a script or malware). The watchdog started it again. If it was not you — check Protection.".into()));
+        }
+        if super::canary::on(&app.state::<Journal>()) {
+            super::canary::ensure(&app.state::<Journal>());
+        }
         app.state::<GuardState>().running.store(true, Ordering::SeqCst);
+        // Signals from the nervous system wake the guard at once; without them it still sweeps on its own.
+        let rx = super::nerve::take_receiver();
+        let mut last_sweep = std::time::Instant::now();
+        let mut last_slow = std::time::Instant::now();
+        let mut deaf_told = false;
         loop {
-            std::thread::sleep(TICK);
-            tick += 1;
+            let mut woke: HashSet<super::nerve::Signal> = HashSet::new();
+            match &rx {
+                Some(rx) => {
+                    if let Ok(s) = rx.recv_timeout(PROCESS_TICK) {
+                        woke.insert(s);
+                        // A burst of notices (an installer writing many values) is one look, a moment later.
+                        std::thread::sleep(Duration::from_millis(150));
+                        while let Ok(s) = rx.try_recv() {
+                            woke.insert(s);
+                        }
+                    }
+                }
+                None => std::thread::sleep(PROCESS_TICK),
+            }
             if !on(&app) {
                 continue;
             }
+            // The fast path beats every two seconds; when it falls silent, sweep more often and say so once.
+            let alive = super::nerve::status().alive;
+            if !alive && !deaf_told {
+                deaf_told = true;
+                crate::errlog::write("guard", "nervous system silent: sweeping every 3 s");
+            }
+            let sweep = last_sweep.elapsed() >= if alive { SWEEP } else { TICK };
+            if sweep {
+                last_sweep = std::time::Instant::now();
+            }
+            let slow = last_slow.elapsed() >= Duration::from_secs(30);
+            if slow {
+                last_slow = std::time::Instant::now();
+            }
+            use super::nerve::Signal as S;
             let acting = auto(&app);
             let allowed = allowed(&app.state::<Journal>());
 
+            if sweep || woke.contains(&S::Autostart) {
             // Autostart: anything new since a moment ago.
             let now_entries: Vec<Entry> = autostart();
             for e in now_entries.iter().filter(|e| !entries.contains(e) && !allowed.contains(&entry_key(e.machine, &e.path, &e.name, &e.value))) {
@@ -346,7 +428,9 @@ pub fn start(app: AppHandle) {
                 }
             }
             entries = now_entries.into_iter().collect();
+            }
 
+            if sweep || woke.contains(&S::Proxy) {
             // The web proxy: switched on towards another machine, or a configuration script set.
             let p = proxy();
             if p != last_proxy {
@@ -365,9 +449,10 @@ pub fn start(app: AppHandle) {
                 }
                 last_proxy = p;
             }
+            }
 
-            // Hosts and DNS: slower to change, looked at every half minute.
-            if tick % 10 == 0 {
+            // Hosts and DNS: on a notice, or every half minute.
+            if slow || woke.contains(&S::Hosts) || woke.contains(&S::Dns) {
                 if let Some(d) = crate::system::Dirs::real() {
                     let (text, path) = super::tamper::hosts_file(&d.windows);
                     for f in super::tamper::hosts(&text, &path) {
@@ -400,7 +485,7 @@ pub fn start(app: AppHandle) {
                     let Some((severity, reason)) = judge_process(&name, exe.as_deref(), &cmd, &windows_lower) else { continue };
                     let pid = pid.as_u32();
                     // DelphEye's own helpers are never paused.
-                    if proc_.parent().is_some_and(|p| p.as_u32() == mine) {
+                    if ours(pid, s) {
                         continue;
                     }
                     if severity == Severity::High && acting && pausable(reason, &cmd) && pause(pid, true) {
@@ -417,6 +502,34 @@ pub fn start(app: AppHandle) {
                     }
                 }
                 pids = current;
+            }
+
+            // Anti-ransomware traps: on a notice from the user folders, or every half minute.
+            let j = app.state::<Journal>();
+            if (slow || woke.contains(&S::Canary)) && super::canary::on(&j) {
+                let tripped = super::canary::tripped(&j);
+                if !tripped.is_empty() {
+                    // The one that wrote the most just now, never DelphEye's own processes or trusted ones.
+                    let writers: Vec<(u32, String, u64)> = sys.as_ref().and_then(|s| culprit(s, &windows_lower)).into_iter().collect();
+                    let first = &tripped[0];
+                    let mut paused = Vec::new();
+                    if acting {
+                        for (pid, name, _) in writers.iter().take(1) {
+                            if pause(*pid, true) {
+                                app.state::<GuardState>().held.lock().unwrap().push(Held { pid: *pid, name: name.clone(), cmd: format!("{} {}", first.1, first.0), reason: "canary".into(), at: now() });
+                                paused.push(name.clone());
+                            }
+                        }
+                    }
+                    record(&app, json!({ "action": "canary", "name": paused.first().cloned().unwrap_or_default(), "path": first.0, "what": first.1, "paused": paused }));
+                    let who = if paused.is_empty() { String::new() } else { paused.join(", ") };
+                    tell(&app, "risk",
+                        (if who.is_empty() { "Хтось зачепив пастку від шифрувальників".into() } else { format!("Схоже на шифрувальник: призупинено {who}") },
+                         format!("Файл-пастку {} ({}). Якщо це не ти — не вмикай програму знову, відкрий «Захист».", if first.1 == "gone" { "видалено або перейменовано" } else { "змінено" }, short(&first.0, 60))),
+                        (if who.is_empty() { "Something touched a ransomware trap".into() } else { format!("Looks like ransomware: paused {who}") },
+                         format!("A trap file was {} ({}). If it was not you — do not resume it, open Protection.", if first.1 == "gone" { "deleted or renamed" } else { "changed" }, short(&first.0, 60))));
+                    super::canary::ensure(&j);
+                }
             }
         }
     });
@@ -468,6 +581,12 @@ pub fn security_guard_auto(journal: State<'_, Journal>, on: bool) {
     crate::watcher::kv_set(&journal, "guard_auto", if on { "1" } else { "0" });
 }
 
+/// The nervous system's state: whether Windows' notices arrive, and what is watched.
+#[tauri::command]
+pub fn security_guard_status() -> super::nerve::Status {
+    super::nerve::status()
+}
+
 /// Resumes a paused program, or ends it.
 #[tauri::command]
 pub fn security_guard_release(state: State<'_, GuardState>, journal: State<'_, Journal>, pid: u32, end: bool) -> bool {
@@ -485,6 +604,34 @@ pub fn security_guard_release(state: State<'_, GuardState>, journal: State<'_, J
         let _ = journal.add("guard", 0, 1, 0, &json!({ "action": if end { "end" } else { "resume" }, "pid": pid, "name": h.name }));
     }
     ok
+}
+
+/// Cuts a paused program off the network with two Windows Firewall rules (in and out). Needs administrator
+/// rights; undone from the guard's list.
+#[tauri::command]
+pub fn security_guard_block(journal: State<'_, Journal>, pid: u32) -> Result<(), String> {
+    if !crate::system::is_elevated() {
+        return Err("needs-admin".into());
+    }
+    let mut sys = System::new().map_err(|_| "sys")?;
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[sysinfo::Pid::from_u32(pid)]), true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always));
+    let p = sys.process(sysinfo::Pid::from_u32(pid)).ok_or("gone")?;
+    let exe = p.exe().ok_or("no-exe")?.display().to_string();
+    let name = p.name().to_string_lossy().into_owned();
+    let rule = format!("DelphEye block {name} {pid}");
+    for dir in ["in", "out"] {
+        let ok = firewall(&["advfirewall", "firewall", "add", "rule", &format!("name={rule}"), &format!("dir={dir}"), "action=block", &format!("program={exe}"), "enable=yes"]);
+        if !ok {
+            return Err("firewall".into());
+        }
+    }
+    journal.add("guard", 0, 1, 0, &json!({ "action": "block", "pid": pid, "name": name, "exe": exe, "rule": rule })).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn firewall(args: &[&str]) -> bool {
+    use std::os::windows::process::CommandExt;
+    std::process::Command::new("netsh").args(args).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
 }
 
 /// Puts back what the guard took out or switched back.
@@ -507,6 +654,12 @@ pub fn security_guard_undo(journal: State<'_, Journal>, id: i64) -> Result<(), S
             let (name, value) = (d["name"].as_str().unwrap_or_default(), d["value"].as_str().unwrap_or_default());
             key.set_value(name, &value.to_string()).map_err(|e| e.to_string())?;
             allow(&journal, entry_key(machine, path, name, value));
+        }
+        Some("block") => {
+            let rule = d["rule"].as_str().unwrap_or_default();
+            if !rule.starts_with("DelphEye block ") || !firewall(&["advfirewall", "firewall", "delete", "rule", &format!("name={rule}")]) {
+                return Err("firewall".into());
+            }
         }
         Some("proxy") => {
             let a = &d["after"];
@@ -561,6 +714,14 @@ mod tests {
         assert_eq!(judge_process("invoice.pdf.exe", None, "", w).map(|r| r.1), Some("double-extension"));
         assert_eq!(judge_process("powershell.exe", None, "powershell -nop -w hidden -enc SQBFAFgA", w).map(|r| r.1), Some("ps-encoded"));
         assert_eq!(judge_process("code.exe", None, "code.exe .", w), None);
+    }
+
+    #[test]
+    fn delpheye_never_blames_itself() {
+        let mut sys = System::new().unwrap();
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        assert!(ours(std::process::id(), &sys));
+        assert!(!ours(4, &sys), "the System process is not ours");
     }
 
     #[test]

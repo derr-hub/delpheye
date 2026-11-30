@@ -7,11 +7,14 @@
 
 mod backup;
 mod certs;
+pub mod canary;
 mod deep;
 mod exposure;
 pub mod extensions;
 pub mod finding;
 pub mod guard;
+pub mod nerve;
+pub mod watchdog;
 mod hardening;
 pub mod pwned;
 mod patterns;
