@@ -186,7 +186,10 @@ async function advanced(text: string) {
       let result = "ok";
       if (c.name === "find_places") {
         const places = await findPlaces(String(a.query ?? ""), !!a.mods).catch(() => []);
-        result = JSON.stringify(places.slice(0, 8));
+        // An empty list made a small model guess folders; it gets a plain verdict to pass on instead.
+        result = places.length
+          ? JSON.stringify(places.slice(0, 8))
+          : `Nothing found on this computer for "${a.query}"${a.mods ? " mods" : ""}: it is probably not installed (or was removed), or it is under another name. Say exactly that, ask whether it has another name or where it was installed; do not guess folders.`;
         if (places.length) say({ who: "eye", card: { kind: "places", sentence: t(a.mods ? "a.modsFound" : "a.found", { query: a.query, n: places.length }), places } });
       } else if (c.name === "system_state") {
         // Ready words and the same gigabytes the app shows: a small model repeats raw fields as they are.

@@ -76,10 +76,13 @@ function Rich({ text }: { text: string }) {
   const numbered = /(?:^|\s)1\.\s/.test(text) && (text.match(/(?:^|\s)\d{1,2}\.\s/g) ?? []).length >= 2;
   // Full Windows paths are already in the cards above; in the text a folder is named by its last part.
   const tidy = shortPaths(numbered ? text.replace(/\s(\d{1,2})\.\s(?=\S)/g, "\n$1. ") : text);
+  // A bulleted list squeezed into one line ("…: - «A» — … - «B» — …") opens up too: once a list starts after a
+  // colon, every " - " after the end of an item starts the next one.
+  const squeezed = /:\s+-\s+\S/.test(tidy) && !tidy.includes("\n- ");
   const lines = tidy
     .replace(/\r/g, "")
     .replace(/:\s+-\s+(?=\*\*|\S)/g, ":\n- ")
-    .replace(/\.\s+-\s+(?=\*\*)/g, ".\n- ")
+    .replace(squeezed ? /([.)»!?;])\s+-\s+(?=\S)/g : /(\.)\s+-\s+(?=\*\*)/g, "$1\n- ")
     .split("\n")
     .map((l) => l.trim());
   const blocks: { list: boolean; items: string[] }[] = [];
