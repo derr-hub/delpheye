@@ -44,11 +44,14 @@ pub struct Settings {
     /// Which edge of its window the island keeps to: "left", "center" or "right" (it follows the
     /// screen edge the window was dragged to).
     pub side: String,
+    /// Which edge of its window the island keeps to up and down: "top", "middle" or "bottom" (the panel
+    /// then unfolds downwards, both ways or upwards).
+    pub valign: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: false, pc: true, fps: true, net: true, alerts: true, vertical: false, pos: None, side: "center".into() }
+        Self { enabled: false, pc: true, fps: true, net: true, alerts: true, vertical: false, pos: None, side: "center".into(), valign: "top".into() }
     }
 }
 
@@ -147,10 +150,13 @@ fn settle(app: &AppHandle) -> Option<Settings> {
     }
     let edge = (96.0 * scale) as i32;
     let side = if x - mp.x <= edge { "left" } else if mp.x + ms.width as i32 - (x + ww) <= edge { "right" } else { "center" };
+    // Brought down to the bottom, the island sits at the bottom of its window and unfolds upwards.
+    let valign = if mp.y + ms.height as i32 - (y + wh) <= edge { "bottom" } else { "top" };
     let state = app.state::<OverlayState>();
     let mut s = state.settings.lock().unwrap().clone();
     s.pos = Some([x, y]);
     s.side = side.into();
+    s.valign = valign.into();
     save(&app.state::<Journal>(), &s);
     *state.settings.lock().unwrap() = s.clone();
     Some(s)
@@ -352,6 +358,44 @@ pub async fn overlay_moved(app: AppHandle) -> Option<Settings> {
     let s = settle(&app)?;
     let _ = app.emit("overlay:settings", &s);
     Some(s)
+}
+
+/// Puts the island at one of the ready spots of its screen: "top-center", "top-left", "top-right",
+/// "middle-left", "middle-right", "bottom-center", "bottom-left", "bottom-right". At the side middles it
+/// stands as a column. The taskbar is kept clear.
+#[tauri::command]
+pub async fn overlay_preset(app: AppHandle, spot: String) -> Result<Settings, String> {
+    let (v, h) = spot.split_once('-').ok_or("spot")?;
+    if !["top", "middle", "bottom"].contains(&v) || !["left", "center", "right"].contains(&h) || spot == "middle-center" {
+        return Err("spot".into());
+    }
+    let w = window(&app).ok_or("window")?;
+    let m = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten()).ok_or("monitor")?;
+    let (area, scale) = (m.work_area(), m.scale_factor());
+    let (ax, ay, aw, ah) = (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32);
+    let (ww, wh) = ((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
+    let gap = (4.0 * scale) as i32;
+    let x = match h {
+        "left" => ax,
+        "right" => ax + aw - ww,
+        _ => ax + (aw - ww) / 2,
+    };
+    let y = match v {
+        "top" => ay + gap,
+        "bottom" => ay + ah - wh - gap,
+        _ => ay + (ah - wh) / 2,
+    };
+    let _ = w.set_position(PhysicalPosition::new(x, y));
+    let state = app.state::<OverlayState>();
+    let mut s = state.settings.lock().unwrap().clone();
+    s.pos = if spot == "top-center" { None } else { Some([x, y]) };
+    s.side = h.into();
+    s.valign = v.into();
+    s.vertical = v == "middle";
+    save(&app.state::<Journal>(), &s);
+    *state.settings.lock().unwrap() = s.clone();
+    let _ = app.emit("overlay:settings", &s);
+    Ok(s)
 }
 
 /// DelphEye's own window came in front or went behind: the island steps aside over it, so it never

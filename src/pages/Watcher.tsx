@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { BellRing, Check, ChevronDown, Sparkles, Webcam, CircleAlert, Cpu, HardDrive, PackageCheck, Rocket, ShieldAlert, Smartphone, Wifi, Zap, type LucideIcon } from "lucide-react";
 import { Button, Switch } from "../components/ui";
 import { go, type Page } from "../lib/app";
-import { OPEN_KEY, TOGGLE_KEY, loadOverlay, saveOverlay, testOverlay, useOverlay } from "../lib/overlay";
+import { OPEN_KEY, TOGGLE_KEY, loadOverlay, placeOverlay, saveOverlay, spotOf, testOverlay, useOverlay } from "../lib/overlay";
+import { SpotPicker } from "../components/SpotPicker";
 import { readAll, saveWatcher, setAutostart, testNotification, unread, useWatcher, type Alert, type Kind } from "../lib/watcher";
 
 /** The watcher's checks, by what they look after. */
@@ -143,6 +144,24 @@ export function Watcher() {
               ))}
             </ul>
             <p className="mt-3 rounded-lg bg-raised/60 px-3 py-2 text-[0.6875rem] leading-relaxed text-muted">{t("overlay.hotkeys", { toggle: TOGGLE_KEY, open: OPEN_KEY })}</p>
+            {/* Where the island stands: ready spots with one click, and how to move it by hand. */}
+            <div className="mt-3 border-t border-line/60 pt-3" data-testid="overlay-place-card">
+              <div className="text-[0.8125rem]">{t("overlay.place.title")}</div>
+              <div className="mt-2 flex flex-wrap items-start gap-4">
+                <div className="w-44 shrink-0">
+                  <SpotPicker current={spotOf(overlay)} onPick={(s) => placeOverlay(s).catch(() => {})} />
+                </div>
+                <ol className="min-w-[12rem] flex-1 list-decimal space-y-1 pl-4 text-[0.6875rem] leading-relaxed text-muted">
+                  <li>{t("overlay.place.guide1")}</li>
+                  <li>{t("overlay.place.guide2", { open: OPEN_KEY })}</li>
+                  <li>{t("overlay.place.guide3")}</li>
+                </ol>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-3">
+                <span className="text-[0.75rem]">{t("overlay.vertical")}</span>
+                <Switch on={overlay.vertical} onChange={() => saveOverlay({ vertical: !overlay.vertical })} label={t("overlay.vertical")} />
+              </div>
+            </div>
           </div>
         )}
       </div>

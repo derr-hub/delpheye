@@ -157,6 +157,7 @@ pub fn run() {
             overlay::overlay_test,
             overlay::overlay_open_main,
             overlay::overlay_moved,
+            overlay::overlay_preset,
             feedback::feedback_available,
             feedback::feedback_files,
             feedback::feedback_send,

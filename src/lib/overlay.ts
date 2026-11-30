@@ -14,6 +14,24 @@ export interface OverlaySettings {
   pos: [number, number] | null;
   /** The edge of its window the island keeps to. */
   side: "left" | "center" | "right";
+  /** Up and down: the panel unfolds downwards, both ways or upwards. */
+  valign: "top" | "middle" | "bottom";
+}
+
+/** The ready spots of the screen; at the side middles the island stands as a column. */
+export const SPOTS = ["top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left", "bottom-center", "bottom-right"] as const;
+export type Spot = (typeof SPOTS)[number];
+
+export const spotOf = (s: OverlaySettings): Spot | null => {
+  if (!s.pos) return "top-center";
+  const spot = `${s.valign ?? "top"}-${s.side}`;
+  return (SPOTS as readonly string[]).includes(spot) ? (spot as Spot) : null;
+};
+
+export async function placeOverlay(spot: Spot) {
+  const settings = await invoke<OverlaySettings>("overlay_preset", { spot });
+  useOverlay.setState({ settings });
+  return settings;
 }
 
 export interface Fps {

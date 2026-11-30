@@ -4,9 +4,10 @@ import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AlertTriangle, BellRing, Columns2, Cpu, EyeOff, Gauge, GripHorizontal, LocateFixed, Rows2, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
+import { AlertTriangle, BellRing, Columns2, Cpu, EyeOff, Gauge, GripHorizontal, LocateFixed, MapPin, Rows2, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
 import type { Headphones, OverlaySettings, PhonesNow, Tick } from "../lib/overlay";
-import { OPEN_KEY, PHONES_KEY, TOGGLE_KEY } from "../lib/overlay";
+import { OPEN_KEY, PHONES_KEY, TOGGLE_KEY, spotOf, type Spot } from "../lib/overlay";
+import { SpotPicker } from "../components/SpotPicker";
 import { LiveEye, type EyeData } from "../components/LiveEye";
 
 const SPRING = { type: "spring", stiffness: 380, damping: 30, mass: 0.9 } as const;
@@ -164,6 +165,7 @@ export function Overlay() {
   const [alert, setAlert] = useState<Alert | null>(null);
   const [open, setOpen] = useState(false);
   const [phones, setPhones] = useState<PhonesNow | null>(null);
+  const [placing, setPlacing] = useState(false);
   // DelphEye's own window is in front: the island steps aside so the app's title bar stays free.
   const [host, setHost] = useState(false);
   const island = useRef<HTMLDivElement>(null);
@@ -236,6 +238,11 @@ export function Overlay() {
   const levelColor = alert?.level === "risk" ? RED : alert?.level === "warn" ? AMBER : BLUE;
   const vertical = settings.vertical && mode === "pill";
   const justify = settings.side === "left" ? "justify-start pl-1.5" : settings.side === "right" ? "justify-end pr-1.5" : "justify-center";
+  const valign = settings.valign === "bottom" ? "items-end pb-1.5" : settings.valign === "middle" ? "items-center" : "items-start pt-1.5";
+  const place = (spot: Spot) =>
+    invoke<OverlaySettings>("overlay_preset", { spot })
+      .then(setSettings)
+      .catch(() => {});
   // Dragging moves the whole (transparent) window; when it lets go, the spot is kept and the island
   // turns to the screen edge it was brought to.
   const drag = (e: React.PointerEvent) => {
@@ -249,7 +256,7 @@ export function Overlay() {
   };
 
   return (
-    <div className={`flex h-screen w-screen select-none ${justify} pt-1.5 font-sans text-white transition-opacity duration-300 ${host && !open && !alert ? "opacity-0" : "opacity-100"}`} data-testid="overlay">
+    <div className={`flex h-screen w-screen select-none ${justify} ${valign} font-sans text-white transition-opacity duration-300 ${host && !open && !alert ? "opacity-0" : "opacity-100"}`} data-testid="overlay">
       <LayoutGroup>
         <motion.div
           ref={island}
@@ -354,16 +361,19 @@ export function Overlay() {
                   <LiveEye data={eye} mini className="pointer-events-none h-6 w-6" />
                   <span className="text-[0.8125rem] font-semibold">DelphEye</span>
                   {/* Grab here to move the island anywhere on the screen. */}
-                  <span onPointerDown={drag} className="ml-1 flex cursor-grab items-center gap-1 rounded-full px-2 py-1 text-[0.625rem] text-white/45 hover:bg-white/10 hover:text-white/80 active:cursor-grabbing" title={t("overlay.drag")} data-testid="overlay-drag">
+                  <span onPointerDown={drag} className="ml-1 flex cursor-grab items-center gap-1 rounded-full bg-white/[0.07] px-2.5 py-1 text-[0.6875rem] text-white/75 ring-1 ring-white/10 hover:bg-white/15 hover:text-white active:cursor-grabbing" title={t("overlay.drag")} data-testid="overlay-drag">
                     <GripHorizontal size={13} />
                     {t("overlay.dragShort")}
                   </span>
                   <span className="ml-auto" />
+                  <button onClick={() => setPlacing((p) => !p)} className={`rounded-full p-1 hover:bg-white/10 hover:text-white ${placing ? "bg-white/10 text-white" : "text-white/50"}`} title={t("overlay.place.title")} data-testid="overlay-place">
+                    <MapPin size={14} />
+                  </button>
                   <button onClick={() => invoke("overlay_save", { settings: { ...settings, vertical: !settings.vertical } })} className="rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white" title={t(settings.vertical ? "overlay.horizontal" : "overlay.vertical")} data-testid="overlay-vertical">
                     {settings.vertical ? <Rows2 size={14} /> : <Columns2 size={14} />}
                   </button>
                   {settings.pos && (
-                    <button onClick={() => invoke("overlay_save", { settings: { ...settings, pos: null, side: "center" } })} className="rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white" title={t("overlay.resetPlace")} data-testid="overlay-reset-place">
+                    <button onClick={() => place("top-center")} className="rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white" title={t("overlay.resetPlace")} data-testid="overlay-reset-place">
                       <LocateFixed size={14} />
                     </button>
                   )}
@@ -371,6 +381,15 @@ export function Overlay() {
                     <X size={14} />
                   </button>
                 </div>
+
+                {placing && (
+                  <div className="mb-3 flex items-center gap-3 rounded-2xl bg-white/[0.04] p-2.5" data-testid="overlay-place-row">
+                    <div className="w-32 shrink-0">
+                      <SpotPicker dark current={spotOf(settings)} onPick={place} />
+                    </div>
+                    <p className="text-[0.6875rem] leading-relaxed text-white/55">{t("overlay.place.hint")}</p>
+                  </div>
+                )}
 
                 {settings.fps && (
                   <div className="mb-2 rounded-[16px] bg-white/[0.055] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] px-3 pb-1.5 pt-2.5" data-testid="overlay-fps-tile">
