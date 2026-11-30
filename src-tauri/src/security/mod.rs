@@ -10,6 +10,7 @@ mod certs;
 pub mod canary;
 mod deep;
 mod exposure;
+pub mod etw;
 pub mod extensions;
 pub mod finding;
 pub mod guard;

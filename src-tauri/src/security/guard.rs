@@ -347,6 +347,10 @@ pub fn start(app: AppHandle) {
         app.state::<GuardState>().running.store(true, Ordering::SeqCst);
         // Signals from the nervous system wake the guard at once; without them it still sweeps on its own.
         let rx = super::nerve::take_receiver();
+        // With administrator rights, Windows itself tells of every program start.
+        if super::etw::start() {
+            crate::errlog::write("guard", "program starts: from Windows' process events");
+        }
         let mut last_sweep = std::time::Instant::now();
         let mut last_slow = std::time::Instant::now();
         let mut deaf_told = false;
@@ -461,12 +465,15 @@ pub fn start(app: AppHandle) {
                 refresh(s);
                 let mine = std::process::id();
                 let current: HashSet<u32> = s.processes().keys().map(|p| p.as_u32()).collect();
-                for (pid, proc_) in s.processes().iter().filter(|(p, _)| !pids.contains(&p.as_u32()) && p.as_u32() != mine) {
-                    let name = proc_.name().to_string_lossy().into_owned();
-                    let exe = proc_.exe().map(|e| e.display().to_string());
-                    let cmd = proc_.cmd().iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ");
+                // Starts Windows told of (read while they were alive, so a short-lived one is seen too), then any new
+                // program the list shows that was not among them. One seen by the last look is not judged again.
+                let mut starts: Vec<(u32, String, Option<String>, String)> = super::etw::take().into_iter().filter(|x| !pids.contains(&x.pid)).map(|x| (x.pid, x.name, x.exe, x.cmd)).collect();
+                let told_of: HashSet<u32> = starts.iter().map(|x| x.0).collect();
+                starts.extend(s.processes().iter().filter(|(p, _)| !pids.contains(&p.as_u32()) && !told_of.contains(&p.as_u32())).map(|(p, proc_)| {
+                    (p.as_u32(), proc_.name().to_string_lossy().into_owned(), proc_.exe().map(|e| e.display().to_string()), proc_.cmd().iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" "))
+                }));
+                for (pid, name, exe, cmd) in starts.into_iter().filter(|x| x.0 != mine) {
                     let Some((severity, reason)) = judge_process(&name, exe.as_deref(), &cmd, &windows_lower) else { continue };
-                    let pid = pid.as_u32();
                     // DelphEye's own helpers are never paused.
                     if ours(pid, s) {
                         continue;

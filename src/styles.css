@@ -549,22 +549,20 @@ html.light .shield-stage {
   background: #e1e2e2;
 }
 
-/* Defense map: a stopped attack flies in, hits the barrier, the barrier's shield flashes. */
-@keyframes siege-flow { to { stroke-dashoffset: -18; } }
-.siege-flow { animation: siege-flow 1.2s linear infinite; }
-@keyframes siege-tail { from { stroke-dashoffset: 14; opacity: 1; } 92% { opacity: 1; } to { stroke-dashoffset: -86; opacity: 0; } }
-@keyframes siege-head { from { offset-distance: 0%; opacity: 1; } 94% { opacity: 1; } to { offset-distance: 100%; opacity: 0; } }
-.siege-head { offset-rotate: 0deg; animation: siege-head 1.05s cubic-bezier(0.4, 0, 0.9, 0.6) forwards; }
-.siege-tail { animation: siege-tail 1.05s cubic-bezier(0.4, 0, 0.9, 0.6) forwards; }
-@keyframes siege-ring { 0%, 95% { r: 6; opacity: 0; } 96% { opacity: 0.9; } 100% { r: 26; opacity: 0; } }
-.siege-ring { animation: siege-ring 1.9s ease-out forwards; }
-@keyframes siege-mark { 0%, 52% { opacity: 0; } 60% { opacity: 1; transform: scale(1.6); } 100% { opacity: 1; transform: scale(1); } }
-.siege-mark { transform-box: fill-box; transform-origin: center; animation: siege-mark 1.9s ease-out both; }
-@keyframes siege-shield {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-safe) 70%, transparent), inset 0 0 0 1px var(--color-safe); }
-  100% { box-shadow: 0 0 0 10px transparent, inset 0 0 0 1px transparent; }
+/* Defense map: a stopped attack runs along the line to its stage, and the stage's shield flashes. */
+@keyframes siege-dot {
+  0% { left: var(--from); opacity: 0; transform: translate(-50%, -50%) scale(0.6); box-shadow: 0 0 0 0 transparent; }
+  10% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  45% { left: var(--to); box-shadow: 0 0 10px 2px var(--color-risk); }
+  60% { left: var(--to); opacity: 1; transform: translate(-50%, -50%) scale(1.5); }
+  100% { left: var(--to); opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
 }
-.siege-shield { animation: siege-shield 1.1s ease-out 2; }
+.siege-dot { animation: siege-dot 2.4s cubic-bezier(0.3, 0, 0.3, 1) forwards; }
+@keyframes siege-shield {
+  0%, 40% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-safe) 70%, transparent); }
+  100% { box-shadow: 0 0 0 12px transparent; }
+}
+.siege-shield { animation: siege-shield 1s ease-out 3; }
 @media (prefers-reduced-motion: reduce) {
-  .siege-flow, .siege-head, .siege-tail, .siege-ring, .siege-mark, .siege-shield { animation: none; }
+  .siege-dot, .siege-shield { animation: none; }
 }

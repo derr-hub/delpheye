@@ -301,6 +301,7 @@ pub fn run() {
                 if let Ok(dir) = app.path().app_local_data_dir() {
                     security::watchdog::clean_exit(&dir);
                 }
+                security::etw::stop();
                 // The local model's server lives only as long as DelphEye.
                 eye::local::stop();
                 timeline::close(app);

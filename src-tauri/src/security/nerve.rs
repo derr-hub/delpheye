@@ -26,6 +26,8 @@ pub enum Signal {
     Proxy,
     Dns,
     Hosts,
+    /// A program started (from Windows' process events, when DelphEye has the rights).
+    Process,
 }
 
 static TX: OnceLock<Mutex<Sender<Signal>>> = OnceLock::new();
@@ -66,10 +68,12 @@ pub struct Status {
     pub alive: bool,
     pub watches: Vec<String>,
     pub signals: u64,
+    /// How program starts are seen: "listening" (at once, from Windows), "off" (a look every 1.5 s) or "failed".
+    pub starts: &'static str,
 }
 
 pub fn status() -> Status {
-    Status { alive: now() - BEAT.load(Ordering::Relaxed) < 30, watches: WATCHES.lock().unwrap().clone(), signals: SIGNALS.load(Ordering::Relaxed) }
+    Status { alive: now() - BEAT.load(Ordering::Relaxed) < 30, watches: WATCHES.lock().unwrap().clone(), signals: SIGNALS.load(Ordering::Relaxed), starts: super::etw::status() }
 }
 
 enum Watch {
