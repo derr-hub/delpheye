@@ -104,10 +104,12 @@ fn id_ok(s: &str) -> bool {
     (3..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '.')
 }
 
-/// Only strings (and objects of strings), never longer than a page of text; anything else goes.
+/// Only strings (objects of strings, and short lists of strings such as suggestion chips), never longer than a
+/// page of text; anything else goes.
 fn clean_strings(v: &Value, depth: usize) -> Option<Value> {
     match v {
         Value::String(s) if s.len() <= 4000 => Some(Value::String(s.clone())),
+        Value::Array(items) if items.len() <= 40 && items.iter().all(|x| x.as_str().is_some_and(|s| s.len() <= 400)) => Some(Value::Array(items.clone())),
         Value::Object(m) if depth < 8 => {
             let out: serde_json::Map<String, Value> = m.iter().filter(|(k, _)| k.len() <= 80).filter_map(|(k, v)| clean_strings(v, depth + 1).map(|v| (k.clone(), v))).collect();
             Some(Value::Object(out))
@@ -266,6 +268,14 @@ mod tests {
     fn colours_only() {
         assert!(colour("#64b9f5") && colour("rgb(10 20 30 / 50%)") && colour("oklch(0.7 0.1 240)"));
         assert!(!colour("url(https://x)") && !colour("red;background:url(x)") && !colour("#12345") && !colour("var(--x)"));
+    }
+
+    #[test]
+    fn short_lists_of_text_stay_lists() {
+        let mut a = addon("language");
+        a.strings = serde_json::json!({ "lab": { "chips": ["Почему тормозит?", "Что греется?"], "bad": [1, 2] } });
+        let a = validate(a).unwrap();
+        assert_eq!(a.strings, serde_json::json!({ "lab": { "chips": ["Почему тормозит?", "Что греется?"] } }));
     }
 
     #[test]

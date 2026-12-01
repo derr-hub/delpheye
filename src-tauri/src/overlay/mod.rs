@@ -116,15 +116,32 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     Some(w)
 }
 
-/// Where the person put it, if that spot is still on a screen; otherwise top centre of the main screen.
+/// The window kept whole inside a screen's work area (above the taskbar): the screen it is mostly on, or the
+/// nearest one when it ended up between screens or on one that is gone.
+fn inside(w: &WebviewWindow, x: i32, y: i32) -> Option<(i32, i32, i32)> {
+    let monitors = w.available_monitors().ok()?;
+    let centre = |m: &tauri::Monitor| {
+        let a = m.work_area();
+        (a.position.x + a.size.width as i32 / 2, a.position.y + a.size.height as i32 / 2)
+    };
+    let m = monitors.iter().min_by_key(|m| {
+        let scale = m.scale_factor();
+        let (cx, cy) = centre(m);
+        let (wx, wy) = (x + (WIDTH * scale) as i32 / 2, y + (HEIGHT * scale) as i32 / 2);
+        ((wx - cx) as i64).pow(2) + ((wy - cy) as i64).pow(2)
+    })?;
+    let (a, scale) = (m.work_area(), m.scale_factor());
+    let (ww, wh) = ((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
+    let x = x.clamp(a.position.x, (a.position.x + a.size.width as i32 - ww).max(a.position.x));
+    let y = y.clamp(a.position.y, (a.position.y + a.size.height as i32 - wh).max(a.position.y));
+    Some((x, y, (96.0 * scale) as i32))
+}
+
+/// Where the person put it, kept on a screen; otherwise top centre of the main screen.
 fn place(app: &AppHandle, w: &WebviewWindow) {
     let saved = app.state::<OverlayState>().settings.lock().unwrap().pos;
     if let Some([x, y]) = saved {
-        let on_screen = w.available_monitors().unwrap_or_default().iter().any(|m| {
-            let (p, s) = (m.position(), m.size());
-            x >= p.x - 8 && y >= p.y - 8 && x < p.x + s.width as i32 && y < p.y + s.height as i32
-        });
-        if on_screen {
+        if let Some((x, y, _)) = inside(w, x, y) {
             let _ = w.set_position(PhysicalPosition::new(x, y));
             return;
         }
@@ -140,18 +157,18 @@ fn place(app: &AppHandle, w: &WebviewWindow) {
 fn settle(app: &AppHandle) -> Option<Settings> {
     let w = app.get_webview_window(LABEL)?;
     let at = w.outer_position().ok()?;
-    let m = w.current_monitor().ok().flatten().or_else(|| w.primary_monitor().ok().flatten())?;
-    let (mp, ms, scale) = (m.position(), m.size(), m.scale_factor());
-    let (ww, wh) = ((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
-    let x = at.x.clamp(mp.x, mp.x + ms.width as i32 - ww);
-    let y = at.y.clamp(mp.y, mp.y + ms.height as i32 - wh);
+    // Never past a screen's edge or under the taskbar, whichever screen it was dropped on.
+    let (x, y, edge) = inside(&w, at.x, at.y)?;
     if (x, y) != (at.x, at.y) {
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
-    let edge = (96.0 * scale) as i32;
-    let side = if x - mp.x <= edge { "left" } else if mp.x + ms.width as i32 - (x + ww) <= edge { "right" } else { "center" };
+    let m = w.monitor_from_point(x as f64 + 1.0, y as f64 + 1.0).ok().flatten().or_else(|| w.current_monitor().ok().flatten())?;
+    let (a, scale) = (m.work_area(), m.scale_factor());
+    let (ax, ay, aw, ah) = (a.position.x, a.position.y, a.size.width as i32, a.size.height as i32);
+    let (ww, wh) = ((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
+    let side = if x - ax <= edge { "left" } else if ax + aw - (x + ww) <= edge { "right" } else { "center" };
     // Brought down to the bottom, the island sits at the bottom of its window and unfolds upwards.
-    let valign = if mp.y + ms.height as i32 - (y + wh) <= edge { "bottom" } else { "top" };
+    let valign = if ay + ah - (y + wh) <= edge { "bottom" } else { "top" };
     let state = app.state::<OverlayState>();
     let mut s = state.settings.lock().unwrap().clone();
     s.pos = Some([x, y]);
@@ -172,6 +189,7 @@ fn show(app: &AppHandle, on: bool) {
             place(app, &w);
             let _ = w.show();
             let _ = w.set_always_on_top(true);
+            resync_host(app);
             if app.state::<OverlayState>().settings.lock().unwrap().fps {
                 fps::start();
             }
@@ -350,6 +368,9 @@ pub async fn overlay_save(app: AppHandle, settings: Settings) {
     *app.state::<OverlayState>().settings.lock().unwrap() = settings.clone();
     show(&app, settings.enabled);
     let _ = app.emit("overlay:settings", &settings);
+    if settings.enabled {
+        preview(&app);
+    }
 }
 
 /// The island was dragged to a new spot.
@@ -395,7 +416,21 @@ pub async fn overlay_preset(app: AppHandle, spot: String) -> Result<Settings, St
     save(&app.state::<Journal>(), &s);
     *state.settings.lock().unwrap() = s.clone();
     let _ = app.emit("overlay:settings", &s);
+    preview(&app);
+    resync_host(&app);
     Ok(s)
+}
+
+/// Tells the island again whether DelphEye's own window is in front: a hidden island never stays hidden
+/// because one notice was missed.
+fn resync_host(app: &AppHandle) {
+    let focused = app.get_webview_window("main").and_then(|m| m.is_focused().ok()).unwrap_or(false);
+    let _ = app.emit_to(LABEL, "overlay:host", focused);
+}
+
+/// The island shows itself for a moment even over DelphEye, so a new place or look is seen at once.
+fn preview(app: &AppHandle) {
+    let _ = app.emit_to(LABEL, "overlay:preview", ());
 }
 
 /// DelphEye's own window came in front or went behind: the island steps aside over it, so it never

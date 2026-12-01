@@ -166,6 +166,10 @@ export function Overlay() {
   const [open, setOpen] = useState(false);
   const [phones, setPhones] = useState<PhonesNow | null>(null);
   const [placing, setPlacing] = useState(false);
+  /** Shown for a moment over DelphEye after its place or look changed. */
+  const [preview, setPreview] = useState(false);
+  /** Being dragged: only the small island moves, so where it lands is what you see. */
+  const [dragging, setDragging] = useState(false);
   // DelphEye's own window is in front: the island steps aside so the app's title bar stays free.
   const [host, setHost] = useState(false);
   const island = useRef<HTMLDivElement>(null);
@@ -200,9 +204,16 @@ export function Overlay() {
       listen<PhonesNow | null>("headphones:state", ({ payload }) => setPhones(payload)),
       listen<boolean>("overlay:interactive", ({ payload }) => setOpen(payload)),
       listen<boolean>("overlay:host", ({ payload }) => setHost(payload)),
+      listen("overlay:preview", () => setPreview(true)),
     ];
     return () => offs.forEach((p) => p.then((off) => off()));
   }, []);
+
+  useEffect(() => {
+    if (!preview) return;
+    const id = window.setTimeout(() => setPreview(false), 3000);
+    return () => window.clearTimeout(id);
+  }, [preview]);
 
   // An alert stays for eight seconds.
   useEffect(() => {
@@ -234,7 +245,7 @@ export function Overlay() {
   const offline = !!tick && settings.net && ping === null && !tick.online && tick.loss !== null;
   // Online, yet not one ping comes back: this network drops pings, so "loss" would be made up.
   const loss = offline || (ping === null && tick?.loss === 100) ? 0 : (tick?.loss ?? 0);
-  const mode = open ? "panel" : alert ? "alert" : "pill";
+  const mode = dragging ? "pill" : open ? "panel" : alert ? "alert" : "pill";
   const LevelIcon = alert?.level === "risk" ? ShieldAlert : alert?.level === "warn" ? AlertTriangle : alert?.kind === "test" ? BellRing : alert?.kind === "headphones" ? HeadphonesIcon : Info;
   const levelColor = alert?.level === "risk" ? RED : alert?.level === "warn" ? AMBER : BLUE;
   const vertical = settings.vertical && mode === "pill";
@@ -249,15 +260,24 @@ export function Overlay() {
   const drag = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    getCurrentWindow()
-      .startDragging()
-      .then(() => invoke<OverlaySettings | null>("overlay_moved"))
-      .then((s) => s && setSettings(s))
-      .catch(() => {});
+    setDragging(true);
+    // One frame for the island to become small, then the window follows the mouse.
+    window.requestAnimationFrame(() =>
+      getCurrentWindow()
+        .startDragging()
+        .then(() => invoke<OverlaySettings | null>("overlay_moved"))
+        .then((s) => {
+          if (s) setSettings(s);
+          // Put down: it stays small where it landed.
+          return invoke("overlay_interactive", { on: false });
+        })
+        .catch(() => {})
+        .finally(() => setDragging(false)),
+    );
   };
 
   return (
-    <div className={`flex h-screen w-screen select-none ${justify} ${valign} font-sans text-white transition-opacity duration-300 ${host && !open && !alert ? "opacity-0" : "opacity-100"}`} data-testid="overlay">
+    <div className={`flex h-screen w-screen select-none ${justify} ${valign} font-sans text-white transition-opacity duration-300 ${host && !open && !alert && !preview && !dragging ? "opacity-0" : "opacity-100"}`} data-testid="overlay">
       <LayoutGroup>
         <motion.div
           ref={island}

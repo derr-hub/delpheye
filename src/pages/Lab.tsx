@@ -11,6 +11,7 @@ import { ask } from "../lib/eyeBrain";
 import { formatUptime, useFmt } from "../lib/format";
 import { useMetrics } from "../lib/metrics";
 import { find, useMonitor } from "../lib/monitor";
+import { list } from "../lib/i18nList";
 
 /**
  * Answers: the questions people actually have about their computer, each answered in one sentence from what
@@ -141,7 +142,7 @@ export function Lab() {
           </button>
         </form>
         <div className="flex flex-wrap gap-2">
-          {(t("lab.chips", { returnObjects: true }) as string[]).map((c) => (
+          {list(t("lab.chips", { returnObjects: true })).map((c) => (
             <button key={c} onClick={() => send(c)} className="rounded-full border border-line px-3 py-1 text-[0.75rem] text-muted hover:border-accent/50 hover:text-fg">
               {c}
             </button>

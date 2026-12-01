@@ -56,7 +56,7 @@ export async function applyAddons() {
   const addons = await invoke<Addon[]>("modules_addons").catch(() => [] as Addon[]);
   const languages: ModulesState["languages"] = [];
   for (const a of addons.filter((x) => x.kind === "language" && x.strings)) {
-    i18n.addResourceBundle(a.lang, "translation", a.strings, true, true);
+    i18n.addResourceBundle(a.lang, "translation", arrays(a.strings), true, true);
     languages.push({ lang: a.lang, short: a.short, name: a.name });
   }
   useModules.setState({ languages });
@@ -66,6 +66,15 @@ export async function applyAddons() {
   if (wanted && wanted !== i18n.language && languages.some((l) => l.lang === wanted)) i18n.changeLanguage(wanted);
   // A language whose module was removed or switched off falls back to the app's own.
   if (!["uk", "en"].includes(i18n.language) && !languages.some((l) => l.lang === i18n.language)) i18n.changeLanguage("en");
+}
+
+/** Lists in the app's texts (suggestion chips) come back from a module file as {"0": …, "1": …}: made lists again. */
+function arrays(v: unknown): unknown {
+  if (!v || typeof v !== "object") return v;
+  const o = v as Record<string, unknown>;
+  const keys = Object.keys(o);
+  if (keys.length && keys.every((k, i) => k === String(i))) return keys.map((k) => arrays(o[k]));
+  return Object.fromEntries(keys.map((k) => [k, arrays(o[k])]));
 }
 
 export async function setModule(id: string, on: boolean) {

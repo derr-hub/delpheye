@@ -10,6 +10,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { crashStory, heatStory, moment, nowS, summary, type Story } from "../../lib/past";
 import type { Run } from "../../lib/levels";
 import type { Stats, TimelineEvent } from "../../lib/timeline";
+import { list } from "../../lib/i18nList";
 
 const DAY = 86_400;
 const TONE = { ok: "var(--color-safe)", warn: "var(--color-warn)", bad: "var(--color-risk)", info: "var(--color-accent)" } as const;
@@ -180,7 +181,7 @@ export function TimelineSimple({ stats, events }: { stats: Stats | null; events:
           </button>
         </form>
         <div className="flex flex-wrap gap-2">
-          {(t("timeline.simple.chips", { returnObjects: true }) as string[]).map((c) => (
+          {list(t("timeline.simple.chips", { returnObjects: true })).map((c) => (
             <button key={c} onClick={() => send(c)} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[0.75rem] text-muted hover:border-accent/50 hover:text-fg">
               {c}
               <ArrowRight size={11} />

@@ -155,6 +155,7 @@ export function Watcher() {
                   <li>{t("overlay.place.guide1")}</li>
                   <li>{t("overlay.place.guide2", { open: OPEN_KEY })}</li>
                   <li>{t("overlay.place.guide3")}</li>
+                  <li>{t("overlay.place.guide4")}</li>
                 </ol>
               </div>
               <div className="mt-3 flex items-center justify-between gap-3">
