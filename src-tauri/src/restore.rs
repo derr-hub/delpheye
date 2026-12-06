@@ -125,20 +125,21 @@ pub async fn restore_create(description: String) -> Result<&'static str, String>
 /// Never fails the change itself: answers what happened ("off", "created", "skipped", "need-admin"…).
 #[tauri::command]
 pub async fn restore_before(app: AppHandle, what: String) -> String {
-    tauri::async_runtime::spawn_blocking(move || {
-        if !auto(&app.state::<Journal>()) {
-            return "off".to_string();
-        }
-        if !crate::system::is_elevated() {
-            return "need-admin".to_string();
-        }
-        match create(&format!("DelphEye: {what}")) {
-            Ok(r) => r.to_string(),
-            Err(e) => e,
-        }
-    })
-    .await
-    .unwrap_or_else(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || before(&app, &what)).await.unwrap_or_else(|e| e.to_string())
+}
+
+/// The same from the app's own background work (the daily updates), which runs without the interface.
+pub fn before(app: &AppHandle, what: &str) -> String {
+    if !auto(&app.state::<Journal>()) {
+        return "off".to_string();
+    }
+    if !crate::system::is_elevated() {
+        return "need-admin".to_string();
+    }
+    match create(&format!("DelphEye: {what}")) {
+        Ok(r) => r.to_string(),
+        Err(e) => e,
+    }
 }
 
 /// Opens Windows' System Protection settings, where the user can switch protection on.

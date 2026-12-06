@@ -5,6 +5,7 @@ mod disk;
 mod errlog;
 mod eye;
 mod feedback;
+mod gamemode;
 mod history;
 mod journal;
 mod leftovers;
@@ -128,6 +129,7 @@ pub fn run() {
             overlay::start(app);
             history::start(app.handle().clone());
             timeline::start(app.handle().clone());
+            gamemode::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -177,6 +179,8 @@ pub fn run() {
             restore::restore_create,
             restore::restore_before,
             restore::restore_open_settings,
+            gamemode::gamemode_status,
+            gamemode::gamemode_set,
             cleanup::cleanup_scan,
             cleanup::cleanup_cancel,
             cleanup::cleanup_run,

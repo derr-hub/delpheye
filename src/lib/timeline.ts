@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
 import { AppWindow, Cpu, Download, Flame, HardDrive, Hourglass, Network, Package, Power, Rocket, ScanEye, ServerCog, ServerCrash, ShieldAlert, Skull, TriangleAlert, Wifi, type LucideIcon } from "lucide-react";
 import type { TFunction } from "i18next";
 import type { Page } from "./app";
@@ -325,10 +326,13 @@ export function awake(all: TimelineEvent[], now: number): { from: number; to: nu
   return out;
 }
 
-/** How serious a failure is: it stops the computer, it is getting worse, or it is a nuisance. */
-export type Severity = "critical" | "rising" | "minor";
-export const SEVERITY: Record<Severity, string> = { critical: "#e5484d", rising: "#e8922d", minor: "#8a6a72" };
-const SEV_ORDER: Severity[] = ["minor", "rising", "critical"];
+/**
+ * How serious a failure is: it stops the computer, it is getting worse, it hit something the person was
+ * using, or it is a nuisance in the background.
+ */
+export type Severity = "critical" | "rising" | "felt" | "minor";
+export const SEVERITY: Record<Severity, string> = { critical: "#e5484d", rising: "#e8922d", felt: "#c9607e", minor: "#8a6a72" };
+const SEV_ORDER: Severity[] = ["minor", "felt", "rising", "critical"];
 export const worst = (a: Severity, b: Severity): Severity => (SEV_ORDER.indexOf(a) >= SEV_ORDER.indexOf(b) ? a : b);
 
 /**
@@ -336,7 +340,7 @@ export const worst = (a: Severity, b: Severity): Severity => (SEV_ORDER.indexOf(
  * it repeats. A program or service crashing is a nuisance, unless it happens more and more often: then it
  * may become a real problem. Judged only from what came before each event, never from what came after.
  */
-export function severities(all: TimelineEvent[]): Map<string, Severity> {
+export function severities(all: TimelineEvent[], used?: Set<string>): Map<string, Severity> {
   const out = new Map<string, Severity>();
   const byId = new Map<string, number[]>();
   const key = (e: TimelineEvent) => `${e.kind}|${e.name}`;
@@ -354,10 +358,32 @@ export function severities(all: TimelineEvent[]): Map<string, Severity> {
       const week = within(e.t - 7 * DAY, e.t);
       const before = within(e.t - 35 * DAY, e.t - 7 * DAY) / 4;
       // More this week than usual, and clearly so: a daily nuisance that stays daily is not rising.
-      out.set(e.id, week >= 3 && week >= before * 2 + 1 ? "rising" : "minor");
+      // A program the person really uses (in front for a while, or a game) is felt; a helper in the background is not.
+      const felt = used?.has(e.name.toLowerCase()) ?? false;
+      out.set(e.id, week >= 3 && week >= before * 2 + 1 ? "rising" : felt ? "felt" : "minor");
     }
   }
   return out;
+}
+
+/** Programs the person really uses: in front for over a minute in the last month, or games. */
+let usedCache: { at: number; set: Set<string> } | null = null;
+export function useUsedPrograms(): Set<string> {
+  const [set, setSet] = useState<Set<string>>(usedCache?.set ?? new Set());
+  useEffect(() => {
+    const now = Math.floor(Date.now() / 1000);
+    if (usedCache && now - usedCache.at < 600) return;
+    invoke<{ name: string; front: number; game: boolean }[]>("timeline_runs", { from: now - 30 * 86_400, to: now })
+      .then((runs) => {
+        const front = new Map<string, number>();
+        for (const r of runs) front.set(r.name.toLowerCase(), (front.get(r.name.toLowerCase()) ?? 0) + r.front + (r.game ? 3600 : 0));
+        const next = new Set([...front].filter(([, s]) => s >= 60).map(([n]) => n));
+        usedCache = { at: now, set: next };
+        setSet(next);
+      })
+      .catch(() => {});
+  }, []);
+  return set;
 }
 
 /** Failures that come back day after day: shown as one strip instead of a wall of blocks. */

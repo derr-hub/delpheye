@@ -91,6 +91,7 @@ impl Journal {
         on_disk.unwrap_or_else(|| {
             let conn = Connection::open_in_memory().expect("in-memory database");
             conn.execute_batch(SCHEMA).expect("journal schema");
+            conn.execute_batch(crate::watcher::SCHEMA).expect("watcher schema");
             Self(Mutex::new(conn))
         })
     }
@@ -104,12 +105,15 @@ impl Journal {
     pub fn in_memory() -> Self {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA).unwrap();
+        conn.execute_batch(crate::watcher::SCHEMA).unwrap();
         Self(Mutex::new(conn))
     }
 
     fn open(path: &Path) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
+        // The watcher's tables live here too; made once when the file opens, not on every alert or setting.
+        conn.execute_batch(crate::watcher::SCHEMA)?;
         Ok(Self(Mutex::new(conn)))
     }
 

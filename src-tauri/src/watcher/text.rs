@@ -7,11 +7,21 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 
+/// An alert worded by its module in both languages: the notification and the history show the one in use
+/// at the time they are read, not the one in use when it happened.
+pub fn both(uk: (String, String), en: (String, String), now_uk: bool) -> Value {
+    let (title, body) = if now_uk { uk.clone() } else { en.clone() };
+    serde_json::json!({ "title": title, "body": body, "titleUk": uk.0, "bodyUk": uk.1, "titleEn": en.0, "bodyEn": en.1 })
+}
+
 pub fn render(lang: &str, kind: &str, v: &Value) -> (String, String) {
     let uk = lang != "en";
     match kind {
-        // The guard words its own alerts, already in the person's language.
-        "guard" | "updates" => (s(v, "title").to_string(), s(v, "body").to_string()),
+        // The guard and updates word their own alerts; older ones hold only the language of their day.
+        "guard" | "updates" => {
+            let pick = |a: &str, b: &str| if s(v, a).is_empty() { s(v, b).to_string() } else { s(v, a).to_string() };
+            if uk { (pick("titleUk", "title"), pick("bodyUk", "body")) } else { (pick("titleEn", "title"), pick("bodyEn", "body")) }
+        }
         "device" if !s(v, "loginFailed").is_empty() => {
             if uk {
                 ("Наглядач не зміг увійти в роутер".into(), "Збережений пароль роутера не підійшов. Щоб не заблокувати роутер, DelphEye більше не пробує сам — увійди у «Wi-Fi → Професійний».".into())

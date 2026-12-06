@@ -108,7 +108,8 @@ function language(text: string): string {
   if (!/[а-яёіїєґ]/i.test(text)) return "English";
   if (/[іїєґ]/i.test(text)) return "Ukrainian";
   if (/[ыэъё]/i.test(text)) return "Russian";
-  return i18n.language.startsWith("en") ? "Russian" : "Ukrainian";
+  // Cyrillic without a telling letter: the interface language decides; Ukrainian unless it is Russian.
+  return i18n.language.startsWith("ru") ? "Russian" : "Ukrainian";
 }
 
 function system(ctx: Context | null, notes: Note[], question = "") {

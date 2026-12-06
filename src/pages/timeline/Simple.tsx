@@ -9,7 +9,7 @@ import { ask } from "../../lib/eyeBrain";
 import { invoke } from "@tauri-apps/api/core";
 import { crashStory, heatStory, moment, nowS, summary, type Story } from "../../lib/past";
 import type { Run } from "../../lib/levels";
-import type { Stats, TimelineEvent } from "../../lib/timeline";
+import { SEVERITY, severities, useUsedPrograms, type Stats, type TimelineEvent } from "../../lib/timeline";
 import { list } from "../../lib/i18nList";
 
 const DAY = 86_400;
@@ -57,7 +57,7 @@ interface Notable {
  * technical mode keeps the full timeline, rewind and connections.
  */
 export function TimelineSimple({ stats, events }: { stats: Stats | null; events: TimelineEvent[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const fmt = useFmt();
   const [today, setToday] = useState<Story | null>(null);
   const [week, setWeek] = useState<Story | null>(null);
@@ -75,8 +75,13 @@ export function TimelineSimple({ stats, events }: { stats: Stats | null; events:
     const midnight = Math.floor(new Date(new Date().toDateString()).getTime() / 1000);
     summary({ from: midnight, to: now }).then(setToday);
     summary({ from: now - 7 * DAY, to: now }).then(setWeek);
-  }, [events.length]);
+    // The stories are worded when made: a new language words them again.
+    setOpen({});
+  }, [events.length, i18n.language]);
 
+  // The same shades as the technical timeline: how serious each failure is.
+  const used = useUsedPrograms();
+  const sev = useMemo(() => severities(events, used), [events, used]);
   const notable = useMemo<Notable[]>(() => {
     const now = nowS();
     const out: Notable[] = [];
@@ -144,11 +149,17 @@ export function TimelineSimple({ stats, events }: { stats: Stats | null; events:
           {notable.map((n) => {
             const I = n.icon;
             const o = open[n.e.id];
+            const level = n.problem === "crash" ? sev.get(n.e.id) : undefined;
             return (
               <li key={n.e.id} className="border-b border-line/60 py-2.5 last:border-b-0">
                 <div className="flex items-center gap-3">
-                  <I size={16} className={`shrink-0 ${n.problem ? "text-warn" : "text-muted"}`} />
+                  <I size={16} className={`shrink-0 ${level ? "" : n.problem ? "text-warn" : "text-muted"}`} style={level ? { color: SEVERITY[level] } : undefined} />
                   <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{n.text}</span>
+                  {level && (
+                    <span className="shrink-0 rounded-full px-1.5 text-[0.625rem] font-medium" style={{ color: SEVERITY[level], background: `${SEVERITY[level]}22` }} data-testid="notable-sev">
+                      {t(`timeline.sev.${level}`)}
+                    </span>
+                  )}
                   <span className="num shrink-0 text-[0.6875rem] text-muted">{moment(n.e.t)}</span>
                   {n.problem && !o && (
                     <button onClick={() => why(n)} className="flex shrink-0 items-center gap-1 rounded-lg bg-raised/70 px-2.5 py-1 text-[0.75rem] hover:bg-raised" data-testid="timeline-why">

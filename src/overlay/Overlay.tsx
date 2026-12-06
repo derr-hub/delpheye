@@ -4,10 +4,11 @@ import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AlertTriangle, BellRing, Columns2, Cpu, EyeOff, Gauge, GripHorizontal, LocateFixed, MapPin, Rows2, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
+import { AlertTriangle, BellRing, Columns2, Cpu, EyeOff, Gamepad2, Gauge, GripHorizontal, LocateFixed, MapPin, Rows2, Headphones as HeadphonesIcon, Info, LoaderCircle, MemoryStick, MonitorPlay, ShieldAlert, Thermometer, Wifi, WifiOff, X, Zap } from "lucide-react";
 import type { Headphones, OverlaySettings, PhonesNow, Tick } from "../lib/overlay";
 import { OPEN_KEY, PHONES_KEY, TOGGLE_KEY, spotOf, type Spot } from "../lib/overlay";
 import { SpotPicker } from "../components/SpotPicker";
+import { loadGameMode, useGameMode } from "../lib/gamemode";
 import { LiveEye, type EyeData } from "../components/LiveEye";
 
 const SPRING = { type: "spring", stiffness: 380, damping: 30, mass: 0.9 } as const;
@@ -237,6 +238,9 @@ export function Overlay() {
   }, [open]);
 
   const eye = islandEye(cpu, ram, tick);
+  // A small pad on the pill while game mode is on, so it is clear DelphEye has stepped back.
+  const game = useGameMode((s) => s.status?.active ?? false);
+  useEffect(() => loadGameMode(), []);
   if (!settings) return null;
   const fps = settings.fps ? tick?.fps ?? null : null;
   const temp = [tick?.cpuTemp, tick?.gpuTemp].filter((x): x is number => typeof x === "number");
@@ -309,6 +313,11 @@ export function Overlay() {
                   </span>
                 ) : (
                   <LiveEye data={eye} mini className="pointer-events-none -ml-1 h-[22px] w-[22px]" />
+                )}
+                {game && (
+                  <span className="flex items-center" title={t("gamemode.title")} data-testid="pill-gamemode">
+                    <Gamepad2 size={13} style={{ color: "#4ade80" }} />
+                  </span>
                 )}
                 {phones && (
                   <Seg icon={<LoaderCircle size={12} className="animate-spin" />} title={phones.name}>

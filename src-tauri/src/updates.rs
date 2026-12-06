@@ -557,6 +557,10 @@ pub fn start_auto(app: AppHandle) {
 }
 
 fn auto_once(app: &AppHandle) {
+    // Never during a game: installers take the disk and sometimes the screen. The next turn comes in 30 minutes.
+    if crate::gamemode::active() {
+        return;
+    }
     if !auto_on(app) {
         return;
     }
@@ -575,6 +579,11 @@ fn auto_once(app: &AppHandle) {
     *state.last.lock().unwrap() = list.clone();
     let (open, queue): (Vec<Package>, Vec<Package>) = list.into_iter().filter(|p| !p.explicit && !p.own_updater && !p.version.eq_ignore_ascii_case("unknown")).partition(|p| !blockers_for(&p.id, &p.name).is_empty());
     state.cancel.store(false, Ordering::SeqCst);
+    // The same safety net as updating from the page: a restore point first, when the person wants them.
+    if !queue.is_empty() {
+        let point = crate::restore::before(app, "updates");
+        crate::errlog::write("updates", &format!("auto: restore point {point}"));
+    }
     let outcomes = run_queue(app, queue, &state.cancel).unwrap_or_default();
     state.running.store(false, Ordering::SeqCst);
     let done: Vec<String> = outcomes.iter().filter(|o| o.ok).map(|o| o.id.clone()).collect();
@@ -585,12 +594,9 @@ fn auto_once(app: &AppHandle) {
     }
     let uk = app.state::<crate::watcher::WatcherState>().settings.lock().unwrap().lang != "en";
     let names = |ids: &[String]| ids.iter().take(4).map(|id| id.rsplit('.').next().unwrap_or(id).to_string()).collect::<Vec<_>>().join(", ");
-    let (title, body) = if uk {
-        (format!("Оновлено програм: {}", done.len()), format!("{}{}{}", names(&done), if failed > 0 { format!(". Не вдалося: {failed}") } else { String::new() }, if open.is_empty() { String::new() } else { format!(". Відкриті ({}) оновляться наступного разу", open.len()) }))
-    } else {
-        (format!("Programs updated: {}", done.len()), format!("{}{}{}", names(&done), if failed > 0 { format!(". Failed: {failed}") } else { String::new() }, if open.is_empty() { String::new() } else { format!(". Open ones ({}) will update next time", open.len()) }))
-    };
-    crate::watcher::raise(app, "updates", "info", serde_json::json!({ "title": title, "body": body }));
+    let uk_text = (format!("Оновлено програм: {}", done.len()), format!("{}{}{}", names(&done), if failed > 0 { format!(". Не вдалося: {failed}") } else { String::new() }, if open.is_empty() { String::new() } else { format!(". Відкриті ({}) оновляться наступного разу", open.len()) }));
+    let en_text = (format!("Programs updated: {}", done.len()), format!("{}{}{}", names(&done), if failed > 0 { format!(". Failed: {failed}") } else { String::new() }, if open.is_empty() { String::new() } else { format!(". Open ones ({}) will update next time", open.len()) }));
+    crate::watcher::raise(app, "updates", "info", crate::watcher::text::both(uk_text, en_text, uk));
 }
 
 // ───────────────────────── a program that is open blocks its update ─────────────────────────

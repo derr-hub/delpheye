@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { BellRing, Check, ChevronDown, Sparkles, Webcam, CircleAlert, Cpu, HardDrive, PackageCheck, Rocket, ShieldAlert, Smartphone, Wifi, Zap, type LucideIcon } from "lucide-react";
+import { BellRing, Check, ChevronDown, Gamepad2, Sparkles, Webcam, CircleAlert, Cpu, HardDrive, PackageCheck, Rocket, ShieldAlert, Smartphone, Wifi, Zap, type LucideIcon } from "lucide-react";
 import { Button, Switch } from "../components/ui";
 import { go, type Page } from "../lib/app";
 import { OPEN_KEY, TOGGLE_KEY, loadOverlay, placeOverlay, saveOverlay, spotOf, testOverlay, useOverlay } from "../lib/overlay";
 import { SpotPicker } from "../components/SpotPicker";
+import { loadGameMode, setGameMode, useGameMode } from "../lib/gamemode";
 import { readAll, saveWatcher, setAutostart, testNotification, unread, useWatcher, type Alert, type Kind } from "../lib/watcher";
 
 /** The watcher's checks, by what they look after. */
@@ -26,7 +27,10 @@ function when(at: number, locale: string) {
 function Row({ a }: { a: Alert }) {
   const { t, i18n } = useTranslation();
   const Icon = a.values.loginFailed ? ShieldAlert : ICON[a.kind];
-  const v = a.values as Record<string, string>;
+  const raw = a.values as Record<string, string>;
+  // Alerts worded in both languages show the one in use now.
+  const uk = i18n.language.startsWith("uk");
+  const v = raw.titleEn ? { ...raw, title: uk ? raw.titleUk : raw.titleEn, body: uk ? raw.bodyUk : raw.bodyEn } : raw;
   const name = v.name || v.vendor || t("watcher.unknownDevice");
   const key = a.kind === "device" && a.values.loginFailed ? "loginFailed" : a.kind;
   return (
@@ -43,6 +47,38 @@ function Row({ a }: { a: Alert }) {
         </button>
       </div>
     </li>
+  );
+}
+
+/** Game mode: what it does, whether it is on now, and its one switch. */
+function GameModeCard() {
+  const { t } = useTranslation();
+  const g = useGameMode((s) => s.status);
+  useEffect(() => loadGameMode(), []);
+  if (!g) return null;
+  const now = !g.on ? t("gamemode.now.off") : g.active ? t("gamemode.now.active", { minutes: g.minutes, held: g.held }) : t("gamemode.now.waiting");
+  return (
+    <div className="rounded-card border border-line bg-surface p-4" data-testid="gamemode-card">
+      <div className="flex items-start gap-3">
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${g.active ? "bg-safe/15 text-safe" : "bg-raised text-muted"}`}>
+          <Gamepad2 size={17} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[0.8125rem] font-medium">{t("gamemode.title")}</h3>
+          <p className="text-[0.6875rem] leading-relaxed text-muted">{t("gamemode.lead")}</p>
+        </div>
+        <Switch on={g.on} onChange={() => setGameMode(!g.on)} label={t("gamemode.title")} />
+      </div>
+      <ul className="mt-3 grid gap-1.5 text-[0.75rem] leading-relaxed text-muted">
+        {(["priority", "wait", "alerts", "safe"] as const).map((k) => (
+          <li key={k} className="flex gap-2">
+            <Check size={13} className="mt-0.5 shrink-0 text-safe" />
+            <span>{t(`gamemode.points.${k}`)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className={`mt-3 text-[0.75rem] font-medium ${g.active ? "text-safe" : "text-muted"}`}>{now}</p>
+    </div>
   );
 }
 
@@ -197,6 +233,7 @@ export function Watcher() {
             </div>
           ))}
         </div>
+        <GameModeCard />
         <div className="rounded-card border border-line bg-surface p-4">
           <h3 className="mb-2 text-[0.8125rem] font-medium">{t("watcher.behaviour")}</h3>
           <ul className="grid gap-3 text-[0.8125rem]">

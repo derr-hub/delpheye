@@ -483,11 +483,9 @@ fn d3d_full_screen() -> bool {
     unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
 }
 
-/// A game or a presentation fills the screen: nothing slow runs now.
+/// A game or a presentation fills the screen: nothing slow runs now (the same test as game mode's).
 fn full_screen() -> bool {
-    use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
-    // SAFETY: no arguments; only returns a value.
-    unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_BUSY || s == QUNS_PRESENTATION_MODE)
+    crate::gamemode::full_screen()
 }
 
 /// One slow look: what is installed now, and what Windows noted since the last look.

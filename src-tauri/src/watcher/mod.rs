@@ -6,7 +6,7 @@
 //! Every kind can be switched off. Each alert is also kept in the journal database, so the
 //! Watcher page lists what happened while the window was closed.
 
-mod text;
+pub(crate) mod text;
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -79,7 +79,6 @@ pub const SCHEMA: &str = "
 
 pub(crate) fn kv_get(j: &Journal, key: &str) -> Option<String> {
     j.with(|db| {
-        db.execute_batch(SCHEMA)?;
         db.query_row("SELECT value FROM watcher_kv WHERE key = ?1", params![key], |r| r.get(0)).optional()
     })
     .ok()
@@ -88,7 +87,6 @@ pub(crate) fn kv_get(j: &Journal, key: &str) -> Option<String> {
 
 pub(crate) fn kv_set(j: &Journal, key: &str, value: &str) {
     let _ = j.with(|db| {
-        db.execute_batch(SCHEMA)?;
         db.execute("INSERT INTO watcher_kv (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])
     });
 }
@@ -131,12 +129,17 @@ pub(crate) fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
     }
     let id = journal
         .with(|db| {
-            db.execute_batch(SCHEMA)?;
             db.execute("INSERT INTO watcher_alerts (at, kind, level, values_json) VALUES (?1, ?2, ?3, ?4)", params![now(), kind, level, values.to_string()])?;
             db.execute("DELETE FROM watcher_alerts WHERE at < ?1", params![now() - 180 * 86_400])?;
             Ok(db.last_insert_rowid())
         })
         .unwrap_or(-1);
+    // During a game an alert that can wait stays in the history and is told in one line afterwards.
+    if crate::gamemode::hold(kind, level) {
+        crate::errlog::write("watcher", &format!("alert {kind} held for game mode"));
+        let _ = app.emit("watcher:alert", id);
+        return;
+    }
     let (title, body) = text::render(&settings.lang, kind, &values);
     // With the overlay on screen the alert unfolds from it; otherwise a Windows notification.
     if !crate::overlay::alert(app, kind, level, &title, &body) {
@@ -437,7 +440,6 @@ pub async fn watcher_alerts(app: AppHandle, limit: u32) -> Result<Vec<Alert>, St
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<Journal>()
             .with(|db| {
-                db.execute_batch(SCHEMA)?;
                 let mut s = db.prepare("SELECT id, at, kind, level, values_json, read FROM watcher_alerts ORDER BY id DESC LIMIT ?1")?;
                 let v = s
                     .query_map(params![limit], |r| {

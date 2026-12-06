@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AppWindow, ChevronRight, Gamepad2, Power } from "lucide-react";
 import { Modal } from "../../components/ui";
 import type { Run } from "../../lib/levels";
-import { LANES, SEVERITY, TRACKS, awake, causes, isProblem, iconOf, laneOf, repeaters, severities, titleOf, worst, type LaneId, type Severity, type Level, type Reading, type TimelineEvent, type TrackId } from "../../lib/timeline";
+import { LANES, SEVERITY, TRACKS, awake, causes, isProblem, iconOf, laneOf, repeaters, severities, titleOf, useUsedPrograms, worst, type LaneId, type Severity, type Level, type Reading, type TimelineEvent, type TrackId } from "../../lib/timeline";
 
 export interface View {
   from: number;
@@ -316,7 +316,8 @@ export function Board({
     [readings, step],
   );
 
-  const sev = useMemo(() => severities(events), [events]);
+  const used = useUsedPrograms();
+  const sev = useMemo(() => severities(events, used), [events, used]);
   /** Events of a lane as blocks: each starts at its moment; close ones share a block. */
   const groups = useMemo(() => {
     const out: Group[] = [];

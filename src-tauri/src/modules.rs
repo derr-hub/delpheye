@@ -26,7 +26,7 @@ pub struct Builtin {
 }
 
 pub const BUILTIN: &[Builtin] = &[
-    Builtin { id: "reflex", listens: &["registry.autostart", "registry.proxy", "registry.dns", "file.hosts", "file.traps"], actions: &["signal"], rights: &[] },
+    Builtin { id: "reflex", listens: &["registry.autostart", "registry.proxy", "registry.dns", "file.hosts", "folder.startup"], actions: &["signal"], rights: &[] },
     Builtin { id: "guard", listens: &["reflex", "process.start", "sweep"], actions: &["autostart.remove", "proxy.revert", "process.pause", "network.block"], rights: &["admin:network.block", "admin:autostart.machine"] },
     Builtin { id: "watchdog", listens: &["process.exit"], actions: &["app.restart"], rights: &[] },
     Builtin { id: "timeline", listens: &["system.minute", "eventlog", "programs"], actions: &["record"], rights: &[] },
@@ -42,8 +42,8 @@ fn off(j: &Journal) -> HashSet<String> {
 }
 
 /// May `module` do `action`? Only what it declared. The built-in modules work as one system and are never
-/// switched off as a whole; the person's real choices (the Guard acting by itself, the optional traps) live
-/// in those modules' own settings.
+/// switched off as a whole; the person's real choices (the Guard acting by itself, automatic updates) live
+/// in those modules' own settings. The off switch (`modules_off`) is for add-on modules only.
 pub fn may(_j: &Journal, module: &str, action: &str) -> bool {
     let declared = BUILTIN.iter().any(|b| b.id == module && b.actions.contains(&action));
     if !declared {

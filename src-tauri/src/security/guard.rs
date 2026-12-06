@@ -281,8 +281,7 @@ pub fn auto(app: &AppHandle) -> bool {
 
 /// Tells the person, in their language: island or notification, and the watcher's history.
 fn tell(app: &AppHandle, level: &str, uk: (String, String), en: (String, String)) {
-    let (title, body) = if lang_uk(app) { uk } else { en };
-    crate::watcher::raise(app, "guard", level, json!({ "title": title, "body": body }));
+    crate::watcher::raise(app, "guard", level, crate::watcher::text::both(uk, en, lang_uk(app)));
 }
 
 /// What the person put back on purpose: the guard leaves these alone from then on.

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useFmt } from "../lib/format";
 import { useMetrics } from "../lib/metrics";
 import { useMonitor } from "../lib/monitor";
 import { useSecurity } from "../lib/security";
@@ -41,7 +42,8 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 /** What DelphEye already measures, as the Eye sees it. */
 export function useEyeData(): EyeData {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const fmt = useFmt();
   const m = useMetrics((s) => s.current);
   const temp = useMonitor((s) => s.frame?.throttle?.temp ?? null);
   const thermal = useMonitor((s) => s.frame?.throttle?.state === "thermal");
@@ -84,7 +86,8 @@ export function useEyeData(): EyeData {
       cpu: `${Math.round(m?.cpuUsage ?? 0)} %${temp ? ` · ${Math.round(temp)} °C` : ""}`,
       ram: `${Math.round(memPct * 100)} %`,
       disk: t("eye.live.taken", { pct: Math.round(full * 100) }),
-      net: netBytes > 1_048_576 ? `${(netBytes / 1_048_576).toFixed(1)} МБ/с` : `${Math.round(netBytes / 1024)} КБ/с`,
+      // Units follow the interface language (it used to be Ukrainian everywhere).
+      net: `${fmt.bytes(netBytes)}/${i18n.language.startsWith("uk") ? "с" : "s"}`,
       guard: sec ? (high ? t("eye.live.threat") : t("eye.live.ok")) : t("eye.live.notChecked"),
     },
   };
