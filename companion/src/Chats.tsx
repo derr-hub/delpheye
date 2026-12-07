@@ -3,19 +3,23 @@ import { add, clear, markRead, messages, mid, now, replace, unreadIn, useChats, 
 import { mainPc, nodesForEye, useHub } from "./hub";
 import { Icon } from "./icons";
 import { call, why } from "./nodes";
+import { L, locale, uk } from "./lang";
 
-const EYE_ASK = ["Що зараз удома?", "Що було вночі?", "Що буде далі?", "Чи хтось ліз у мережу?", "Хто зараз у мережі?", "Що сталося за тиждень?"];
+const eyeAsk = () =>
+  uk()
+    ? ["Що зараз удома?", "Що було вночі?", "Що буде далі?", "Чи хтось ліз у мережу?", "Хто зараз у мережі?", "Що сталося за тиждень?"]
+    : ["What is up at home now?", "What happened at night?", "What is coming next?", "Did anyone try to get into the network?", "Who is on the network now?", "What happened this week?"];
 
-const time = (at: number) => new Date(at * 1000).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
+const time = (at: number) => new Date(at * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 const dayOf = (at: number) => {
   const d = new Date(at * 1000);
   const today = new Date();
   const y = new Date(Date.now() - 86_400_000);
-  if (d.toDateString() === today.toDateString()) return "Сьогодні";
-  if (d.toDateString() === y.toDateString()) return "Учора";
-  return d.toLocaleDateString("uk-UA", { day: "numeric", month: "long" });
+  if (d.toDateString() === today.toDateString()) return L("Сьогодні", "Today");
+  if (d.toDateString() === y.toDateString()) return L("Учора", "Yesterday");
+  return d.toLocaleDateString(locale(), { day: "numeric", month: "long" });
 };
-const short = (at: number) => (new Date(at * 1000).toDateString() === new Date().toDateString() ? time(at) : new Date(at * 1000).toLocaleDateString("uk-UA", { day: "numeric", month: "short" }));
+const short = (at: number) => (new Date(at * 1000).toDateString() === new Date().toDateString() ? time(at) : new Date(at * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short" }));
 
 function Avatar({ chat }: { chat: Chat }) {
   return <div className={`avatar ${chat.kind}`}>{chat.kind === "eye" ? <Icon name="eye" /> : chat.kind === "server" ? <Icon name="server" /> : chat.kind === "pc" ? <Icon name="pc" /> : chat.name.slice(0, 1).toUpperCase()}</div>;
@@ -25,7 +29,7 @@ function Avatar({ chat }: { chat: Chat }) {
 export function useChatList(): Chat[] {
   const s = useHub();
   useChats();
-  const list: Chat[] = [{ id: "eye", kind: "eye", name: "Око" }];
+  const list: Chat[] = [{ id: "eye", kind: "eye", name: L("Око", "The Eye") }];
   for (const n of s.nodes) list.push({ id: `${n.kind === "linux" ? "server" : "pc"}:${n.id}`, kind: n.kind === "linux" ? "server" : "pc", name: n.name });
   for (const p of s.phones) list.push({ id: `phone:${p}`, kind: "phone", name: p });
   const last = (c: Chat) => messages(c.id).at(-1)?.at ?? (c.kind === "eye" ? Infinity : 0);
@@ -40,8 +44,8 @@ export function Chats({ open, setOpen }: { open: string | null; setOpen: (id: st
     <div className="screen">
       <section className="card">
         <div className="card-head">
-          <h2>Розмови</h2>
-          <span className="muted small">Удома, без сервера</span>
+          <h2>{L("Розмови", "Chats")}</h2>
+          <span className="muted small">{L("Удома, без сервера", "At home, no server")}</span>
         </div>
         <ul className="chat-list">
           {list.map((c) => {
@@ -53,7 +57,7 @@ export function Chats({ open, setOpen }: { open: string | null; setOpen: (id: st
                   <Avatar chat={c} />
                   <span className="meta">
                     <b>{c.name}</b>
-                    <small>{m ? (m.who === "me" ? `Ти: ${m.text}` : m.title ?? m.text) : c.kind === "eye" ? "Запитай про дім: що зараз, що було, що буде" : c.kind === "phone" ? "Напиши — прийде сповіщенням" : "Тут з'являтиметься все, що сталося"}</small>
+                    <small>{m ? (m.who === "me" ? `${L("Ти", "You")}: ${m.text}` : m.title ?? m.text) : c.kind === "eye" ? L("Запитай про дім: що зараз, що було, що буде", "Ask about the home: what is now, what was, what is coming") : c.kind === "phone" ? L("Напиши — прийде сповіщенням", "Write — it arrives as a notification") : L("Тут з'являтиметься все, що сталося", "Everything that happens shows up here")}</small>
                   </span>
                   <span className="side">
                     {m ? short(m.at) : ""}
@@ -116,16 +120,16 @@ function Conversation({ chat, back }: { chat: Chat; back: () => void }) {
   return (
     <div className="screen">
       <div className="chat-head">
-        <button className="icon-btn" onClick={back} aria-label="Назад">
+        <button className="icon-btn" onClick={back} aria-label={L("Назад", "Back")}>
           <Icon name="back" />
         </button>
         <Avatar chat={chat} />
         <div className="who">
           <b>{chat.name}</b>
-          <small>{chat.kind === "eye" ? (thinking ? "думає…" : "бачить увесь дім") : chat.kind === "phone" ? "телефон сім'ї" : node && s.live[node.id] && !s.live[node.id].lost ? "на зв'язку" : "не на зв'язку"}</small>
+          <small>{chat.kind === "eye" ? (thinking ? L("думає…", "thinking…") : L("бачить увесь дім", "sees the whole home")) : chat.kind === "phone" ? L("телефон сім'ї", "a family phone") : node && s.live[node.id] && !s.live[node.id].lost ? L("на зв'язку", "in touch") : L("не на зв'язку", "out of touch")}</small>
         </div>
         {list.length > 0 && (
-          <button className="icon-btn" onClick={() => clear(chat.id)} aria-label="Очистити історію">
+          <button className="icon-btn" onClick={() => clear(chat.id)} aria-label={L("Очистити історію", "Clear the history")}>
             <Icon name="close" />
           </button>
         )}
@@ -133,7 +137,7 @@ function Conversation({ chat, back }: { chat: Chat; back: () => void }) {
 
       <div className="bubbles">
         {!list.length && (
-          <p className="day">{chat.kind === "eye" ? "Око відповідає лише з фактів про твій дім" : chat.kind === "phone" ? "Повідомлення прийде на телефон сповіщенням" : chat.kind === "pc" ? "Тут — усе, що сталося на цьому ПК, і твої повідомлення на його екран" : "Тут — усе, що сталося на сервері"}</p>
+          <p className="day">{chat.kind === "eye" ? L("Око відповідає лише з фактів про твій дім", "The Eye answers only from facts about your home") : chat.kind === "phone" ? L("Повідомлення прийде на телефон сповіщенням", "The message arrives on the phone as a notification") : chat.kind === "pc" ? L("Тут — усе, що сталося на цьому ПК, і твої повідомлення на його екран", "Everything that happened on this PC, and your messages to its screen") : L("Тут — усе, що сталося на сервері", "Everything that happened on the server")}</p>
         )}
         {list.map((m: Msg) => {
           const d = dayOf(m.at);
@@ -146,8 +150,8 @@ function Conversation({ chat, back }: { chat: Chat; back: () => void }) {
                 {m.title && <br />}
                 {m.text}
                 <span className="t">
-                  {m.plain ? "з фактів · " : ""}
-                  {m.failed ? "не надіслано · " : ""}
+                  {m.plain ? L("з фактів · ", "from facts · ") : ""}
+                  {m.failed ? L("не надіслано · ", "not sent · ") : ""}
                   {time(m.at)}
                 </span>
               </div>
@@ -168,7 +172,7 @@ function Conversation({ chat, back }: { chat: Chat; back: () => void }) {
         <>
           {chat.kind === "eye" && (
             <div className="suggest">
-              {EYE_ASK.map((q) => (
+              {eyeAsk().map((q) => (
                 <button key={q} disabled={thinking} onClick={() => send(q)}>
                   {q}
                 </button>
@@ -185,7 +189,7 @@ function Conversation({ chat, back }: { chat: Chat; back: () => void }) {
             <textarea
               rows={1}
               value={text}
-              placeholder={chat.kind === "eye" ? "Запитай Око…" : "Повідомлення…"}
+              placeholder={chat.kind === "eye" ? L("Запитай Око…", "Ask the Eye…") : L("Повідомлення…", "Message…")}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -194,7 +198,7 @@ function Conversation({ chat, back }: { chat: Chat; back: () => void }) {
                 }
               }}
             />
-            <button className="primary" disabled={!text.trim() || thinking} aria-label="Надіслати">
+            <button className="primary" disabled={!text.trim() || thinking} aria-label={L("Надіслати", "Send")}>
               <Icon name="send" />
             </button>
           </form>

@@ -126,9 +126,7 @@ async fn watch_state(app: tauri::AppHandle) -> Result<Value, String> {
 
 /// One request to DelphEye on the computer, only to home-network addresses. On Android it goes through
 /// the Wi-Fi plugin, which pins it to the Wi-Fi network; elsewhere (and as a fallback) plain sockets.
-#[tauri::command]
-async fn call(app: tauri::AppHandle, url: String, body: Option<Value>, timeout: Option<u64>) -> Result<Value, String> {
-    let timeout = timeout.unwrap_or(4000).clamp(1000, 120_000);
+async fn raw(app: &tauri::AppHandle, url: String, body: Option<Value>, timeout: u64) -> Result<Value, String> {
     // Only addresses on the home network: this is the only place the app sends anything.
     let host = url.trim_start_matches("http://").split(['/', ':']).next().unwrap_or_default().to_string();
     let ip: std::net::Ipv4Addr = host.parse().map_err(|_| "bad-host".to_string())?;
@@ -157,7 +155,7 @@ async fn call(app: tauri::AppHandle, url: String, body: Option<Value>, timeout: 
     };
     #[cfg(not(target_os = "android"))]
     let first = {
-        let _ = &app;
+        let _ = app;
         String::new()
     };
     tauri::async_runtime::spawn_blocking(move || {
@@ -178,13 +176,135 @@ async fn call(app: tauri::AppHandle, url: String, body: Option<Value>, timeout: 
     .map_err(|e| e.to_string())?
 }
 
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// The keys of this phone and of the PC, for a request over the secure link.
+#[derive(serde::Deserialize)]
+struct Secure {
+    /// The PC's public key (base64), from its QR code or the code pairing.
+    pc: String,
+    /// This phone's private key (base64).
+    me: String,
+}
+
+/// "http://host:port/path" → ("http://host:port", "/path").
+fn split_url(url: &str) -> (String, String) {
+    let rest = url.trim_start_matches("http://");
+    match rest.find('/') {
+        Some(i) => (format!("http://{}", &rest[..i]), rest[i..].to_string()),
+        None => (url.to_string(), "/".into()),
+    }
+}
+
+/// One request to a PC or server. With `secure` it goes over DelphEye's secure link (Noise IK): sealed to the
+/// PC's key, answered only by that PC; without, in the open (Linux servers, and PCs before 0.10).
+#[tauri::command]
+async fn call(app: tauri::AppHandle, url: String, body: Option<Value>, timeout: Option<u64>, secure: Option<Secure>) -> Result<Value, String> {
+    let timeout = timeout.unwrap_or(4000).clamp(1000, 120_000);
+    let Some(sec) = secure else { return raw(&app, url, body, timeout).await };
+    let me = link::Keys::from_private(&link::unb64(&sec.me)?)?;
+    let pc = link::unb64(&sec.pc)?;
+    let (base, path) = split_url(&url);
+    let (wire, pending) = link::request(&me, &pc, &path, &body.unwrap_or(Value::Null), now_ms())?;
+    let answer = raw(&app, format!("{base}/v1/link"), Some(wire), timeout).await?;
+    let (status, body) = pending.answer(&answer)?;
+    if status >= 400 {
+        return Err(body["error"].as_str().unwrap_or("failed").to_string());
+    }
+    Ok(body)
+}
+
+/// This phone's key pair for the secure link: a new one, or the public half of the kept private one.
+#[tauri::command]
+fn link_keys(private: Option<String>) -> Result<Value, String> {
+    let k = match private {
+        Some(p) => link::Keys::from_private(&link::unb64(&p)?)?,
+        None => link::Keys::new(),
+    };
+    Ok(serde_json::json!({ "private": link::b64(&k.private), "public": link::b64(&k.public), "version": link::VERSION }))
+}
+
+/// Pairing with the 6-digit code alone: SPAKE2 brings the PC's key, which only the right code opens.
+#[tauri::command]
+async fn link_pake(app: tauri::AppHandle, base: String, code: String) -> Result<Value, String> {
+    let (client, wire) = link::pake_start(&code);
+    let answer = raw(&app, format!("{base}/v1/pake"), Some(wire), 8000).await?;
+    let key = client.finish(&answer)?;
+    Ok(serde_json::json!({ "key": link::b64(&key), "fingerprint": link::fingerprint(&key) }))
+}
+
+/// A key's short form, as the PC shows it.
+#[tauri::command]
+fn link_fingerprint(key: String) -> Result<String, String> {
+    Ok(link::fingerprint(&link::unb64(&key)?))
+}
+
+/// The background watch (WatchService.kt) seals and opens its requests here: requests on their way, by id.
+#[cfg(target_os = "android")]
+mod jni_link {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    use jni::JNIEnv;
+    use jni::objects::{JClass, JString};
+    use jni::sys::jstring;
+    use serde_json::{Value, json};
+
+    static PENDING: Mutex<Option<HashMap<i64, link::Pending>>> = Mutex::new(None);
+    static NEXT: AtomicI64 = AtomicI64::new(1);
+
+    fn text(env: &mut JNIEnv, s: &JString) -> String {
+        env.get_string(s).map(|s| s.into()).unwrap_or_default()
+    }
+
+    fn out(env: &mut JNIEnv, v: Value) -> jstring {
+        env.new_string(v.to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    }
+
+    /// `Link.request(pc, me, path, body)` → `{"id":…,"wire":{…}}` or `{"error":…}`.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_delpheye_companion_Link_request<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, pc: JString<'a>, me: JString<'a>, path: JString<'a>, body: JString<'a>) -> jstring {
+        let (pc, me, path, body) = (text(&mut env, &pc), text(&mut env, &me), text(&mut env, &path), text(&mut env, &body));
+        let made = (|| -> Result<Value, String> {
+            let keys = link::Keys::from_private(&link::unb64(&me)?)?;
+            let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let (wire, pending) = link::request(&keys, &link::unb64(&pc)?, &path, &body, super::now_ms())?;
+            let id = NEXT.fetch_add(1, Ordering::SeqCst);
+            let mut p = PENDING.lock().unwrap();
+            let map = p.get_or_insert_with(HashMap::new);
+            // A request that never got its answer is not kept for long.
+            if map.len() > 32 {
+                map.clear();
+            }
+            map.insert(id, pending);
+            Ok(json!({ "id": id, "wire": wire }))
+        })();
+        out(&mut env, made.unwrap_or_else(|e| json!({ "error": e })))
+    }
+
+    /// `Link.answer(id, wire)` → the PC's answer body, or `{"error":…}`.
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_delpheye_companion_Link_answer<'a>(mut env: JNIEnv<'a>, _: JClass<'a>, id: i64, wire: JString<'a>) -> jstring {
+        let wire: Value = serde_json::from_str(&text(&mut env, &wire)).unwrap_or(Value::Null);
+        let pending = PENDING.lock().unwrap().as_mut().and_then(|m| m.remove(&id));
+        let opened = match pending {
+            Some(p) => p.answer(&wire).map(|(status, body)| if status >= 400 { json!({ "error": body["error"].as_str().unwrap_or("failed") }) } else { body }),
+            None => Err("no-request".into()),
+        };
+        out(&mut env, opened.unwrap_or_else(|e| json!({ "error": e })))
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(wifi_plugin())
-        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call])
+        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint])
         .run(tauri::generate_context!())
         .expect("error while running DelphEye Companion");
 }

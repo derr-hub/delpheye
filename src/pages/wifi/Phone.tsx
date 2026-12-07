@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import QRCode from "qrcode";
-import { AlertTriangle, CheckCircle2, CircleDashed, Compass, Footprints, Radio, RefreshCw, Smartphone, Unplug, Wifi, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, Compass, Footprints, Radio, RefreshCw, ShieldCheck, Smartphone, Unplug, Wifi, XCircle } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -78,7 +78,7 @@ interface Offer {
  * and the app finds this PC by itself and asks for the code the page shows. The app's own scanner reads the
  * same code and pairs at once.
  */
-function OneQr({ code, link }: { code: string; link: string }) {
+function OneQr({ code, link, fingerprint }: { code: string; link: string; fingerprint?: string }) {
   const { t } = useTranslation();
   const [offer, setOffer] = useState<Offer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +102,12 @@ function OneQr({ code, link }: { code: string; link: string }) {
             {code}
           </div>
           {offer?.available && <span className="num text-[0.6875rem] text-muted">{t("phone.one.size", { mb: offer.mb })}</span>}
+          {fingerprint && (
+            <span className="flex items-center gap-1 text-[0.6875rem] text-muted" title={t("phone.one.keyHint")} data-testid="phone-fingerprint">
+              <ShieldCheck size={12} className="text-safe" />
+              {t("phone.one.key")} <span className="num">{fingerprint}</span>
+            </span>
+          )}
         </div>
         <div className="min-w-0">
           <ol className="grid gap-2">
@@ -290,7 +296,7 @@ export function Phone() {
   if (!pairing.paired) {
     return (
       <div className="grid gap-4" data-testid="phone-page">
-        <OneQr code={pairing.code} link={pairing.link} />
+        <OneQr code={pairing.code} link={pairing.link} fingerprint={pairing.fingerprint} />
         <PhoneCheck />
         <Button variant="quiet" className="justify-self-start" icon={<Unplug size={14} />} onClick={stopPairing}>
           {t("phone.stop")}

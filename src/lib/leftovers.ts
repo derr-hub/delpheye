@@ -100,7 +100,7 @@ export const isSelectable = (report: ScanReport, item: Leftover) => !item.needsA
 
 export async function loadHeld() {
   try {
-    useLeftovers.setState({ held: await invoke<Held[]>("quarantine_list") });
+    useLeftovers.setState({ held: (await invoke<Held[] | null>("quarantine_list")) ?? [] });
   } catch (e) {
     console.error("quarantine_list failed", e);
   }

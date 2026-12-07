@@ -3,6 +3,7 @@ import { Format, scan as scanQr, checkPermissions, requestPermissions } from "@t
 import { addNode, mainPc, useHub } from "./hub";
 import { parseLink } from "./link";
 import { AGENT_PORT, findAll, PC_PORT, pairNode, why, type Found } from "./nodes";
+import { L } from "./lang";
 
 /**
  * Adding a PC or a server: everything with DelphEye (or its agent) on this Wi-Fi is found by itself; pick
@@ -53,11 +54,11 @@ export function AddNode({ done }: { done?: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const join = async (hosts: string[], port: number, c: string) => {
+  const join = async (hosts: string[], port: number, c: string, key?: string) => {
     setBusy(true);
     setError(null);
     try {
-      addNode(await pairNode(hosts, port, c));
+      addNode(await pairNode(hosts, port, c, key));
       setCode("");
       done?.();
     } catch (e) {
@@ -76,18 +77,18 @@ export function AddNode({ done }: { done?: () => void }) {
       const r = await scanQr({ formats: [Format.QRCode], windowed: false });
       const parsed = parseLink(r.content);
       if (!parsed) throw new Error("not-delpheye");
-      await join(parsed.hosts, parsed.port, parsed.code);
+      await join(parsed.hosts, parsed.port, parsed.code, parsed.key);
     } catch (e) {
       const m = String(e);
-      setError(m.includes("camera") ? "Потрібен дозвіл на камеру, щоб прочитати QR-код. Або введи код вручну." : m.includes("not-delpheye") ? "Це не QR-код DelphEye." : why(e));
+      setError(m.includes("camera") ? L("Потрібен дозвіл на камеру, щоб прочитати QR-код. Або введи код вручну.", "The camera permission is needed to read the QR code. Or type the code.") : m.includes("not-delpheye") ? L("Це не QR-код DelphEye.", "This is not a DelphEye QR code.") : why(e));
     }
   };
 
   return (
     <section className="card" data-testid="add-node">
-      <h2>Додати пристрій</h2>
+      <h2>{L("Додати пристрій", "Add a device")}</h2>
       {searching ? (
-        <p className="muted">Шукаю ПК з DelphEye і сервери з агентом у твоїй мережі…</p>
+        <p className="muted">{L("Шукаю ПК з DelphEye і сервери з агентом у твоїй мережі…", "Looking for PCs with DelphEye and servers with the agent on your network…")}</p>
       ) : fresh.length ? (
         <div className="choices">
           {fresh.map((f) => (
@@ -97,44 +98,44 @@ export function AddNode({ done }: { done?: () => void }) {
           ))}
         </div>
       ) : (
-        <p className="muted">{found ? "Нових пристроїв із DelphEye у цій мережі не знайдено." : ""}</p>
+        <p className="muted">{found ? L("Нових пристроїв із DelphEye у цій мережі не знайдено.", "No new devices with DelphEye found on this network.") : ""}</p>
       )}
       {chosen && (
         <>
           <p className="muted small">
-            {chosen.kind === "pc" ? "Код — на екрані ПК: DelphEye → Wi-Fi → Розширений → «Телефон» → «Під'єднати телефон»." : "Код сервера: виконай на ньому  sudo delpheye-agent code"}
+            {chosen.kind === "pc" ? L("Код — на екрані ПК: DelphEye → Дім → «Телефони» → «Під'єднати телефон».", "The code is on the PC's screen: DelphEye → Home → \u201cPhones\u201d → \u201cConnect a phone\u201d.") : L("Код сервера: виконай на ньому  sudo delpheye-agent code", "The server's code: run on it  sudo delpheye-agent code")}
           </p>
-          <input placeholder="Код (6 цифр)" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" />
+          <input placeholder={L("Код (6 цифр)", "Code (6 digits)")} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" />
           <button className="primary" onClick={() => join([chosen.host], chosen.port, code)} disabled={code.length !== 6 || busy}>
-            Під'єднати {chosen.name}
+            {L(`Під'єднати ${chosen.name}`, `Connect ${chosen.name}`)}
           </button>
         </>
       )}
       <button onClick={scanCode} disabled={busy}>
-        Сканувати QR-код ПК
+        {L("Сканувати QR-код ПК", "Scan the PC's QR code")}
       </button>
       <button className="ghost" onClick={look} disabled={searching || busy}>
-        Шукати ще раз
+        {L("Шукати ще раз", "Look again")}
       </button>
       {error && <p className="error">{error}</p>}
 
       <details>
-        <summary>Сервер на Linux</summary>
+        <summary>{L("Сервер на Linux", "A Linux server")}</summary>
         <p className="muted small">
-          Агент DelphEye — маленька програма для домашнього сервера, NAS чи Raspberry Pi: телефон бачить його стан, а він сповіщає про спроби злому по SSH, повний диск, впалі служби, нові порти й стежить за мережею, коли ПК вимкнені. Встанови його однією командою на сервері:
+          {L("Агент DelphEye — маленька програма для домашнього сервера, NAS чи Raspberry Pi: телефон бачить його стан, а він сповіщає про спроби злому по SSH, повний диск, впалі служби, нові порти й стежить за мережею, коли ПК вимкнені. Встанови його однією командою на сервері:", "The DelphEye agent is a small program for a home server, NAS or Raspberry Pi: the phone sees its state, and it tells about SSH break-in attempts, a full disk, fallen services and new ports, and watches the network while the PCs are off. Install it with one command on the server:")}
         </p>
-        <pre className="cmd">{pc ? `curl -fsSL http://${pc.host}:${PC_PORT}/agent/install.sh | sudo sh` : "Спершу під'єднай ПК з DelphEye — він роздає агента в мережі."}</pre>
-        <p className="muted small">Команда покаже код; потім «Шукати ще раз».</p>
+        <pre className="cmd">{pc ? `curl -fsSL http://${pc.host}:${PC_PORT}/agent/install.sh | sudo sh` : L("Спершу під'єднай ПК з DelphEye — він роздає агента в мережі.", "First connect a PC with DelphEye — it hands the agent out on the network.")}</pre>
+        <p className="muted small">{L("Команда покаже код; потім «Шукати ще раз».", "The command shows a code; then \u201cLook again\u201d.")}</p>
       </details>
       <details>
-        <summary>Ввести адресу вручну</summary>
-        <input placeholder="Адреса, напр. 192.168.50.181" value={manual.host} onChange={(e) => setManual({ ...manual, host: e.target.value.trim() })} inputMode="decimal" />
+        <summary>{L("Ввести адресу вручну", "Type the address")}</summary>
+        <input placeholder={L("Адреса, напр. 192.168.50.181", "Address, e.g. 192.168.50.181")} value={manual.host} onChange={(e) => setManual({ ...manual, host: e.target.value.trim() })} inputMode="decimal" />
         <label className="check">
-          <input type="checkbox" checked={manual.server} onChange={(e) => setManual({ ...manual, server: e.target.checked })} /> Це сервер з агентом
+          <input type="checkbox" checked={manual.server} onChange={(e) => setManual({ ...manual, server: e.target.checked })} /> {L("Це сервер з агентом", "This is a server with the agent")}
         </label>
-        <input placeholder="Код (6 цифр)" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" />
+        <input placeholder={L("Код (6 цифр)", "Code (6 digits)")} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" />
         <button onClick={() => join([manual.host], manual.server ? AGENT_PORT : PC_PORT, code)} disabled={!manual.host || code.length !== 6 || busy}>
-          Під'єднати
+          {L("Під'єднати", "Connect")}
         </button>
       </details>
     </section>

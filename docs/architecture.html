@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DelphEye — карта архітектури</title>
+<meta name="claude:search" content="Карта архітектури DelphEye: схема розумного дому з центром, учасниками, телефоном-пультом і сервером, шари програми і де вони можуть ламати одне одне, як працює протокол Noise, і план релізів 0.9–0.11. Темна технічна схема в кольорах DelphEye з підписаними стрілками.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a team lead's whiteboard made clean — calm, exact, every arrow says what it carries.
+   IDEA: the home as a small solar system: one centre, members around it, the phone as the hand that holds it.
+   PICTURE: the home map first, then the layers with their weak seams, then the Noise handshake.
+   COLOUR and TYPE: DelphEye's own — deep slate, accent blue #64b9f5, the Eye's violet, safe teal, risk rose; Inter.
+   LAYOUT: one column of bands up to 1240px; each band = one claim, one figure, short text beside or under it. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f2f3f6,#101318);--card:light-dark(#ffffff,#171c23);--raise:light-dark(#eceef2,#202833);
+ --line:light-dark(#d9dde4,#2a3444);--ink:light-dark(#16191e,#e8edf3);--mut:light-dark(#596170,#94a0b0);
+ --acc:light-dark(#0b67b8,#64b9f5);--vio:light-dark(#4f5fd8,#8c9bff);--safe:light-dark(#1d7f69,#4bc7b0);
+ --warn:light-dark(#8d6100,#f1b45b);--risk:light-dark(#b8334a,#e0707a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.58 Inter,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 12px;text-wrap:balance;font-weight:700;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;margin:0 0 10px;text-wrap:balance;font-weight:650;letter-spacing:-.01em}
+h3{font-size:17px;margin:0 0 6px;font-weight:650}
+p{margin:0 0 10px;max-width:70ch}
+.lead{font-size:17px;color:var(--mut);max-width:62ch}
+.nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 0}
+.nav a{color:var(--ink);text-decoration:none;font-size:14px;padding:9px 14px;border-radius:999px;background:var(--raise);min-height:40px;display:inline-flex;align-items:center}
+.nav a:hover{background:var(--line)}
+figure{margin:0}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:clamp(10px,2vw,22px)}
+.fig svg{display:block;width:100%;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mut);margin-top:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+.card p{font-size:15px;color:var(--mut);margin:0}
+.tag{display:inline-block;font-size:12.5px;padding:3px 9px;border-radius:999px;margin-bottom:8px;background:var(--raise);color:var(--mut)}
+.t-acc{color:var(--acc)}.t-vio{color:var(--vio)}.t-safe{color:var(--safe)}.t-warn{color:var(--warn)}.t-risk{color:var(--risk)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:start}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+ul.clean{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+ul.clean li{padding:12px 14px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-size:15px}
+ul.clean b{display:block}
+.plan{display:grid;gap:12px}
+.step{display:grid;grid-template-columns:88px minmax(0,1fr);gap:14px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+.step .v{font-weight:700;font-size:22px;color:var(--acc);white-space:nowrap}
+.step p{font-size:15px;color:var(--mut);margin:4px 0 0}
+.levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+.lvl h3 span{font-weight:500;color:var(--mut);font-size:14px}
+.lvl ul{margin:8px 0 0;padding-left:18px;font-size:15px}
+.note{border-left:3px solid var(--warn);padding:10px 14px;background:var(--card);border-radius:0 14px 14px 0;font-size:15px;max-width:none}
+footer{color:var(--mut);font-size:14px}
+@media (prefers-reduced-motion:no-preference){
+ .pulse{animation:pulse 3.6s ease-in-out infinite;transform-origin:center;transform-box:fill-box}
+ @keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}}
+</style>
+</head>
+<body>
+
+<section class="band"><div class="wrap">
+<h1>DelphEye: як влаштований розумний дім</h1>
+<p class="lead">Одна сторінка, щоб завжди бачити цілу картину: хто в домі за що відповідає, з яких шарів складається програма, де вона може ламати сама себе, як зв'язок стане захищеним і в якому порядку все будуємо. Оновлюється з кожним релізом.</p>
+<nav class="nav"><a href="#home">Дім і ролі</a><a href="#layers">Шари програми</a><a href="#phone">Телефон і групи</a><a href="#noise">Протокол Noise</a><a href="#plan">План</a></nav>
+</div></section>
+
+<section class="band" id="home" style="padding-top:0"><div class="wrap">
+<figure class="fig">
+<svg viewBox="0 0 1000 560" role="img" aria-label="Схема дому: у центрі Центр дому (ноутбук), навколо телефон-пульт, ПК сім'ї, сервер з агентом, роутер і пристрої мережі; підписані зв'язки між ними">
+ <defs>
+  <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+  <radialGradient id="core" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#64b9f5" stop-opacity=".35"/><stop offset="1" stop-color="#64b9f5" stop-opacity="0"/></radialGradient>
+ </defs>
+ <circle cx="500" cy="285" r="190" fill="none" stroke="currentColor" stroke-opacity=".14" stroke-dasharray="4 7"/>
+ <circle class="pulse" cx="500" cy="285" r="120" fill="url(#core)"/>
+ <!-- centre -->
+ <rect x="410" y="235" width="180" height="100" rx="22" fill="#64b9f5" fill-opacity=".14" stroke="#64b9f5" stroke-width="2"/>
+ <text x="500" y="272" text-anchor="middle" font-size="18" font-weight="700" fill="currentColor">Центр дому</text>
+ <text x="500" y="295" text-anchor="middle" font-size="13" fill="currentColor" opacity=".75">зараз — твій ноутбук</text>
+ <text x="500" y="315" text-anchor="middle" font-size="13" fill="currentColor" opacity=".75">потім — сервер</text>
+ <!-- phone -->
+ <rect x="80" y="70" width="200" height="86" rx="18" fill="#8c9bff" fill-opacity=".14" stroke="#8c9bff" stroke-width="2"/>
+ <text x="180" y="104" text-anchor="middle" font-size="16" font-weight="650" fill="currentColor">Телефон</text>
+ <text x="180" y="126" text-anchor="middle" font-size="12.5" fill="currentColor" opacity=".75">пульт · може бути міні-центром</text>
+ <line x1="270" y1="150" x2="415" y2="242" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)" marker-start="url(#ar)"/>
+ <text x="305" y="182" font-size="12" fill="currentColor" opacity=".8">один раз під'єднався —</text>
+ <text x="305" y="197" font-size="12" fill="currentColor" opacity=".8">бачить і керує всім</text>
+ <!-- family PC -->
+ <rect x="720" y="70" width="200" height="86" rx="18" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="1.6"/>
+ <text x="820" y="104" text-anchor="middle" font-size="16" font-weight="650" fill="currentColor">ПК сім'ї</text>
+ <text x="820" y="126" text-anchor="middle" font-size="12.5" fill="currentColor" opacity=".75">учасник · захищає себе сам</text>
+ <line x1="730" y1="150" x2="588" y2="242" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+ <text x="600" y="182" font-size="12" fill="currentColor" opacity=".8">надсилає події</text>
+ <!-- server -->
+ <rect x="720" y="420" width="200" height="86" rx="18" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="1.6"/>
+ <text x="820" y="454" text-anchor="middle" font-size="16" font-weight="650" fill="currentColor">Сервер з агентом</text>
+ <text x="820" y="476" text-anchor="middle" font-size="12.5" fill="currentColor" opacity=".75">учасник без вікна · 24/7</text>
+ <line x1="730" y1="425" x2="588" y2="330" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar)"/>
+ <text x="598" y="404" font-size="12" fill="currentColor" opacity=".8">події, стан, нагляд</text>
+ <text x="598" y="419" font-size="12" fill="currentColor" opacity=".8">за мережею вночі</text>
+ <!-- router + devices -->
+ <rect x="80" y="420" width="200" height="86" rx="18" fill="none" stroke="currentColor" stroke-opacity=".5" stroke-width="1.6"/>
+ <text x="180" y="454" text-anchor="middle" font-size="16" font-weight="650" fill="currentColor">Роутер</text>
+ <text x="180" y="476" text-anchor="middle" font-size="12.5" fill="currentColor" opacity=".75">з входом — можна блокувати</text>
+ <line x1="415" y1="328" x2="272" y2="425" stroke="#f1b45b" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#ar)"/>
+ <text x="235" y="382" font-size="12" fill="#c98a1e">керування роутером</text>
+ <text x="235" y="397" font-size="12" fill="#c98a1e">(якщо дано пароль)</text>
+ <rect x="380" y="470" width="240" height="70" rx="18" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="5 5"/>
+ <text x="500" y="500" text-anchor="middle" font-size="15" font-weight="600" fill="currentColor">Інші пристрої мережі</text>
+ <text x="500" y="520" text-anchor="middle" font-size="12.5" fill="currentColor" opacity=".7">ТВ, камери, телефони гостей — лише бачимо</text>
+ <line x1="500" y1="337" x2="500" y2="466" stroke="currentColor" stroke-opacity=".6" stroke-width="1.4" marker-end="url(#ar)"/>
+ <text x="510" y="410" font-size="12" fill="currentColor" opacity=".8">бачить, розпізнає, стереже</text>
+</svg>
+<figcaption>Дім — одна програма на всіх пристроях; різна лише роль. Центр збирає, учасники захищають себе самі й надсилають події, телефон керує всім. Якщо центр вимкнений — кожен працює далі, як сьогодні.</figcaption>
+</figure>
+
+<div class="grid" style="margin-top:16px">
+ <div class="card"><span class="tag t-acc">Центр дому</span><h3>Тримає спільну картину</h3><p>Реєстр пристроїв і довіри (своє / сім'я / гість / чуже), вартовий мережі, тривоги з усіх, пересилання повідомлень, Око для всього дому, історія. Роль передається: «Зробити центром» → підтвердити → усе переїде саме.</p></div>
+ <div class="card"><span class="tag">Учасник</span><h3>Захищає себе сам</h3><p>Захист, моніторинг, очищення працюють без центру. Події надсилає центру; розділ «Дім» у нього лише для перегляду з підписом «Керує: Ноутбук».</p></div>
+ <div class="card"><span class="tag t-vio">Телефон</span><h3>Пульт і, за потреби, міні-центр</h3><p>Під'єднується один раз до центру. Групи пристроїв, дії для групи, ізоляція через роутер. Якщо центру немає, а вхід у роутер є — тримає головне сам.</p></div>
+ <div class="card"><span class="tag t-safe">Сервер з агентом</span><h3>Не спить</h3><p>Стежить за мережею, коли ПК вимкнені; повідомляє про підбір пароля по SSH, повний диск, впалі служби. Найкращий кандидат у центри згодом.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="layers"><div class="wrap two">
+<div>
+<h2>Шари програми — і де вони ламають одне одне</h2>
+<p>Усередині кожного шару програму стереже компілятор: несумісна зміна в ядрі просто не збереться. Ламається на <b>швах між шарами</b>, де частини домовляються словами, а не типами. Так упав «Наглядач»: ядро почало надсилати новий тип тривоги, а інтерфейс про нього не знав.</p>
+<ul class="clean">
+ <li><b class="t-risk">179 команд з ручним описом відповідей</b>Ліки: типи для інтерфейсу генеруються з Rust — несумісність ламає збірку, а не програму в людей.</li>
+ <li><b class="t-risk">Типи тривог у чотирьох місцях</b>Ліки: один реєстр у ядрі, решта бере з нього; незнайоме показується простою карткою.</li>
+ <li><b class="t-risk">Тексти в трьох місцях, телефон лише українською</b>Ліки: файли текстів по розділах, переклад на телефоні, тест «кожен ключ є в обох мовах».</li>
+ <li><b class="t-risk">Зв'язок з телефоном без шифрування й версії</b>Ліки: протокол Noise з версією, спільний для ПК, телефона й агента.</li>
+ <li><b class="t-warn">Немає автотесту «кожен розділ відкривається»</b>Ліки: тест, що відкриває всі сторінки з підставними даними перед кожним релізом.</li>
+</ul>
+</div>
+<figure class="fig">
+<svg viewBox="0 0 520 600" role="img" aria-label="Чотири шари: обличчя, зв'язок, ядро зі спільними службами, Windows; червоні пунктирні шви між обличчям і ядром та до телефона">
+ <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+ <g font-size="13" fill="currentColor">
+ <rect x="20" y="20" width="480" height="96" rx="16" fill="#8c9bff" fill-opacity=".1" stroke="#8c9bff"/>
+ <text x="40" y="48" font-weight="700" font-size="15">Обличчя</text>
+ <rect x="40" y="62" width="140" height="38" rx="10" fill="none" stroke="currentColor" stroke-opacity=".4"/><text x="110" y="86" text-anchor="middle">ПК: 32 розділи</text>
+ <rect x="190" y="62" width="140" height="38" rx="10" fill="none" stroke="currentColor" stroke-opacity=".4"/><text x="260" y="86" text-anchor="middle">Телефон</text>
+ <rect x="340" y="62" width="140" height="38" rx="10" fill="none" stroke="currentColor" stroke-opacity=".4"/><text x="410" y="86" text-anchor="middle">Острівець</text>
+ <line x1="110" y1="118" x2="110" y2="196" stroke="#e0707a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ar2)" marker-start="url(#ar2)"/>
+ <text x="122" y="152" fill="#e0707a">179 команд</text><text x="122" y="168" fill="#e0707a">описані вручну</text>
+ <line x1="260" y1="118" x2="260" y2="196" stroke="#e0707a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ar2)" marker-start="url(#ar2)"/>
+ <text x="272" y="152" fill="#e0707a">HTTP :47811</text><text x="272" y="168" fill="#e0707a">без шифрування</text>
+ <rect x="20" y="200" width="480" height="70" rx="16" fill="none" stroke="currentColor" stroke-opacity=".45"/>
+ <text x="40" y="228" font-weight="700" font-size="15">Зв'язок</text>
+ <text x="40" y="252" opacity=".8">команди інтерфейсу · двері для телефона й агента</text>
+ <line x1="260" y1="272" x2="260" y2="306" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar2)"/>
+ <rect x="20" y="310" width="480" height="190" rx="16" fill="#64b9f5" fill-opacity=".08" stroke="#64b9f5"/>
+ <text x="40" y="338" font-weight="700" font-size="15">Ядро (Rust)</text>
+ <text x="40" y="362" opacity=".85">Захист · Монітор · Дім · Око · Очищення · Диск · Wi-Fi · …</text>
+ <rect x="40" y="380" width="105" height="40" rx="10" fill="none" stroke="currentColor" stroke-opacity=".4"/><text x="92" y="405" text-anchor="middle">одна база</text>
+ <rect x="155" y="380" width="105" height="40" rx="10" fill="none" stroke="currentColor" stroke-opacity=".4"/><text x="207" y="405" text-anchor="middle">розклад</text>
+ <rect x="270" y="380" width="105" height="40" rx="10" fill="none" stroke="currentColor" stroke-opacity=".4"/><text x="322" y="405" text-anchor="middle">тривоги</text>
+ <rect x="385" y="380" width="95" height="40" rx="10" fill="none" stroke="currentColor" stroke-opacity=".4"/><text x="432" y="405" text-anchor="middle">журнал</text>
+ <text x="40" y="452" fill="#e0707a">типи тривог і тексти — у кількох місцях</text>
+ <text x="40" y="474" opacity=".8">усередині — компілятор стереже сумісність</text>
+ <line x1="260" y1="502" x2="260" y2="532" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar2)"/>
+ <rect x="20" y="536" width="480" height="48" rx="14" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="5 5"/>
+ <text x="260" y="566" text-anchor="middle" opacity=".85">Windows · мережа · диски · датчики</text>
+ </g>
+</svg>
+<figcaption>Червоний пунктир — шви, де частини домовляються словами. Їх і зміцнюємо в 0.9.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="phone"><div class="wrap">
+<h2>Телефон: групи, ізоляція і міні-центр</h2>
+<p>Пристрої можна зібрати в групу («Дитяча», «Камери», «Гості»), перетягнути туди чи обрати, назвати і виконувати дію для всієї групи одразу. Що саме можна — залежить від того, чи дано DelphEye вхід у роутер.</p>
+<div class="levels">
+ <div class="card lvl"><h3>Без входу в роутер <span>· просто</span></h3>
+  <ul><li>бачити хто в мережі, свої / чужі, групи як мітки</li><li>тривоги про групу («Камера зникла», «Чужий у мережі»)</li><li>Око по групі: «що робили камери вночі?»</li><li>повідомлення на пристрої з DelphEye</li></ul></div>
+ <div class="card lvl" style="border-color:var(--acc)"><h3 class="t-acc">З входом у роутер <span>· розвинено</span></h3>
+  <ul><li>ізолювати пристрій чи групу: забрати інтернет, пустити лише в гостьову мережу</li><li>розклад для групи: «Дитяча» без інтернету з 23:00</li><li>заблокувати чужого одним дотиком</li><li>телефон може бути міні-центром: тримає групи й правила, коли ноутбук вимкнений</li></ul></div>
+</div>
+<p class="note" style="margin-top:14px">Чесна межа: справжня ізоляція можлива лише через роутер. Без нього пристрій у Wi-Fi нічим «відрізати» не можна, крім прийомів, якими користуються зломщики, — і їх DelphEye не застосовує.</p>
+</div></section>
+
+<section class="band" id="noise"><div class="wrap two">
+<div>
+<h2>Noise: захищений зв'язок без власної криптографії</h2>
+<p>Noise — це не новий шифр, а <b>перевірений рецепт рукостискання</b> зі стандартних цеглин: обмін ключами X25519 (Діффі–Геллман на кривій 25519), шифр ChaCha20-Poly1305 (шифрування з автентифікацією), хеш BLAKE2s для перемішування ключів. На ньому працюють WireGuard і WhatsApp.</p>
+<p>У кожного пристрою є постійна пара ключів <b>s</b>; на кожне з'єднання робиться ще й одноразова <b>e</b>. Кілька DH між ними (ee, es, se, ss) дають спільний секрет: хто не має приватного ключа, не розшифрує і не підробить. Одноразові ключі дають пряму секретність: навіть украдений згодом ключ не розкриє старих розмов.</p>
+<p><b>Навіщо QR.</b> Головна атака на першому знайомстві — підміна ключа (людина посередині). QR передає телефону постійний ключ ПК <b>поза мережею</b> — очима. Тоді шаблон IK: телефон одразу знає, з ким говорить, підмінити нікого не вийде. Без камери буде запасний шлях: 6-значний код з протоколом PAKE (SPAKE2) — сам код без PAKE можна підібрати перебором, а з PAKE — ні.</p>
+<p><b>Стабільність і швидкість.</b> Рукостискання — один обмін повідомленнями (кілька мілісекунд), далі симетричне шифрування, яке на телефоні йде зі швидкістю сотень мегабайт на секунду: для наших запитів це непомітно. Бібліотека написана на чистому Rust, тож однаково збирається для ПК, телефона й Linux-агента.</p>
+</div>
+<figure class="fig">
+<svg viewBox="0 0 460 470" role="img" aria-label="Рукостискання Noise IK: телефон знає постійний ключ ПК з QR, надсилає e і s, ПК відповідає e, далі зашифрований канал">
+ <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+ <g font-size="13" fill="currentColor">
+ <rect x="20" y="16" width="130" height="50" rx="14" fill="#8c9bff" fill-opacity=".14" stroke="#8c9bff"/><text x="85" y="46" text-anchor="middle" font-weight="650">Телефон</text>
+ <rect x="310" y="16" width="130" height="50" rx="14" fill="#64b9f5" fill-opacity=".14" stroke="#64b9f5"/><text x="375" y="46" text-anchor="middle" font-weight="650">ПК</text>
+ <line x1="85" y1="68" x2="85" y2="456" stroke="currentColor" stroke-opacity=".3"/><line x1="375" y1="68" x2="375" y2="456" stroke="currentColor" stroke-opacity=".3"/>
+ <rect x="100" y="86" width="260" height="44" rx="12" fill="none" stroke="#f1b45b" stroke-dasharray="5 4"/>
+ <text x="230" y="105" text-anchor="middle" fill="#c98a1e">QR: постійний ключ ПК (s)</text><text x="230" y="122" text-anchor="middle" fill="#c98a1e">передано очима, поза мережею</text>
+ <line x1="88" y1="170" x2="370" y2="170" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar3)"/>
+ <text x="230" y="160" text-anchor="middle">1 → e, es, s, ss + дані</text>
+ <line x1="372" y1="230" x2="90" y2="230" stroke="currentColor" stroke-width="1.6" marker-end="url(#ar3)"/>
+ <text x="230" y="220" text-anchor="middle">2 ← e, ee, se + відповідь</text>
+ <rect x="100" y="270" width="260" height="58" rx="12" fill="#4bc7b0" fill-opacity=".12" stroke="#4bc7b0"/>
+ <text x="230" y="294" text-anchor="middle" font-weight="650">спільний секрет</text><text x="230" y="314" text-anchor="middle" opacity=".85">знають лише ці двоє</text>
+ <line x1="88" y1="370" x2="370" y2="370" stroke="#4bc7b0" stroke-width="2.2" marker-end="url(#ar3)"/>
+ <line x1="372" y1="400" x2="90" y2="400" stroke="#4bc7b0" stroke-width="2.2" marker-end="url(#ar3)"/>
+ <text x="230" y="436" text-anchor="middle">далі все — ChaCha20-Poly1305</text>
+ </g>
+</svg>
+<figcaption>Шаблон IK: завдяки QR телефон з першого повідомлення знає, з ким говорить. Один обмін — і канал зашифрований.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="plan"><div class="wrap">
+<h2>План: спершу фундамент, потім нове</h2>
+<div class="plan">
+ <div class="step"><div class="v">0.9</div><div><h3>Фундамент</h3><p>Автотест «кожен розділ відкривається» · типи з Rust для інтерфейсу · один реєстр тривог · тексти по розділах, усе відповідною мовою · мова на телефоні (системна, інакше англійська) · нова ліва панель із групами «Дім», ім'я ПК («Стан», «Догляд»), «Захист» і розвитком теперішніх анімацій · баги телефона (верстка, прокрутка, старі тривоги) · анімація запуску й детальна 4K-іконка.</p></div></div>
+ <div class="step"><div class="v">0.10</div><div><h3>Безпечний зв'язок</h3><p>Noise IK між телефоном, ПК і агентом · під'єднання через QR із ключем або код + PAKE · протокол з версією, події надсилаються, а не опитуються — менше батареї.</p></div></div>
+ <div class="step"><div class="v">0.11</div><div><h3>Центр дому</h3><p>Ролі: центр, учасник, пульт, агент · «Карта дому»: перетягнути в центр → «ось що зміниться» → підтвердити · передача ролі серверу · групи пристроїв і дії для групи на телефоні · ізоляція й правила через роутер · телефон як міні-центр.</p></div></div>
+</div>
+</div></section>
+
+<footer class="band"><div class="wrap">Стан на 7 грудня 2026, DelphEye 0.8.2 · ПК ≈ 77 тис. рядків (Rust 36 тис., інтерфейс 41 тис.), телефон ≈ 3,3 тис., агент ≈ 0,9 тис. · 357 автотестів.</div></footer>
+</body>
+</html>

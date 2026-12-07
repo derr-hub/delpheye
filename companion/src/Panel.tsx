@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { refresh, useHub } from "./hub";
+import { bodyOf, refresh, titleOf, useHub } from "./hub";
 import { call, why, type Node } from "./nodes";
 import { Procs } from "./Procs";
 import { ago, clock, gb, grouped, mb, rate, span, times, tone } from "./words";
+import { L } from "./lang";
 
 interface Alert {
   id: number;
@@ -41,23 +42,23 @@ interface Status {
 type Action = "lock" | "screen-off" | "sleep";
 type Power = "restart" | "shutdown";
 
-const OFF_NAMES: Record<string, string> = {
-  guard: "автоматичний захист",
-  ransom: "щит від шифрувальників",
-  usb: "нагляд за USB",
-  net: "нагляд за мережею",
-};
+const offNames = (): Record<string, string> => ({
+  guard: L("автоматичний захист", "automatic protection"),
+  ransom: L("щит від шифрувальників", "the ransomware shield"),
+  usb: L("нагляд за USB", "USB watch"),
+  net: L("нагляд за мережею", "network watch"),
+});
 
-const ACTIONS: Record<Action, { label: string; ask: string; yes: string; done: string }> = {
-  lock: { label: "Заблокувати", ask: "Заблокувати комп'ютер? Щоб продовжити на ньому, треба буде ввести пароль або PIN.", yes: "Так, заблокувати", done: "Комп'ютер заблоковано." },
-  "screen-off": { label: "Вимкнути екран", ask: "Вимкнути екран комп'ютера? Усе продовжить працювати; екран увімкнеться від миші чи клавіатури.", yes: "Так, вимкнути екран", done: "Екран вимкнено." },
-  sleep: { label: "Приспати", ask: "Приспати комп'ютер? Незбережене залишиться в пам'яті, але зв'язок із телефоном пропаде, доки його не розбудять.", yes: "Так, приспати", done: "Комп'ютер засинає." },
-};
+const actions = (): Record<Action, { label: string; ask: string; yes: string; done: string }> => ({
+  lock: { label: L("Заблокувати", "Lock"), ask: L("Заблокувати комп'ютер? Щоб продовжити на ньому, треба буде ввести пароль або PIN.", "Lock the computer? To go on using it, the password or PIN is needed."), yes: L("Так, заблокувати", "Yes, lock"), done: L("Комп'ютер заблоковано.", "The computer is locked.") },
+  "screen-off": { label: L("Вимкнути екран", "Screen off"), ask: L("Вимкнути екран комп'ютера? Усе продовжить працювати; екран увімкнеться від миші чи клавіатури.", "Turn the computer's screen off? Everything keeps running; the mouse or keyboard wakes the screen."), yes: L("Так, вимкнути екран", "Yes, screen off"), done: L("Екран вимкнено.", "The screen is off.") },
+  sleep: { label: L("Приспати", "Sleep"), ask: L("Приспати комп'ютер? Незбережене залишиться в пам'яті, але зв'язок із телефоном пропаде, доки його не розбудять.", "Put the computer to sleep? Unsaved work stays in memory, but the phone loses touch until it is woken."), yes: L("Так, приспати", "Yes, sleep"), done: L("Комп'ютер засинає.", "The computer is going to sleep.") },
+});
 
-const POWER: Record<Power, { label: string; ask: string; yes: string; done: string }> = {
-  restart: { label: "Перезавантажити", ask: "Перезавантажити комп'ютер через хвилину? Windows покаже попередження; незбережене в програмах може пропасти.", yes: "Так, перезавантажити", done: "Комп'ютер перезавантажиться за хвилину. Можна скасувати." },
-  shutdown: { label: "Вимкнути", ask: "Вимкнути комп'ютер через хвилину? Увімкнути його з телефона не вийде.", yes: "Так, вимкнути", done: "Комп'ютер вимкнеться за хвилину. Можна скасувати." },
-};
+const power = (): Record<Power, { label: string; ask: string; yes: string; done: string }> => ({
+  restart: { label: L("Перезавантажити", "Restart"), ask: L("Перезавантажити комп'ютер через хвилину? Windows покаже попередження; незбережене в програмах може пропасти.", "Restart the computer in a minute? Windows shows a warning; unsaved work in programs may be lost."), yes: L("Так, перезавантажити", "Yes, restart"), done: L("Комп'ютер перезавантажиться за хвилину. Можна скасувати.", "The computer restarts in a minute. It can be cancelled.") },
+  shutdown: { label: L("Вимкнути", "Shut down"), ask: L("Вимкнути комп'ютер через хвилину? Увімкнути його з телефона не вийде.", "Shut the computer down in a minute? The phone cannot turn it back on."), yes: L("Так, вимкнути", "Yes, shut down"), done: L("Комп'ютер вимкнеться за хвилину. Можна скасувати.", "The computer shuts down in a minute. It can be cancelled.") },
+});
 
 /**
  * The PC from the sofa: load, temperatures, FPS and the game in front, the disk, network, battery and
@@ -102,7 +103,7 @@ export function Panel({ node }: { node: Node }) {
     try {
       const r = await call<{ status?: Status }>(node, "/act", { action, on });
       if (r.status) setFast(r.status);
-      setSaid({ text: action === "gamemode" ? (on ? "Ігровий режим знову вмикатиметься сам у грі." : "Ігровий режим вимкнено.") : action === "cancel-power" ? "Перезавантаження чи вимкнення скасовано." : action in POWER ? POWER[action as Power].done : ACTIONS[action as Action].done });
+      setSaid({ text: action === "gamemode" ? (on ? L("Ігровий режим знову вмикатиметься сам у грі.", "Game mode will turn on by itself in games again.") : L("Ігровий режим вимкнено.", "Game mode is off.")) : action === "cancel-power" ? L("Перезавантаження чи вимкнення скасовано.", "The restart or shutdown is cancelled.") : action in power() ? power()[action as Power].done : actions()[action as Action].done });
       void refresh(node);
     } catch (e) {
       setSaid({ text: why(e), bad: true });
@@ -112,7 +113,7 @@ export function Panel({ node }: { node: Node }) {
     }
   };
 
-  if (!s) return <section className="card"><p className="muted">{lost ? "Комп'ютер не відповідає. DelphEye має бути запущений, а телефон — у тій самій домашній мережі." : "Під'єднуюсь до комп'ютера…"}</p></section>;
+  if (!s) return <section className="card"><p className="muted">{lost ? L("Комп'ютер не відповідає. DelphEye має бути запущений, а телефон — у тій самій домашній мережі.", "The computer does not answer. DelphEye must be running, and the phone on the same home network.") : L("Під'єднуюсь до комп'ютера…", "Connecting to the computer…")}</p></section>;
 
   const p = s.protection;
   const busyNow = (s.busy ?? []).filter((b) => b.cpu >= 1);
@@ -121,15 +122,15 @@ export function Panel({ node }: { node: Node }) {
   return (
     <>
       <section className="card">
-        <h2>{s.name || "Комп'ютер"}</h2>
+        <h2>{s.name || L("Комп'ютер", "Computer")}</h2>
         <p className="muted small">
-          {lost ? "Зв'язок перервався, показую останнє відоме." : s.on ? `Увімкнений ${clock(s.on)} · ${span(s.uptime)}` : `Працює ${span(s.uptime)}`}
+          {lost ? L("Зв'язок перервався, показую останнє відоме.", "Lost touch; showing the last known.") : s.on ? `${L("Увімкнений", "On since")} ${clock(s.on)} · ${span(s.uptime)}` : `${L("Працює", "Running")} ${span(s.uptime)}`}
         </p>
         {s.game && (
           <div className="game">
             <span>🎮 {s.game.name}</span>
             <span className="muted small">
-              {s.game.minutes} хв{s.gameMode ? " · ігровий режим" : ""}
+              {s.game.minutes} {L("хв", "min")}{s.gameMode ? L(" · ігровий режим", " · game mode") : ""}
             </span>
           </div>
         )}
@@ -140,28 +141,28 @@ export function Panel({ node }: { node: Node }) {
           </div>
           <div className={`tile ${tone(s.cpu, 75, 92)}`}>
             <b>{Math.round(s.cpu)}%</b>
-            <span>процесор</span>
+            <span>{L("процесор", "CPU")}</span>
           </div>
           <div className={`tile ${tone(s.cpuTemp, 82, 92)}`}>
             <b>{s.cpuTemp ?? "—"}°</b>
-            <span>процесор, °C</span>
+            <span>{L("процесор, °C", "CPU, °C")}</span>
           </div>
           <div className={`tile ${tone(s.gpu, 90, 99)}`}>
             <b>{s.gpu === null ? "—" : `${s.gpu}%`}</b>
-            <span>відеокарта</span>
+            <span>{L("відеокарта", "GPU")}</span>
           </div>
           <div className={`tile ${tone(s.gpuTemp, 82, 90)}`}>
             <b>{s.gpuTemp ?? "—"}°</b>
-            <span>відеокарта, °C</span>
+            <span>{L("відеокарта, °C", "GPU, °C")}</span>
           </div>
           <div className={`tile ${tone(s.ram, 85, 95)}`}>
             <b>{Math.round(s.ram)}%</b>
-            <span>пам'ять</span>
+            <span>{L("пам'ять", "memory")}</span>
           </div>
           {s.diskFree !== undefined && s.diskFree !== null && (
             <div className={`tile ${s.diskTotal ? tone(100 - (s.diskFree / s.diskTotal) * 100, 90, 96) : ""}`}>
               <b>{gb(s.diskFree)}</b>
-              <span>вільно на диску</span>
+              <span>{L("вільно на диску", "free on disk")}</span>
             </div>
           )}
           {s.netRx !== undefined && (
@@ -170,7 +171,7 @@ export function Panel({ node }: { node: Node }) {
                 ↓ {rate(s.netRx)}
                 <br />↑ {rate(s.netTx ?? 0)}
               </b>
-              <span>мережа</span>
+              <span>{L("мережа", "network")}</span>
             </div>
           )}
           {s.battery && (
@@ -178,32 +179,32 @@ export function Panel({ node }: { node: Node }) {
               <b>
                 {s.battery.percent}%{s.battery.charging ? " ⚡" : ""}
               </b>
-              <span>{s.battery.plugged ? "від мережі" : "від батареї"}</span>
+              <span>{s.battery.plugged ? L("від мережі", "plugged in") : L("від батареї", "on battery")}</span>
             </div>
           )}
         </div>
-        {s.fps === null && s.game && <p className="muted small">FPS видно, коли DelphEye на комп'ютері запущений з правами адміністратора і гра попереду.</p>}
+        {s.fps === null && s.game && <p className="muted small">{L("FPS видно, коли DelphEye на комп'ютері запущений з правами адміністратора і гра попереду.", "FPS shows when DelphEye runs with administrator rights on the computer and the game is in front.")}</p>}
       </section>
 
       {p && (
         <section className="card">
-          <h2>Захист</h2>
+          <h2>{L("Захист", "Protection")}</h2>
           {p.hit ? (
             <p className="state risk">
-              Тримає удар: {p.hit.name ?? "підозріла програма"}
-              {p.hit.action === "ransom" && !p.hit.paused ? " — не вдалося зупинити, відкрий «Захист» на комп'ютері" : " — зупинено"} · {ago(p.hit.at)}
+              {L("Тримає удар", "Holding off")}: {p.hit.name ?? L("підозріла програма", "a suspicious program")}
+              {p.hit.action === "ransom" && !p.hit.paused ? L(" — не вдалося зупинити, відкрий «Захист» на комп'ютері", " — could not stop it, open \u201cProtection\u201d on the computer") : L(" — зупинено", " — stopped")} · {ago(p.hit.at)}
             </p>
           ) : p.off.length ? (
-            <p className="state warn">Вимкнено: {p.off.map((o) => OFF_NAMES[o] ?? o).join(", ")}. Увімкнути можна в «Захисті» на комп'ютері.</p>
+            <p className="state warn">{L("Вимкнено", "Off")}: {p.off.map((o) => offNames()[o] ?? o).join(", ")}. {L("Увімкнути можна в «Захисті» на комп'ютері.", "It can be turned on in \u201cProtection\u201d on the computer.")}</p>
           ) : (
-            <p className="state ok">Усе працює: автоматичний захист, щит від шифрувальників, нагляд за USB і мережею.</p>
+            <p className="state ok">{L("Усе працює: автоматичний захист, щит від шифрувальників, нагляд за USB і мережею.", "All working: automatic protection, the ransomware shield, USB and network watch.")}</p>
           )}
         </section>
       )}
 
       {s.busy && (
         <section className="card">
-          <h2>Зараз навантажує</h2>
+          <h2>{L("Зараз навантажує", "Loading it now")}</h2>
           {busyNow.length ? (
             <ul className="busy">
               {busyNow.map((b) => (
@@ -215,7 +216,7 @@ export function Panel({ node }: { node: Node }) {
               ))}
             </ul>
           ) : (
-            <p className="muted">Нічого помітно не навантажує процесор.</p>
+            <p className="muted">{L("Нічого помітно не навантажує процесор.", "Nothing loads the CPU noticeably.")}</p>
           )}
         </section>
       )}
@@ -224,36 +225,36 @@ export function Panel({ node }: { node: Node }) {
 
       {s.gameModeAllowed !== undefined && (
         <section className="card">
-          <h2>Керування</h2>
+          <h2>{L("Керування", "Control")}</h2>
           <button className={`switch ${s.gameModeAllowed ? "on" : ""}`} disabled={busy} onClick={() => act("gamemode", !s.gameModeAllowed)}>
-            <span>Ігровий режим</span>
-            <small>{s.gameModeAllowed ? (s.gameMode ? "увімкнений зараз" : "вмикається сам у грі") : "вимкнено"}</small>
+            <span>{L("Ігровий режим", "Game mode")}</span>
+            <small>{s.gameModeAllowed ? (s.gameMode ? L("увімкнений зараз", "on now") : L("вмикається сам у грі", "turns on by itself in games")) : L("вимкнено", "off")}</small>
           </button>
           <div className="actions">
-            {(Object.keys(ACTIONS) as Action[]).map((a) => (
+            {(Object.keys(actions()) as Action[]).map((a) => (
               <button key={a} disabled={busy} className={asking === a ? "on" : ""} onClick={() => setAsking(asking === a ? null : a)}>
-                {ACTIONS[a].label}
+                {actions()[a].label}
               </button>
             ))}
           </div>
           <div className="actions">
-            {(Object.keys(POWER) as Power[]).map((a) => (
+            {(Object.keys(power()) as Power[]).map((a) => (
               <button key={a} disabled={busy} className={asking === a ? "on" : ""} onClick={() => setAsking(asking === a ? null : a)}>
-                {POWER[a].label}
+                {power()[a].label}
               </button>
             ))}
             <button disabled={busy} onClick={() => act("cancel-power")}>
-              Скасувати вимкнення
+              {L("Скасувати вимкнення", "Cancel the shutdown")}
             </button>
           </div>
           {asking && (
             <div className="confirm">
-              <p>{(asking in POWER ? POWER[asking as Power] : ACTIONS[asking as Action]).ask}</p>
+              <p>{(asking in power() ? power()[asking as Power] : actions()[asking as Action]).ask}</p>
               <div className="actions">
                 <button className="primary" disabled={busy} onClick={() => act(asking)}>
-                  {(asking in POWER ? POWER[asking as Power] : ACTIONS[asking as Action]).yes}
+                  {(asking in power() ? power()[asking as Power] : actions()[asking as Action]).yes}
                 </button>
-                <button onClick={() => setAsking(null)}>Скасувати</button>
+                <button onClick={() => setAsking(null)}>{L("Скасувати", "Cancel")}</button>
               </div>
             </div>
           )}
@@ -262,26 +263,26 @@ export function Panel({ node }: { node: Node }) {
       )}
 
       <section className="card">
-        <h2>Тривоги</h2>
+        <h2>{L("Тривоги", "Alarms")}</h2>
         {!groups.length ? (
-          <p className="muted">Тихо: жодних тривог.</p>
+          <p className="muted">{L("Тихо: жодних тривог.", "Quiet: no alarms.")}</p>
         ) : (
           <ul className="alerts">
             {shown.map(({ a, times: count }) => (
               <li key={a.id} className={a.level}>
-                <b>{a.title}</b>
-                <span>{a.body}</span>
-                <small className="muted">{count > 1 ? `${times(count)} · востаннє ${ago(a.at)}` : ago(a.at)}</small>
+                <b>{titleOf(a)}</b>
+                <span>{bodyOf(a)}</span>
+                <small className="muted">{count > 1 ? `${times(count)} · ${L("востаннє", "last")} ${ago(a.at)}` : ago(a.at)}</small>
               </li>
             ))}
           </ul>
         )}
         {groups.length > 5 && (
           <button className="ghost" onClick={() => setAllAlerts(!allAlerts)}>
-            {allAlerts ? "Згорнути" : `Показати всі (${groups.length})`}
+            {allAlerts ? L("Згорнути", "Fold") : L(`Показати всі (${groups.length})`, `Show all (${groups.length})`)}
           </button>
         )}
-        <p className="muted small">Нові тривоги приходять сповіщенням, поки застосунок відкритий або згорнутий нещодавно — без сервера, лише вдома.</p>
+        <p className="muted small">{L("Нові тривоги приходять сповіщенням, поки застосунок відкритий або згорнутий нещодавно — без сервера, лише вдома.", "New alarms arrive as notifications while the app is open or recently minimised — no server, only at home.")}</p>
       </section>
     </>
   );

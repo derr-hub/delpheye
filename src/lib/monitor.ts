@@ -218,7 +218,7 @@ export async function startMonitor() {
   }).catch((e) => console.error("stability listener failed", e));
   try {
     // Fill the charts with what was recorded before this page was opened.
-    const frames = await invoke<Frame[]>("monitor_history", { seconds: HISTORY });
+    const frames = (await invoke<Frame[] | null>("monitor_history", { seconds: HISTORY })) ?? [];
     let history: Record<string, number[]> = {};
     for (const frame of frames) history = remember(history, frame);
     useMonitor.setState((s) => ({ history: Object.keys(s.history).length ? s.history : history, frame: s.frame ?? frames[frames.length - 1] ?? null }));

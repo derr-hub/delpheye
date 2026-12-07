@@ -1,10 +1,26 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AddNode } from "./AddNode";
 import { checkNow, removeNode, useHub } from "./hub";
 import { Icon } from "./icons";
-import type { Node } from "./nodes";
+import { fingerprint, type Node } from "./nodes";
 import { Panel } from "./Panel";
 import { ServerPanel } from "./ServerPanel";
+import { L } from "./lang";
+
+/** How a device is reached: over the secure link (with the PC key's fingerprint, to compare with the PC's screen), or in the open. */
+function Secured({ node }: { node: Node }) {
+  const [fp, setFp] = useState<string | null>(null);
+  useEffect(() => {
+    if (node.key) fingerprint(node.key).then(setFp).catch(() => setFp(null));
+  }, [node.key]);
+  return node.key ? (
+    <p className="muted small" data-testid="secured">
+      🔒 {L("Захищений зв'язок (Noise, протокол v1). Ключ ПК:", "Secure link (Noise, protocol v1). PC key:")} <b>{fp ?? "…"}</b>
+    </p>
+  ) : (
+    <p className="muted small warn">{node.kind === "linux" ? L("Сервер поки що на звичайному зв'язку (з токеном).", "The server is on the plain link for now (with a token).") : L("Звичайний зв'язок: онови DelphEye на ПК до 0.10, і телефон перейде на захищений сам.", "Plain link: update DelphEye on the PC to 0.10 and the phone moves to the secure link by itself.")}</p>
+  );
+}
 
 /** Every paired PC and server; one opens into its full panel. */
 export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Node | null) => void }) {
@@ -18,13 +34,14 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
     return (
       <>
         <button className="ghost back" onClick={() => setOpen(null)}>
-          <Icon name="back" /> Усі пристрої
+          <Icon name="back" /> {L("Усі пристрої", "All devices")}
         </button>
-        {l?.forgotten && <p className="error">{open.name} забув цей телефон. Прибери його й під'єднай знову.</p>}
+        {l?.forgotten && <p className="error">{L(`${open.name} забув цей телефон. Прибери його й під'єднай знову.`, `${open.name} forgot this phone. Remove it and connect again.`)}</p>}
         {open.kind === "linux" ? <ServerPanel node={open} /> : <Panel node={open} />}
+        <Secured node={open} />
         {forgetting ? (
           <div className="confirm">
-            <p>Прибрати {open.name} з телефона? Щоб повернути, треба буде знову ввести код.</p>
+            <p>{L(`Прибрати ${open.name} з телефона? Щоб повернути, треба буде знову ввести код.`, `Remove ${open.name} from the phone? To bring it back you will enter the code again.`)}</p>
             <div className="actions">
               <button
                 className="primary"
@@ -34,14 +51,14 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
                   setOpen(null);
                 }}
               >
-                Так, прибрати
+                {L("Так, прибрати", "Yes, remove")}
               </button>
-              <button onClick={() => setForgetting(false)}>Ні</button>
+              <button onClick={() => setForgetting(false)}>{L("Ні", "No")}</button>
             </div>
           </div>
         ) : (
           <button className="ghost" onClick={() => setForgetting(true)}>
-            Прибрати цей пристрій з телефона
+            {L("Прибрати цей пристрій з телефона", "Remove this device from the phone")}
           </button>
         )}
       </>
@@ -59,21 +76,21 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
   const ago = (t?: number) => {
     if (!t) return "";
     const s2 = Math.round((Date.now() - t) / 1000);
-    return s2 < 10 ? "щойно" : s2 < 60 ? `${s2} с тому` : `${Math.round(s2 / 60)} хв тому`;
+    return s2 < 10 ? L("щойно", "just now") : s2 < 60 ? L(`${s2} с тому`, `${s2} s ago`) : L(`${Math.round(s2 / 60)} хв тому`, `${Math.round(s2 / 60)} min ago`);
   };
 
   return (
     <div className="screen">
       <section className="card">
         <div className="card-head">
-          <h2>Зв'язок</h2>
-          <button className="icon-btn" onClick={check} disabled={checking} aria-label="Перевірити зв'язок">
+          <h2>{L("Зв'язок", "Connection")}</h2>
+          <button className="icon-btn" onClick={check} disabled={checking} aria-label={L("Перевірити зв'язок", "Check the connection")}>
             <Icon name="network" />
           </button>
         </div>
-        <p className="muted small">{checking ? "Перевіряю всі пристрої й, якщо треба, шукаю їх у мережі…" : "Перевіряється сам: на зв'язку — раз на 15 с, а того, що замовк, шукаю за іншими адресами й щораз рідше, щоб не тратити батарею. Можна й зараз:"}</p>
+        <p className="muted small">{checking ? L("Перевіряю всі пристрої й, якщо треба, шукаю їх у мережі…", "Checking every device and, if needed, looking for them on the network…") : L("Перевіряється сам: на зв'язку — раз на 15 с, а того, що замовк, шукаю за іншими адресами й щораз рідше, щоб не тратити батарею. Можна й зараз:", "It checks itself: every 15 s while in touch; one that went quiet I look for at its other addresses, less and less often, to save the battery. Or now:")}</p>
         <button onClick={check} disabled={checking}>
-          {checking ? "Перевіряю…" : "Перевірити зв'язок"}
+          {checking ? L("Перевіряю…", "Checking…") : L("Перевірити зв'язок", "Check the connection")}
         </button>
       </section>
       {s.nodes.map((n) => {
@@ -89,15 +106,15 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
               <div style={{ flex: 1, minWidth: 0 }}>
                 <h2>{n.name}</h2>
                 <p className="muted small">
-                  {n.kind === "linux" ? "сервер" : "ПК"} · {n.host} · {!l ? "…" : l.forgotten ? "забув телефон" : l.lost ? "не на зв'язку" : `на зв'язку · ${ago(l.at)}`}
+                  {n.kind === "linux" ? L("сервер", "server") : L("ПК", "PC")} · {n.host} · {!l ? "…" : l.forgotten ? L("забув телефон", "forgot the phone") : l.lost ? L("не на зв'язку", "out of touch") : `${L("на зв'язку", "in touch")} · ${ago(l.at)}`}
                 </p>
               </div>
               <i className={l && !l.lost ? "dot on" : "dot"} />
             </div>
             {st && !l.lost && (
               <p className="small">
-                процесор {Math.round(st.cpu)}% · пам'ять {Math.round(st.ram)}%{st.cpuTemp ? ` · ${st.cpuTemp}°` : ""}
-                {disk !== null ? ` · диск ${Math.round(disk)}%` : ""}
+                {L("процесор", "CPU")} {Math.round(st.cpu)}% · {L("пам'ять", "memory")} {Math.round(st.ram)}%{st.cpuTemp ? ` · ${st.cpuTemp}°` : ""}
+                {disk !== null ? ` · ${L("диск", "disk")} ${Math.round(disk)}%` : ""}
                 {st.game?.name ? ` · 🎮 ${st.game.name}` : ""}
               </p>
             )}
@@ -108,7 +125,7 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
         <AddNode done={() => setAdding(false)} />
       ) : (
         <button className="primary" onClick={() => setAdding(true)}>
-          + Додати ПК чи сервер
+          + {L("Додати ПК чи сервер", "Add a PC or server")}
         </button>
       )}
     </div>

@@ -7,17 +7,23 @@ import { go, type Page } from "../lib/app";
 import { OPEN_KEY, TOGGLE_KEY, loadOverlay, placeOverlay, saveOverlay, spotOf, testOverlay, useOverlay } from "../lib/overlay";
 import { SpotPicker } from "../components/SpotPicker";
 import { loadGameMode, setGameMode, useGameMode } from "../lib/gamemode";
-import { readAll, saveWatcher, setAutostart, testNotification, unread, useWatcher, type Alert, type Kind } from "../lib/watcher";
+import { loadWatcher, readAll, saveWatcher, setAutostart, testNotification, unread, useWatcher, type Alert, type Kind, type KindInfo } from "../lib/watcher";
 
-/** The watcher's checks, by what they look after. */
-const GROUPS: [string, Kind[]][] = [
-  ["pc", ["heat", "disk", "crash"]],
-  ["security", ["threat", "autostart", "sensor"]],
-  ["network", ["device", "twin", "home"]],
-];
+/** Icons by the registry's icon names; a name this version does not know gets a plain bell. */
+const ICONS: Record<string, LucideIcon> = { phone: Smartphone, wifi: Wifi, cpu: Cpu, disk: HardDrive, rocket: Rocket, zap: Zap, shield: ShieldAlert, webcam: Webcam, package: PackageCheck, house: House, message: MessageCircle };
+const GROUP_ORDER = ["pc", "security", "network"];
 
-const ICON: Record<Kind, LucideIcon> = { device: Smartphone, twin: Wifi, heat: Cpu, disk: HardDrive, autostart: Rocket, crash: Zap, threat: ShieldAlert, sensor: Webcam, guard: ShieldAlert, updates: PackageCheck, home: House, message: MessageCircle };
-const PAGE: Record<Kind, Page> = { device: "wifi", twin: "wifi", heat: "monitoring", disk: "cleanup", autostart: "startup", crash: "monitoring", threat: "security", sensor: "privacy", guard: "security", updates: "updates", home: "home", message: "home" };
+const infoOf = (kinds: KindInfo[], id: string) => kinds.find((k) => k.id === id);
+const iconOf = (kinds: KindInfo[], id: string) => ICONS[infoOf(kinds, id)?.icon ?? ""] ?? BellRing;
+const pageOf = (kinds: KindInfo[], id: string) => (infoOf(kinds, id)?.page ?? "watcher") as Page;
+
+/** The watcher's checks that can be switched, by what they look after — straight from the core's registry. */
+function groupsOf(kinds: KindInfo[]): [string, Kind[]][] {
+  const groups = [...new Set([...GROUP_ORDER, ...kinds.map((k) => k.group)])];
+  return groups
+    .map((g) => [g, kinds.filter((k) => k.group === g && k.switchable).map((k) => k.id as Kind)] as [string, Kind[]])
+    .filter(([, ks]) => ks.length > 0);
+}
 const TONE = { info: "text-accent", warn: "text-warn", risk: "text-risk" } as const;
 
 function when(at: number, locale: string) {
@@ -26,8 +32,9 @@ function when(at: number, locale: string) {
 
 function Row({ a }: { a: Alert }) {
   const { t, i18n } = useTranslation();
+  const kinds = useWatcher((s) => s.kinds);
   // A kind this version does not know (from a newer one) still shows, with a plain bell.
-  const Icon = a.values.loginFailed ? ShieldAlert : (ICON[a.kind] ?? BellRing);
+  const Icon = a.values.loginFailed ? ShieldAlert : iconOf(kinds, a.kind);
   const raw = a.values as Record<string, string>;
   // Alerts worded in both languages show the one in use now.
   const uk = i18n.language.startsWith("uk");
@@ -43,7 +50,7 @@ function Row({ a }: { a: Alert }) {
       </div>
       <div className="shrink-0 text-right">
         <div className="num text-[0.6875rem] text-muted">{when(a.at, i18n.language.startsWith("uk") ? "uk-UA" : "en-US")}</div>
-        <button onClick={() => go(PAGE[a.kind] ?? "watcher")} className="mt-1 text-[0.6875rem] text-accent hover:underline">
+        <button onClick={() => go(pageOf(kinds, a.kind))} className="mt-1 text-[0.6875rem] text-accent hover:underline">
           {t("watcher.open")}
         </button>
       </div>
@@ -85,7 +92,7 @@ function GameModeCard() {
 
 export function Watcher() {
   const { t } = useTranslation();
-  const { settings, alerts, autostart } = useWatcher();
+  const { settings, alerts, autostart, kinds } = useWatcher();
   const count = unread(alerts);
   const overlay = useOverlay((s) => s.settings);
   const [all, setAll] = useState(false);
@@ -102,7 +109,16 @@ export function Watcher() {
     }
   }, [count]);
 
-  if (!settings) return null;
+  // Never a blank page: while the watcher's settings load (or if the core does not answer), say so.
+  if (!settings)
+    return (
+      <div className="grid place-items-center gap-3 py-16 text-center text-[0.8125rem] text-muted" data-testid="watcher-wait">
+        <p>{t("watcher.waiting")}</p>
+        <Button variant="quiet" onClick={() => void loadWatcher().catch(() => {})}>
+          {t("watcher.retry")}
+        </Button>
+      </div>
+    );
   const on = (k: Kind) => !settings.off.includes(k);
   const toggle = (k: Kind) => saveWatcher({ off: on(k) ? [...settings.off, k] : settings.off.filter((x) => x !== k) });
 
@@ -208,12 +224,12 @@ export function Watcher() {
         <div className="rounded-card border border-line bg-surface p-4">
           <h3 className="text-[0.8125rem] font-medium">{t("watcher.what")}</h3>
           <p className="mb-2 text-[0.6875rem] leading-relaxed text-muted">{t("watcher.whatLead")}</p>
-          {GROUPS.map(([group, kinds]) => (
+          {groupsOf(kinds).map(([group, list]) => (
             <div key={group} className="mt-2">
               <div className="px-1 pb-1 pt-2 text-[0.625rem] font-semibold uppercase tracking-wider text-muted">{t(`watcher.group.${group}`)}</div>
               <ul className="grid gap-0.5">
-                {kinds.map((k) => {
-                  const Icon = ICON[k] ?? BellRing;
+                {list.map((k) => {
+                  const Icon = iconOf(kinds, k);
                   return (
                     <li key={k} className="flex items-start gap-3 rounded-lg px-1 py-2 transition-colors hover:bg-raised/40">
                       <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">

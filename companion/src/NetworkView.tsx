@@ -3,19 +3,22 @@ import { isNew, mainPc, refreshHome, useHub, type Device } from "./hub";
 import { Icon, KIND_ICON } from "./icons";
 import { Measure } from "./Measure";
 import { call, why } from "./nodes";
-import { ago, KIND } from "./words";
+import { ago, kinds } from "./words";
+import { L } from "./lang";
 
 /** What a device is to this home, and what DelphEye then does about it. */
-export const TRUST: { id: string; label: string; does: string }[] = [
-  { id: "mine", label: "Моє", does: "Нічого не тривожить. Можна стежити й писати." },
-  { id: "family", label: "Сім'я", does: "Як твоє, але чиєсь інше." },
-  { id: "guest", label: "Гість", does: "Дозволено на кілька днів; потім скажу, якщо досі тут." },
-  { id: "stranger", label: "Чуже", does: "Щоразу, як з'явиться в мережі, — серйозна тривога." },
+export const trustKinds = (): { id: string; label: string; does: string }[] => [
+  { id: "mine", label: L("Моє", "Mine"), does: L("Нічого не тривожить. Можна стежити й писати.", "Nothing alarms. You can watch it and write to it.") },
+  { id: "family", label: L("Сім'я", "Family"), does: L("Як твоє, але чиєсь інше.", "Like yours, but someone else's.") },
+  { id: "guest", label: L("Гість", "Guest"), does: L("Дозволено на кілька днів; потім скажу, якщо досі тут.", "Allowed for a few days; I will say if it is still here after.") },
+  { id: "stranger", label: L("Чуже", "Stranger"), does: L("Щоразу, як з'явиться в мережі, — серйозна тривога.", "A serious alarm every time it shows up on the network.") },
 ];
 
-const label = (d: Device) => d.name || d.maker || (KIND[d.kind] ?? KIND.unknown)[1];
+const label = (d: Device) => d.name || d.maker || (kinds()[d.kind] ?? kinds().unknown)[1];
 /** Devices that wait for the person to say whose they are (this PC and the router never ask). */
-export const unsorted = (list: Device[]) => list.filter((d) => !d.trust && !d.thisPc && !d.gateway);
+/** The network's own router. A phone sharing its internet (a hotspot) is that network's gateway, but still a phone. */
+export const isRouter = (d: Device) => d.gateway && d.kind === "router";
+export const unsorted = (list: Device[]) => list.filter((d) => !d.trust && !d.thisPc && !isRouter(d));
 
 /** The first setup (and later, new devices): one device at a time — whose is it? */
 export function Sorter({ done }: { done?: () => void }) {
@@ -33,9 +36,9 @@ export function Sorter({ done }: { done?: () => void }) {
         <div className="dev-icon mine">
           <Icon name="check" />
         </div>
-        <h2>Усі пристрої розібрано</h2>
-        <p className="muted small">Нові з'являтимуться тут самі — DelphEye спитає про кожен.</p>
-        {done && <button onClick={done}>Готово</button>}
+        <h2>{L("Усі пристрої розібрано", "Every device is sorted")}</h2>
+        <p className="muted small">{L("Нові з'являтимуться тут самі — DelphEye спитає про кожен.", "New ones will show up here — DelphEye will ask about each.")}</p>
+        {done && <button onClick={done}>{L("Готово", "Done")}</button>}
       </section>
     );
   }
@@ -50,33 +53,33 @@ export function Sorter({ done }: { done?: () => void }) {
   };
   return (
     <section className="card sorter" key={d.mac} data-testid="sorter">
-      <p className="muted small">Розбери свою мережу · лишилось {left.length}</p>
+      <p className="muted small">{L("Розбери свою мережу · лишилось", "Sort your network · left:")} {left.length}</p>
       <div className="dev-icon">
         <Icon name={KIND_ICON[d.kind] ?? "unknown"} />
       </div>
       <h2>{label(d)}</h2>
       <p className="muted small">
-        {(KIND[d.kind] ?? KIND.unknown)[1]} · {d.ip}
-        {d.maker ? ` · ймовірно ${d.maker}` : ""}
-        {d.randomMac ? " · приватна адреса (телефон чи ноутбук)" : ""} · уперше {ago(d.firstSeen)}
+        {(kinds()[d.kind] ?? kinds().unknown)[1]} · {d.ip}
+        {d.maker ? ` · ${L("ймовірно", "probably")} ${d.maker}` : ""}
+        {d.randomMac ? L(" · приватна адреса (телефон чи ноутбук)", " · private address (a phone or laptop)") : ""} · {L("уперше", "first seen")} {ago(d.firstSeen)}
       </p>
-      <p>Це твоє?</p>
+      <p>{L("Це твоє?", "Is this yours?")}</p>
       <div className="choices">
-        {TRUST.map((t) => (
+        {trustKinds().map((t) => (
           <button key={t.id} disabled={busy} onClick={() => mark(t.id)} className={t.id === "stranger" ? "danger" : ""}>
             {t.label}
           </button>
         ))}
       </div>
-      <div className="seg" aria-label="Скільки днів гостю">
+      <div className="seg" aria-label={L("Скільки днів гостю", "How many days for the guest")}>
         {[1, 3, 7, 30].map((n) => (
           <button key={n} className={days === n ? "on guest" : ""} onClick={() => setDays(n)}>
-            гість на {n} дн.
+            {L(`гість на ${n} дн.`, `guest for ${n} d`)}
           </button>
         ))}
       </div>
       <button className="ghost" onClick={() => setSkipped([...skipped, d.mac])}>
-        Не знаю — пізніше
+        {L("Не знаю — пізніше", "Not sure — later")}
       </button>
       <div className="progress-dots">
         {list.slice(0, 24).map((x) => (
@@ -118,9 +121,9 @@ export function NetworkView() {
     try {
       const r = await call<{ to: string }>(pc, "/home/message", { mac: d.mac, text });
       setText("");
-      setSaid(`Надіслано на ${r.to} — прийде сповіщенням.`);
+      setSaid(L(`Надіслано на ${r.to} — прийде сповіщенням.`, `Sent to ${r.to} — it arrives as a notification.`));
     } catch (e) {
-      setSaid(String(e).includes("no-app") ? "На цьому пристрої немає застосунку DelphEye — повідомлення не дійде." : why(e));
+      setSaid(String(e).includes("no-app") ? L("На цьому пристрої немає застосунку DelphEye — повідомлення не дійде.", "This device has no DelphEye app — the message will not arrive.") : why(e));
     }
   };
 
@@ -128,7 +131,7 @@ export function NetworkView() {
     return (
       <div className="screen">
         <button className="back ghost" onClick={() => setCompass(false)}>
-          <Icon name="back" /> До мережі
+          <Icon name="back" /> {L("До мережі", "To the network")}
         </button>
         <Measure />
       </div>
@@ -137,7 +140,7 @@ export function NetworkView() {
     return (
       <div className="screen">
         <button className="back ghost" onClick={() => setSorting(false)}>
-          <Icon name="back" /> До мережі
+          <Icon name="back" /> {L("До мережі", "To the network")}
         </button>
         <Sorter done={() => setSorting(false)} />
       </div>
@@ -146,12 +149,12 @@ export function NetworkView() {
   const all = h?.devices ?? [];
   const todo = unsorted(all);
   const groups: [string, Device[]][] = [
-    ["Цей ПК і роутер", all.filter((d) => d.thisPc || d.gateway)],
-    ["Не розібрані", todo],
-    ["Моє", all.filter((d) => d.trust === "mine" && !d.thisPc && !d.gateway)],
-    ["Сім'я", all.filter((d) => d.trust === "family")],
-    ["Гості", all.filter((d) => d.trust === "guest")],
-    ["Чужі", all.filter((d) => d.trust === "stranger")],
+    [L("Цей ПК і роутер", "This PC and the router"), all.filter((d) => d.thisPc || isRouter(d))],
+    [L("Не розібрані", "Not sorted"), todo],
+    [L("Моє", "Mine"), all.filter((d) => d.trust === "mine" && !d.thisPc && !isRouter(d))],
+    [L("Сім'я", "Family"), all.filter((d) => d.trust === "family")],
+    [L("Гості", "Guests"), all.filter((d) => d.trust === "guest")],
+    [L("Чужі", "Strangers"), all.filter((d) => d.trust === "stranger")],
   ];
 
   const row = (d: Device) => {
@@ -174,64 +177,64 @@ export function NetworkView() {
           <span className="what">
             <b>{label(d)}</b>
             <small className="muted">
-              {d.thisPc ? "цей ПК" : (KIND[d.kind] ?? KIND.unknown)[1]} · {[d.ip, ...(d.also ?? [])].join(" · ")}
-              {d.app ? " · з DelphEye" : ""}
-              {d.watched ? " · під наглядом" : ""}
-              {guestLeft !== null ? (guestLeft > 0 ? ` · ще ${guestLeft} дн.` : " · час скінчився") : ""}
+              {d.thisPc ? L("цей ПК", "this PC") : (kinds()[d.kind] ?? kinds().unknown)[1]} · {[d.ip, ...(d.also ?? [])].join(" · ")}
+              {d.app ? L(" · з DelphEye", " · with DelphEye") : ""}
+              {d.watched ? L(" · під наглядом", " · watched") : ""}
+              {guestLeft !== null ? (guestLeft > 0 ? L(` · ще ${guestLeft} дн.`, ` · ${guestLeft} d left`) : L(" · час скінчився", " · time is up")) : ""}
             </small>
           </span>
-          {d.trust === "stranger" ? <span className="badge risk">чуже</span> : fresh ? <span className="badge">новий</span> : <span />}
+          {d.trust === "stranger" ? <span className="badge risk">{L("чуже", "stranger")}</span> : fresh ? <span className="badge">{L("новий", "new")}</span> : <span />}
           <i className={d.online ? "dot on" : "dot"} />
         </button>
         {open && (
           <div className="sheet">
             <p className="muted small">
               {d.mac}
-              {d.randomMac ? " · приватна адреса — так роблять телефони й ноутбуки" : ""}
-              {d.maker ? ` · ймовірно ${d.maker}` : ""} · уперше {ago(d.firstSeen)}
-              {d.ports.length ? ` · відкриті порти: ${d.ports.join(", ")}` : ""}
-              {d.by ? ` · бачить ${d.by}` : ""}
+              {d.randomMac ? L(" · приватна адреса — так роблять телефони й ноутбуки", " · private address — phones and laptops do this") : ""}
+              {d.maker ? ` · ${L("ймовірно", "probably")} ${d.maker}` : ""} · {L("уперше", "first seen")} {ago(d.firstSeen)}
+              {d.ports.length ? ` · ${L("відкриті порти", "open ports")}: ${d.ports.join(", ")}` : ""}
+              {d.by ? ` · ${L("бачить", "seen by")} ${d.by}` : ""}
             </p>
             {pc && !d.thisPc && (
               <>
-                {!d.gateway && (
+                {!isRouter(d) && (
                   <>
                     <div className="seg">
-                      {TRUST.map((t) => (
+                      {trustKinds().map((t) => (
                         <button key={t.id} className={d.trust === t.id ? `on ${t.id}` : ""} onClick={() => mark(d, { trust: d.trust === t.id ? "" : t.id, days: t.id === "guest" ? 3 : undefined })}>
                           {t.label}
                         </button>
                       ))}
                     </div>
-                    <p className="muted small">{TRUST.find((t) => t.id === d.trust)?.does ?? "Ще не сказано, чиє це. Обери вище — від цього залежить, що DelphEye робитиме."}</p>
+                    <p className="muted small">{trustKinds().find((t) => t.id === d.trust)?.does ?? L("Ще не сказано, чиє це. Обери вище — від цього залежить, що DelphEye робитиме.", "Not said yet whose it is. Choose above — what DelphEye does depends on it.")}</p>
                   </>
                 )}
                 <button className={`switch ${d.watched ? "on" : ""}`} onClick={() => mark(d, { watched: !d.watched })}>
                   <span>
-                    Стежити
+                    {L("Стежити", "Watch")}
                     <br />
-                    <small>{d.watched ? "скажу, якщо зникне на 3 хв" : "якщо має бути завжди увімкнене"}</small>
+                    <small>{d.watched ? L("скажу, якщо зникне на 3 хв", "I will say if it is gone for 3 min") : L("якщо має бути завжди увімкнене", "if it should always be on")}</small>
                   </span>
                 </button>
                 <div className="actions">
-                  <input value={name} placeholder="Своя назва" onChange={(e) => setName(e.target.value)} />
-                  <button onClick={() => mark(d, { name })}>Назвати</button>
+                  <input value={name} placeholder={L("Своя назва", "Your own name")} onChange={(e) => setName(e.target.value)} />
+                  <button onClick={() => mark(d, { name })}>{L("Назвати", "Name it")}</button>
                 </div>
-                {!d.gateway && (
+                {!isRouter(d) && (
                   <div className="confirm">
                     <p>
-                      <b>Написати</b>
+                      <b>{L("Написати", "Write")}</b>
                     </p>
                     {d.app ? (
                       <div className="actions">
-                        <input value={text} placeholder="Напр.: «Це твій телефон?»" onChange={(e) => setText(e.target.value)} />
+                        <input value={text} placeholder={L("Напр.: «Це твій телефон?»", "E.g.: \u201cIs this your phone?\u201d")} onChange={(e) => setText(e.target.value)} />
                         <button className="primary" disabled={!text.trim()} onClick={() => send(d)}>
-                          Надіслати
+                          {L("Надіслати", "Send")}
                         </button>
                       </div>
                     ) : (
                       <p className="muted small">
-                        Тут немає застосунку DelphEye, а Android і iPhone не приймають повідомлень із мережі (це захист). Щоб дізнатися, чий пристрій, хай власник відкриє на ньому адресу й сам напише назву: <b>{`http://${pc.host}:${pc.port}/me`}</b>
+                        {L("Тут немає застосунку DelphEye, а Android і iPhone не приймають повідомлень із мережі (це захист). Щоб дізнатися, чий пристрій, хай власник відкриє на ньому адресу й сам напише назву:", "There is no DelphEye app here, and Android and iPhone do not take messages from the network (that is a safeguard). To learn whose device it is, let its owner open this address on it and type a name:")} <b>{`http://${pc.host}:${pc.port}/me`}</b>
                       </p>
                     )}
                   </div>
@@ -249,22 +252,22 @@ export function NetworkView() {
     <div className="screen">
       {pc && todo.length > 0 && (
         <section className="card hero check">
-          <p className="greet">Розбери свою мережу</p>
-          <h2>{todo.length === 1 ? "1 пристрій чекає" : `${todo.length} пристроїв чекають`}</h2>
-          <p className="muted small">Скажи, що твоє, що сім'ї, хто гість, а що чуже, — і DelphEye поводитиметься з кожним по-своєму.</p>
+          <p className="greet">{L("Розбери свою мережу", "Sort your network")}</p>
+          <h2>{todo.length === 1 ? L("1 пристрій чекає", "1 device is waiting") : L(`${todo.length} пристроїв чекають`, `${todo.length} devices are waiting`)}</h2>
+          <p className="muted small">{L("Скажи, що твоє, що сім'ї, хто гість, а що чуже, — і DelphEye поводитиметься з кожним по-своєму.", "Say what is yours, what is family's, who is a guest and what is a stranger — and DelphEye treats each its own way.")}</p>
           <button className="primary" onClick={() => setSorting(true)}>
-            Почати
+            {L("Почати", "Start")}
           </button>
         </section>
       )}
 
       <section className="card">
         <div className="card-head">
-          <h2>Хто в мережі</h2>
-          <span className="muted small">{h ? `${all.filter((d) => d.online).length} на зв'язку` : ""}</span>
+          <h2>{L("Хто в мережі", "Who is on the network")}</h2>
+          <span className="muted small">{h ? `${all.filter((d) => d.online).length} ${L("на зв'язку", "online")}` : ""}</span>
         </div>
         {!h ? (
-          <p className="muted">{pc ? "Дивлюся…" : "Мережу бачить ПК з DelphEye або сервер з агентом — під'єднай хоча б один."}</p>
+          <p className="muted">{pc ? L("Дивлюся…", "Looking…") : L("Мережу бачить ПК з DelphEye або сервер з агентом — під'єднай хоча б один.", "A PC with DelphEye or a server with the agent sees the network — connect at least one.")}</p>
         ) : (
           groups
             .filter(([, l]) => l.length)
@@ -280,27 +283,27 @@ export function NetworkView() {
       {h && pc && (
         <section className="card">
           <div className="card-head">
-            <h2>Вартовий мережі</h2>
+            <h2>{L("Вартовий мережі", "Network guard")}</h2>
             <Icon name="shield" />
           </div>
           <ul className="guard">
-            <li>Підміна роутера (так підслуховують мережу) — стежу.</li>
-            <li>Роутер, інтернет і DNS — щохвилини, кожна мережа окремо.</li>
-            <li className={h.canary && h.canaryPorts.length ? "" : "warn"}>Пастка для сканерів — {h.canary && h.canaryPorts.length ? `працює (порти ${h.canaryPorts.join(", ")})` : "вимкнена"}.</li>
-            <li className={h.upnp?.length ? "warn" : ""}>Двері в інтернет через UPnP — {h.upnp === null ? "у роутері вимкнено (добре)" : h.upnp.length ? `відчинено: ${h.upnp.length}` : "жодних"}.</li>
-            <li className={h.signins ? "" : "warn"}>Підбір пароля до ПК — {h.signins ? "стежу" : "видно лише з правами адміністратора на ПК"}.</li>
-            <li>Чужі — тривога щоразу, як з'являться; гості — коли скінчиться їхній час.</li>
+            <li>{L("Підміна роутера (так підслуховують мережу) — стежу.", "A swapped router (how networks are eavesdropped) — watching.")}</li>
+            <li>{L("Роутер, інтернет і DNS — щохвилини, кожна мережа окремо.", "Router, internet and DNS — every minute, each network on its own.")}</li>
+            <li className={h.canary && h.canaryPorts.length ? "" : "warn"}>{L("Пастка для сканерів", "Scanner trap")} — {h.canary && h.canaryPorts.length ? L(`працює (порти ${h.canaryPorts.join(", ")})`, `on (ports ${h.canaryPorts.join(", ")})`) : L("вимкнена", "off")}.</li>
+            <li className={h.upnp?.length ? "warn" : ""}>{L("Двері в інтернет через UPnP", "Doors to the internet via UPnP")} — {h.upnp === null ? L("у роутері вимкнено (добре)", "off in the router (good)") : h.upnp.length ? L(`відчинено: ${h.upnp.length}`, `open: ${h.upnp.length}`) : L("жодних", "none")}.</li>
+            <li className={h.signins ? "" : "warn"}>{L("Підбір пароля до ПК", "Password guessing on the PC")} — {h.signins ? L("стежу", "watching") : L("видно лише з правами адміністратора на ПК", "seen only with administrator rights on the PC")}.</li>
+            <li>{L("Чужі — тривога щоразу, як з'являться; гості — коли скінчиться їхній час.", "Strangers — an alarm every time they show up; guests — when their time runs out.")}</li>
           </ul>
         </section>
       )}
 
       <section className="card">
         <div className="card-head">
-          <h2>Компас до роутера</h2>
+          <h2>{L("Компас до роутера", "Compass to the router")}</h2>
           <Icon name="compass" />
         </div>
-        <p className="muted small">Знайти, з якого боку роутер і де Wi-Fi слабшає.</p>
-        <button onClick={() => setCompass(true)}>Відкрити компас</button>
+        <p className="muted small">{L("Знайти, з якого боку роутер і де Wi-Fi слабшає.", "Find which way the router is and where Wi-Fi gets weaker.")}</p>
+        <button onClick={() => setCompass(true)}>{L("Відкрити компас", "Open the compass")}</button>
       </section>
     </div>
   );

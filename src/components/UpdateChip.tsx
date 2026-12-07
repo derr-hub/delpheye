@@ -7,7 +7,7 @@ import { checkForUpdate, installUpdate, later, notesFor, useUpdate } from "../li
 import { Button, Modal } from "./ui";
 
 /** The version at the foot of the navigation; it turns into an invitation when a newer release exists. */
-export function UpdateChip() {
+export function UpdateChip({ compact = false }: { compact?: boolean }) {
   const { t, i18n } = useTranslation();
   const version = useApp((s) => s.status?.version);
   const { phase, version: next, notes, progress, error, ask } = useUpdate();
@@ -29,12 +29,13 @@ export function UpdateChip() {
             exit={{ opacity: 0 }}
             onClick={() => setOpen(true)}
             data-testid="update-available"
-            className="reveal mb-2 flex w-full items-center gap-2 rounded-lg bg-accent/10 px-3 py-2 text-left text-[0.75rem] text-accent hover:bg-accent/15"
+            title={compact ? t("update.available", { version: next }) : undefined}
+            className={`reveal mb-2 flex w-full items-center gap-2 rounded-lg bg-accent/10 py-2 text-left text-[0.75rem] text-accent hover:bg-accent/15 ${compact ? "justify-center px-0" : "px-3"}`}
           >
             <ArrowUpCircle size={15} />
-            <span className="min-w-0 flex-1 truncate">{t("update.available", { version: next })}</span>
+            {!compact && <span className="min-w-0 flex-1 truncate">{t("update.available", { version: next })}</span>}
           </motion.button>
-        ) : (
+        ) : compact ? null : (
           <div key="version" className="mb-2 flex items-center">
           <motion.button
             key="version"

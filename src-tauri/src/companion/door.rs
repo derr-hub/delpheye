@@ -160,7 +160,7 @@ pub fn allow() -> Result<(), String> {
     let netsh = "netsh advfirewall firewall";
     let args = format!(
         "/c {netsh} delete rule name=\"{RULE}\" >nul 2>&1 & {netsh} add rule name=\"{RULE}\" dir=in action=allow protocol=TCP localport={},{} profile=private,domain program=\"{exe}\" enable=yes",
-        super::PORT,
+        super::PORT(),
         // The home guard's doors no one uses: a knock on them from the home network is a scan.
         crate::home::guard::CANARY.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",")
     );

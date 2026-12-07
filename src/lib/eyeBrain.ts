@@ -8,7 +8,7 @@ import "./games";
 import "./space";
 
 const t = (k: string, v?: Record<string, unknown>) => i18n.t(`eye.${k}`, v ?? {}) as string;
-const gb = (b: number) => `${(b / 1_073_741_824).toFixed(1)} ГБ`;
+const gb = (b: number) => `${(b / 1_073_741_824).toFixed(1)} ${i18n.language.startsWith("uk") ? "ГБ" : "GB"}`;
 
 export interface Note {
   id: number;

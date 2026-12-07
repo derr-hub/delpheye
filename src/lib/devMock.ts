@@ -1,12 +1,13 @@
 // Dev-only: simulated metrics so the UI can be previewed in a plain browser.
 // Never loaded inside the real app (see main.tsx). All numbers here are fake.
-import { mockIPC } from "@tauri-apps/api/mocks";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import type { Snapshot, SystemInfo } from "./metrics";
 
 const GB = 1024 ** 3;
 
 export function installDevMock() {
+  mockWindows("main");
   mockIPC(
     (cmd) => {
       if (cmd === "app_status") return { elevated: false, sandbox: true, version: "preview" };

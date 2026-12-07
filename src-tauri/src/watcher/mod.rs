@@ -23,7 +23,9 @@ use crate::journal::Journal;
 #[cfg(test)]
 pub const KINDS: [&str; 8] = ["device", "twin", "heat", "disk", "autostart", "crash", "threat", "sensor"];
 
+/// The interface's copy of this type is generated from here (`cargo test`): src/bindings/WatcherSettings.ts.
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "WatcherSettings", export_to = "../../src/bindings/"))]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub enabled: bool,
@@ -416,7 +418,53 @@ pub fn show_main(app: &AppHandle) {
 
 /// Puts the watcher's checks on DelphEye's one schedule: alert checks are light and always run; reading the
 /// crash records and the malware hiding places is heavy and waits out a game or a battery.
+/// The first network part of an address list ("192.168.50.1, 8.8.8.8" → "192.168.50").
+fn subnet(list: &str) -> String {
+    let first = list.split(',').next().unwrap_or("").trim();
+    first.rsplit_once('.').map(|(net, _)| net.to_string()).unwrap_or_default()
+}
+
+/// Once, after 0.9 arrives: alerts older versions raised by mistake are taken out of the history (and so off
+/// the phone). A "DNS change" that was really a move between two networks (a hotspot, then home), and a "new
+/// device" that was the router itself, answering at the network's first or last address.
+fn tidy_false_alerts(j: &Journal) -> usize {
+    if kv_get(j, "tidy:0.9").is_some() {
+        return 0;
+    }
+    let rows: Vec<(i64, String, String)> = j
+        .with(|db| {
+            let mut st = db.prepare("SELECT id, kind, values_json FROM watcher_alerts WHERE kind IN ('home', 'device')")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.flatten().collect();
+            Ok(rows)
+        })
+        .unwrap_or_default();
+    let wrong: Vec<i64> = rows
+        .into_iter()
+        .filter(|(_, kind, json)| {
+            let v: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+            let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            match kind.as_str() {
+                "home" => s("event") == "dns" && !s("was").is_empty() && subnet(&s("was")) != subnet(&s("now")),
+                _ => {
+                    let ip = s("ip");
+                    v.get("loginFailed").is_none() && (ip.ends_with(".1") || ip.ends_with(".254"))
+                }
+            }
+        })
+        .map(|(id, _, _)| id)
+        .collect();
+    for id in &wrong {
+        let _ = j.with(|db| db.execute("DELETE FROM watcher_alerts WHERE id = ?1", params![id]).map(|_| ()));
+    }
+    kv_set_raw(j, "tidy:0.9", "1");
+    wrong.len()
+}
+
 pub fn start(app: AppHandle) {
+    let tidied = tidy_false_alerts(&app.state::<Journal>());
+    if tidied > 0 {
+        crate::errlog::write("watcher", &format!("took {tidied} mistaken alerts out of the history"));
+    }
     {
         let s = load_settings(&app.state::<Journal>());
         *app.state::<WatcherState>().settings.lock().unwrap() = s;
@@ -469,6 +517,50 @@ pub fn start(app: AppHandle) {
             weekly(app);
         }
     });
+}
+
+// ───────────────────────── the kinds of alert ─────────────────────────
+
+/// One kind of alert, as everyone who shows alerts knows it.
+#[derive(Serialize, Clone, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "../../src/bindings/"))]
+#[serde(rename_all = "camelCase")]
+pub struct KindInfo {
+    pub id: &'static str,
+    /// Where the Watcher lists its switch: "pc", "security", "network".
+    pub group: &'static str,
+    /// The page "Open" leads to.
+    pub page: &'static str,
+    /// The interface's icon for it.
+    pub icon: &'static str,
+    /// Whether the person can switch it off in the Watcher.
+    pub switchable: bool,
+}
+
+const fn kind(id: &'static str, group: &'static str, page: &'static str, icon: &'static str, switchable: bool) -> KindInfo {
+    KindInfo { id, group, page, icon, switchable }
+}
+
+/// Every kind of alert DelphEye raises, in one place. The Watcher page, the phone and the Eye take them from
+/// here; a kind missing here fails the tests (see below), so a new one can no longer surprise the interface.
+pub const ALERT_KINDS: &[KindInfo] = &[
+    kind("heat", "pc", "monitoring", "cpu", true),
+    kind("disk", "pc", "cleanup", "disk", true),
+    kind("crash", "pc", "monitoring", "zap", true),
+    kind("updates", "pc", "updates", "package", false),
+    kind("threat", "security", "security", "shield", true),
+    kind("autostart", "security", "startup", "rocket", true),
+    kind("sensor", "security", "privacy", "webcam", true),
+    kind("guard", "security", "security", "shield", false),
+    kind("device", "network", "home", "phone", true),
+    kind("twin", "network", "wifi", "wifi", true),
+    kind("home", "network", "home", "house", true),
+    kind("message", "network", "home", "message", false),
+];
+
+#[tauri::command]
+pub fn watcher_kinds() -> Vec<KindInfo> {
+    ALERT_KINDS.to_vec()
 }
 
 // ───────────────────────── commands ─────────────────────────
@@ -551,6 +643,67 @@ pub fn watcher_autostart(enable: Option<bool>) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every raise call anywhere in the core names a kind of the registry, and every kind is worded.
+    #[test]
+    fn every_raised_kind_is_registered_and_worded() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(std::fs::read_to_string(&p).unwrap_or_default());
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let mut raised = std::collections::BTreeSet::new();
+        for f in &files {
+            for part in f.split("raise(").skip(1) {
+                let rest = part.trim_start_matches(['&', ' ']).trim_start_matches("app").trim_start_matches([',', ' ', '\n', '\r']);
+                if let Some(q) = rest.strip_prefix('"') {
+                    if let Some(end) = q.find('"') {
+                        // Only a plain kind name counts (this test's own text has `raise(` too).
+                        let k = &q[..end];
+                        if !k.is_empty() && k.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                            raised.insert(k.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        assert!(raised.len() >= 10, "found {raised:?}");
+        let ids: Vec<&str> = ALERT_KINDS.iter().map(|k| k.id).collect();
+        for r in &raised {
+            assert!(ids.contains(&r.as_str()), "alert kind \"{r}\" is raised but not in watcher::ALERT_KINDS");
+        }
+        // Each kind has its own wording (not the plain fallback), in both languages.
+        let v = serde_json::json!({ "title": "t", "body": "b", "titleUk": "t", "bodyUk": "b", "titleEn": "t", "bodyEn": "b", "from": "f", "text": "x", "name": "n" });
+        for k in ALERT_KINDS {
+            for lang in ["uk", "en"] {
+                assert_ne!(text::render(lang, k.id, &v).0, "DelphEye", "kind {} has no {lang} wording", k.id);
+            }
+        }
+    }
+
+    #[test]
+    fn mistaken_alerts_are_tidied_once() {
+        let j = Journal::in_memory();
+        let add = |kind: &str, v: Value| {
+            j.with(|db| db.execute("INSERT INTO watcher_alerts (at, kind, level, values_json) VALUES (1, ?1, 'warn', ?2)", params![kind, v.to_string()]).map(|_| ())).unwrap();
+        };
+        add("home", json!({ "event": "dns", "was": "10.210.191.254", "now": "192.168.50.1" }));
+        add("home", json!({ "event": "dns", "was": "192.168.50.1", "now": "192.168.50.77" }));
+        add("device", json!({ "name": "RT-AX52", "ip": "192.168.50.1" }));
+        add("device", json!({ "name": "phone", "ip": "192.168.50.101" }));
+        assert_eq!(tidy_false_alerts(&j), 2);
+        let left: i64 = j.with(|db| db.query_row("SELECT COUNT(*) FROM watcher_alerts", [], |r| r.get(0))).unwrap();
+        assert_eq!(left, 2);
+        add("device", json!({ "ip": "192.168.50.1" }));
+        assert_eq!(tidy_false_alerts(&j), 0, "only once");
+    }
 
     #[test]
     fn settings_round_trip() {

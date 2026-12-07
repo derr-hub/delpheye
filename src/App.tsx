@@ -16,7 +16,7 @@ import { loadDrives, startDiskEvents } from "./lib/disk";
 import { startLeftoversEvents } from "./lib/leftovers";
 import { startMonitor } from "./lib/monitor";
 import { startMetrics } from "./lib/metrics";
-import { checkForUpdate } from "./lib/update";
+import { checkForUpdate, startUpdateSchedule } from "./lib/update";
 import { Cleanup } from "./pages/Cleanup";
 import { Disk } from "./pages/Disk";
 import { Leftovers } from "./pages/Leftovers";
@@ -191,6 +191,8 @@ function App() {
     // A quiet look for a newer release, at most once a day.
     // At every start: a newer release is offered in the middle of the window.
     window.setTimeout(() => checkForUpdate(true, true), 4000);
+    // And every day at 9:00 — or right after waking, if the PC slept through it.
+    startUpdateSchedule();
   }, []);
 
   /** The new heading flies from where its name was clicked to its own place, in a straight line. */

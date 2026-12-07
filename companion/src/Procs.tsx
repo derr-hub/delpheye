@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { call, why, type Node } from "./nodes";
 import { mb } from "./words";
+import { L } from "./lang";
 
 interface Proc {
   pid: number;
@@ -33,7 +34,7 @@ export function Procs({ node }: { node: Node }) {
     setSaid(null);
     try {
       await call(node, "/act", { action: "end", pid: p.pid, start: p.start });
-      setSaid({ text: `${p.name} завершено.` });
+      setSaid({ text: L(`${p.name} завершено.`, `${p.name} ended.`) });
       await load();
     } catch (e) {
       setSaid({ text: why(e), bad: true });
@@ -52,13 +53,13 @@ export function Procs({ node }: { node: Node }) {
           if (!open) void load();
         }}
       >
-        <span>Що працює</span>
-        <small>{open ? "сховати" : "показати"}</small>
+        <span>{L("Що працює", "What is running")}</span>
+        <small>{open ? L("сховати", "hide") : L("показати", "show")}</small>
       </button>
       {open && (
         <>
           {!list ? (
-            <p className="muted">Читаю…</p>
+            <p className="muted">{L("Читаю…", "Reading…")}</p>
           ) : (
             <ul className="busy">
               {list.slice(0, 25).map((p) => (
@@ -75,17 +76,17 @@ export function Procs({ node }: { node: Node }) {
           )}
           {asking && (
             <div className="confirm">
-              <p>Завершити {asking.title || asking.name}? Незбережене в ньому пропаде.</p>
+              <p>{L(`Завершити ${asking.title || asking.name}? Незбережене в ньому пропаде.`, `End ${asking.title || asking.name}? Anything unsaved in it is lost.`)}</p>
               <div className="actions">
                 <button className="primary" disabled={busy} onClick={() => end(asking)}>
-                  Так, завершити
+                  {L("Так, завершити", "Yes, end it")}
                 </button>
-                <button onClick={() => setAsking(null)}>Ні</button>
+                <button onClick={() => setAsking(null)}>{L("Ні", "No")}</button>
               </div>
             </div>
           )}
           <button className="ghost" onClick={load}>
-            Оновити
+            {L("Оновити", "Refresh")}
           </button>
         </>
       )}

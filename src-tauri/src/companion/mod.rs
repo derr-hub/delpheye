@@ -9,6 +9,12 @@
 //! in front) and for new alerts. The pairing is kept in Windows' Credential Manager, so DelphEye listens again
 //! after a restart and the phone does not have to pair anew; "Unpair" forgets it.
 //!
+//! Since 0.10 every request from a phone goes over DelphEye's secure link (the `link` crate: Noise IK, one
+//! handshake per request, the protocol's version on the wire). The PC has one static key for good; the phone
+//! learns it from the QR code, or with the 6-digit code through SPAKE2, and from then on only this PC can read
+//! the phone's requests or answer them. Phones paired by earlier versions (a token, sent in the open) move to
+//! the link once, on their first request with the new app; after that their token alone is refused.
+//!
 //! The phone app itself comes from here too: the installer puts DelphEye-Companion.apk next to DelphEye, and
 //! the phone downloads it over the home network from a QR code on the Phone page — no store, no internet.
 
@@ -25,9 +31,24 @@ use tauri::{AppHandle, Emitter, Manager, State};
 mod door;
 mod remote;
 
-pub const PORT: u16 = 47811;
+pub const DEFAULT_PORT: u16 = 47811;
+
+/// The door's port: 47811, or (debug builds only) `DELPHEYE_PHONE_PORT`, so a test copy can run beside the
+/// installed DelphEye without taking its door.
+#[allow(non_snake_case)]
+fn PORT() -> u16 {
+    #[cfg(debug_assertions)]
+    if let Some(p) = std::env::var("DELPHEYE_PHONE_PORT").ok().and_then(|p| p.parse().ok()) {
+        return p;
+    }
+    DEFAULT_PORT
+}
 /// Where the pairing is kept (Credential Manager).
 const SECRET: &str = "delpheye-phone";
+/// Where the PC's own static key for the secure link is kept (Credential Manager).
+const LINK_KEY: &str = "delpheye-link-key";
+/// Code pairings (SPAKE2) one code allows before it is replaced: each is one guess at it.
+const PAKE_TRIES: u32 = 5;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +95,10 @@ struct Shared {
     /// The address that opened the QR page with the right code, and when: the app installed from that
     /// page on that phone pairs without typing the code again (for 15 minutes, once).
     vouched: Option<(String, std::time::Instant)>,
+    /// Requests over the link seen lately: none may come twice.
+    replay: link::Replay,
+    /// Code pairings started with the current code.
+    pake_tries: u32,
 }
 
 /// How long opening the QR page stands in for typing the code.
@@ -99,6 +124,9 @@ struct Phone {
     /// The address it last asked from: the home page names that device after the phone.
     #[serde(default)]
     ip: Option<String>,
+    /// Its static key on the secure link (base64); none for a phone paired by an earlier version.
+    #[serde(default)]
+    key: Option<String>,
 }
 
 impl Shared {
@@ -121,7 +149,22 @@ fn kept_phones(v: &Value) -> Vec<Phone> {
     if let Some(list) = v.get("phones").and_then(|p| serde_json::from_value::<Vec<Phone>>(p.clone()).ok()) {
         return list;
     }
-    v["token"].as_str().map(|t| vec![Phone { token: t.to_string(), device: v["device"].as_str().map(str::to_string), at: 0, ip: None }]).unwrap_or_default()
+    v["token"].as_str().map(|t| vec![Phone { token: t.to_string(), device: v["device"].as_str().map(str::to_string), at: 0, ip: None, key: None }]).unwrap_or_default()
+}
+
+/// The PC's own static key for the secure link: made once, kept in Credential Manager.
+fn pc_keys() -> link::Keys {
+    static KEYS: std::sync::OnceLock<link::Keys> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        if let Some(k) = crate::router::vault::load_secret(LINK_KEY).and_then(|s| link::unb64(&s).ok()).and_then(|b| link::Keys::from_private(&b).ok()) {
+            return k;
+        }
+        let k = link::Keys::new();
+        let _ = crate::router::vault::save_secret(LINK_KEY, &link::b64(&k.private));
+        crate::errlog::write("companion", "made the PC's key for the secure link");
+        k
+    })
+    .clone()
 }
 
 #[derive(Default)]
@@ -145,6 +188,8 @@ pub struct Pairing {
     /// When the paired phone last asked for anything, and last sent a Wi-Fi frame (ms; 0 = not yet).
     pub seen_ms: i64,
     pub frame_ms: i64,
+    /// The PC's key in short, to compare with what the phone shows after pairing.
+    pub fingerprint: String,
 }
 
 fn now_ms() -> i64 {
@@ -260,7 +305,8 @@ fn agent_path(arch: &str) -> Option<std::path::PathBuf> {
 
 /// The agent's installer, pointing back at this PC's address on the network it was asked from.
 fn agent_script(stream: &TcpStream) -> String {
-    let at = stream.local_addr().map(|a| format!("{}:{PORT}", a.ip())).unwrap_or_default();
+    let port = PORT();
+    let at = stream.local_addr().map(|a| format!("{}:{port}", a.ip())).unwrap_or_default();
     include_str!("../../../agent/install-agent.sh").replace("__PC__", &at)
 }
 
@@ -347,46 +393,39 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
             let _ = app.emit("phone:reached", peer.ip().to_string());
             door::html(&mut stream, &door::check_page(uk));
         }
-        ("GET", "/hello") => respond(&mut stream, 200, &json!({ "app": "delpheye", "version": env!("CARGO_PKG_VERSION"), "name": sysinfo::System::host_name().unwrap_or_default() })),
-        ("POST", "/pair") => {
-            let mut s = shared.lock().unwrap();
-            let code = body["code"].as_str().unwrap_or_default();
-            if may_pair(&s.code, code, s.vouched.as_ref(), &peer.ip().to_string()) {
-                s.vouched = None;
-                let t = token();
-                let device: Option<String> = body["device"].as_str().map(|d| d.chars().take(60).collect());
-                // The same phone pairing again replaces its old token; at most 8 phones are kept.
-                s.phones.retain(|p| p.device.is_none() || p.device != device);
-                s.phones.push(Phone { token: t.clone(), device, at: crate::timeline::now(), ip: Some(peer.ip().to_string()) });
-                if s.phones.len() > 8 {
-                    s.phones.remove(0);
-                }
-                s.wrong = 0;
-                keep(&s);
-                drop(s);
-                crate::errlog::write("companion", "phone paired");
-                let _ = app.emit("phone:paired", ());
-                respond(&mut stream, 200, &json!({ "token": t }));
-            } else if code.is_empty() {
-                // The app asks first without a code; that is not a wrong guess.
-                respond(&mut stream, 401, &json!({ "error": "need-code" }));
-            } else {
-                s.wrong += 1;
-                if s.wrong >= 5 {
-                    s.code = random_digits(6);
-                    s.vouched = None;
-                    s.wrong = 0;
-                    let _ = app.emit("phone:code", s.code.clone());
-                }
-                respond(&mut stream, 401, &json!({ "error": "wrong-code" }));
-            }
+        ("GET", "/hello") => respond(&mut stream, 200, &json!({ "app": "delpheye", "version": env!("CARGO_PKG_VERSION"), "name": sysinfo::System::host_name().unwrap_or_default(), "link": link::SPEAKS })),
+        ("POST", "/v1/link") => {
+            let answer = link_request(app, shared, &body, peer);
+            respond(&mut stream, if answer.get("error").is_some() { 400 } else { 200 }, &answer);
         }
-        ("POST", "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send") if !paired(shared, &body, peer) => respond(&mut stream, 401, &json!({ "error": "not-paired" })),
-        ("POST", "/home") => {
+        ("POST", "/v1/pake") => {
+            let (status, answer) = pake(app, shared, &body);
+            respond(&mut stream, status, &answer);
+        }
+        ("POST", "/v1/upgrade") => {
+            let (status, answer) = upgrade(shared, &body);
+            respond(&mut stream, status, &answer);
+        }
+        // Pairing in the open (before 0.10) is over: the app that comes with this DelphEye pairs over the link.
+        ("POST", "/pair") => respond(&mut stream, 400, &json!({ "error": "update-app" })),
+        ("POST", r) => {
+            let (status, answer) = api(app, shared, r, body, peer, false);
+            respond(&mut stream, status, &answer);
+        }
+        _ => respond(&mut stream, 404, &json!({ "error": "not-found" })),
+    }
+}
+
+/// One request of a paired phone: what it asks, and the answer (status, body). The same over the secure link
+/// (`secure`) and, for a phone paired before 0.10 and not moved to the link yet, in the open.
+fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, peer: SocketAddr, secure: bool) -> (u16, Value) {
+    match route {
+        "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send" if !paired(shared, &body, peer, secure) => (401, json!({ "error": if secure { "not-paired" } else { "use-link" } })),
+        "/home" => {
             let alerts: Vec<Value> = crate::home::recent(app, 3).into_iter().filter(|a| a["kind"] == "home").take(60).collect();
-            respond(&mut stream, 200, &json!({ "home": crate::home::view(app), "alerts": alerts }));
+            (200, json!({ "home": crate::home::view(app), "alerts": alerts }))
         }
-        ("POST", "/home/set") => {
+        "/home/set" => {
             let mac = body["mac"].as_str().unwrap_or_default();
             let done = crate::home::set(app, mac, body["trusted"].as_bool(), body["watched"].as_bool(), body["name"].as_str().map(str::to_string))
                 .and_then(|_| match body["trust"].as_str() {
@@ -394,42 +433,42 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
                     None => Ok(()),
                 });
             match done {
-                Ok(()) => respond(&mut stream, 200, &json!({ "home": crate::home::view(app) })),
-                Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
+                Ok(()) => (200, json!({ "home": crate::home::view(app) })),
+                Err(e) => (400, json!({ "error": e })),
             }
         }
         // The home's messenger: who can be written to (this PC and the other paired phones), and sending.
-        ("POST", "/phones") => {
+        "/phones" => {
             let me = who(shared, &body);
             let s = shared.lock().unwrap();
             let others: Vec<String> = s.phones.iter().map(|p| p.device.clone().unwrap_or_else(|| "Android".into())).filter(|d| Some(d) != me.as_ref()).collect();
-            respond(&mut stream, 200, &json!({ "pc": sysinfo::System::host_name().unwrap_or_default(), "phones": others, "me": me }));
+            (200, json!({ "pc": sysinfo::System::host_name().unwrap_or_default(), "phones": others, "me": me }))
         }
-        ("POST", "/message/send") => {
+        "/message/send" => {
             let from = who(shared, &body).unwrap_or_else(|| "Android".into());
             let to = body["to"].as_str().unwrap_or_default().to_string();
             let text: String = body["text"].as_str().unwrap_or_default().trim().chars().take(300).collect();
             if text.is_empty() {
-                respond(&mut stream, 400, &json!({ "error": "empty" }));
+                (400, json!({ "error": "empty" }))
             } else if to == "pc" {
                 // To the PC itself: an alert there (a notification, or the island).
                 crate::watcher::raise(app, "message", "info", json!({ "from": from, "text": text, "to": "pc" }));
-                respond(&mut stream, 200, &json!({ "to": sysinfo::System::host_name().unwrap_or_default() }));
+                (200, json!({ "to": sysinfo::System::host_name().unwrap_or_default() }))
             } else if shared.lock().unwrap().phones.iter().any(|p| p.device.as_deref() == Some(to.as_str())) {
                 match send_message(app, &to, &from, &text) {
-                    Ok(()) => respond(&mut stream, 200, &json!({ "to": to })),
-                    Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
+                    Ok(()) => (200, json!({ "to": to })),
+                    Err(e) => (400, json!({ "error": e })),
                 }
             } else {
-                respond(&mut stream, 400, &json!({ "error": "no-app" }));
+                (400, json!({ "error": "no-app" }))
             }
         }
-        ("POST", "/ask") => {
+        "/ask" => {
             let q: String = body["question"].as_str().unwrap_or_default().chars().take(500).collect();
             let nodes = body.get("nodes").cloned();
-            respond(&mut stream, 200, &json!(crate::home::eye::ask(app, &q, nodes.as_ref())));
+            (200, json!(crate::home::eye::ask(app, &q, nodes.as_ref())))
         }
-        ("POST", "/procs") => {
+        "/procs" => {
             let mut rows = crate::processes::rows();
             rows.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory)));
             let list: Vec<Value> = rows
@@ -438,42 +477,38 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
                 .take(40)
                 .map(|r| json!({ "pid": r.pid, "start": r.start, "name": r.name, "title": r.window.clone().or(r.description.clone()), "cpu": r.cpu, "memory": r.memory, "app": r.kind == "app" }))
                 .collect();
-            respond(&mut stream, 200, &json!({ "procs": list }));
+            (200, json!({ "procs": list }))
         }
-        ("POST", "/act") => {
+        "/act" => {
             let action = body["action"].as_str().unwrap_or_default();
             crate::errlog::write("companion", &format!("the phone asked: {action}"));
             match remote::act(app, action, body["on"].as_bool(), &body) {
                 Ok(()) => {
                     let _ = app.emit("phone:act", action);
-                    respond(&mut stream, 200, &json!({ "status": status(app) }));
+                    (200, json!({ "status": status(app) }))
                 }
-                Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
+                Err(e) => (400, json!({ "error": e })),
             }
         }
-        ("POST", "/status") => respond(&mut stream, 200, &status(app)),
-        ("POST", "/alerts") => {
+        "/status" => (200, status(app)),
+        "/alerts" => {
             let after = body["after"].as_i64().unwrap_or(0);
             // A message reaches only the phone it was sent to.
             let me = who(shared, &body);
             let list: Vec<Value> = crate::watcher::alerts_after(app, after, 30).into_iter().filter(|a| a["kind"] != "message" || a["to"].as_str() == me.as_deref()).take(20).collect();
-            respond(&mut stream, 200, &json!({ "alerts": list }));
+            (200, json!({ "alerts": list }))
         }
-        ("POST", "/home/message") => {
+        "/home/message" => {
             let from = who(shared, &body).unwrap_or_else(|| "Android".into());
             match crate::home::message(app, body["mac"].as_str().unwrap_or_default(), body["text"].as_str().unwrap_or_default(), &from) {
-                Ok(to) => respond(&mut stream, 200, &json!({ "to": to })),
-                Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
+                Ok(to) => (200, json!({ "to": to })),
+                Err(e) => (400, json!({ "error": e })),
             }
         }
-        ("POST", "/frame") => {
-            let ok = {
-                let s = shared.lock().unwrap();
-                s.knows(body["token"].as_str())
-            };
+        "/frame" => {
+            let ok = paired(shared, &body, peer, secure);
             if !ok {
-                respond(&mut stream, 401, &json!({ "error": "not-paired" }));
-                return;
+                return (401, json!({ "error": "not-paired" }));
             }
             match serde_json::from_value::<Frame>(body["frame"].clone()) {
                 Ok(frame) => {
@@ -483,18 +518,131 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
                         s.seen_ms = s.last_frame_ms;
                     }
                     let _ = app.emit("phone:frame", &frame);
-                    respond(&mut stream, 200, &json!({}));
+                    (200, json!({}))
                 }
-                Err(_) => respond(&mut stream, 400, &json!({ "error": "bad-frame" })),
+                Err(_) => (400, json!({ "error": "bad-frame" })),
             }
         }
-        _ => respond(&mut stream, 404, &json!({ "error": "not-found" })),
+        _ => (404, json!({ "error": "not-found" })),
     }
 }
 
-fn paired(shared: &Arc<Mutex<Shared>>, body: &Value, peer: SocketAddr) -> bool {
+/// A request over the secure link: opened with the PC's key, answered sealed to the same handshake.
+fn link_request(app: &AppHandle, shared: &Arc<Mutex<Shared>>, wire: &Value, peer: SocketAddr) -> Value {
+    let keys = pc_keys();
+    let inc = {
+        let mut s = shared.lock().unwrap();
+        link::receive(&keys, wire, &mut s.replay, now_ms())
+    };
+    let inc = match inc {
+        Ok(i) => i,
+        Err(e) if e == "version" => return link::version_error(),
+        Err(e) => {
+            crate::errlog::write("companion", &format!("link request from {peer} refused: {e}"));
+            return json!({ "error": e });
+        }
+    };
+    let key = link::b64(&inc.peer);
+    let (status, answer) = if inc.path == "/pair" {
+        pair(app, shared, &inc.body, &key, peer)
+    } else {
+        // The phone is who its key says: its token (the PC's own note of it) goes with the request.
+        let token = shared.lock().unwrap().phones.iter().find(|p| p.key.as_deref() == Some(key.as_str())).map(|p| p.token.clone());
+        match token {
+            Some(t) => {
+                let mut body = if inc.body.is_object() { inc.body.clone() } else { json!({}) };
+                body["token"] = json!(t);
+                api(app, shared, &inc.path.clone(), body, peer, true)
+            }
+            None => (401, json!({ "error": "not-paired" })),
+        }
+    };
+    inc.reply(status, &answer).unwrap_or_else(|e| json!({ "error": e }))
+}
+
+/// Pairing over the link: the code proves the phone was shown this PC's screen; its key is kept from now on.
+fn pair(app: &AppHandle, shared: &Arc<Mutex<Shared>>, body: &Value, key: &str, peer: SocketAddr) -> (u16, Value) {
     let mut s = shared.lock().unwrap();
-    let ok = s.knows(body["token"].as_str());
+    let code = body["code"].as_str().unwrap_or_default();
+    if code.is_empty() {
+        return (401, json!({ "error": "need-code" }));
+    }
+    if !may_pair(&s.code, code, None, &peer.ip().to_string()) {
+        s.wrong += 1;
+        if s.wrong >= 5 {
+            s.code = random_digits(6);
+            s.wrong = 0;
+            s.pake_tries = 0;
+            let _ = app.emit("phone:code", s.code.clone());
+        }
+        return (401, json!({ "error": "wrong-code" }));
+    }
+    let device: Option<String> = body["device"].as_str().map(|d| d.chars().take(60).collect());
+    // The same phone pairing again (by its key or its name) replaces its old entry; at most 8 are kept.
+    s.phones.retain(|p| p.key.as_deref() != Some(key) && (p.device.is_none() || p.device != device));
+    s.phones.push(Phone { token: token(), device, at: crate::timeline::now(), ip: Some(peer.ip().to_string()), key: Some(key.to_string()) });
+    if s.phones.len() > 8 {
+        s.phones.remove(0);
+    }
+    s.wrong = 0;
+    s.pake_tries = 0;
+    s.vouched = None;
+    keep(&s);
+    drop(s);
+    crate::errlog::write("companion", "phone paired over the secure link");
+    let _ = app.emit("phone:paired", ());
+    (200, json!({ "name": sysinfo::System::host_name().unwrap_or_default(), "fingerprint": link::fingerprint(&pc_keys().public) }))
+}
+
+/// Pairing with the code alone: SPAKE2 hands the phone this PC's key, sealed with what only the code opens.
+fn pake(app: &AppHandle, shared: &Arc<Mutex<Shared>>, wire: &Value) -> (u16, Value) {
+    let mut s = shared.lock().unwrap();
+    if s.code.is_empty() {
+        return (401, json!({ "error": "need-code" }));
+    }
+    s.pake_tries += 1;
+    if s.pake_tries > PAKE_TRIES {
+        // Each try is one guess at the code: after a few, a new code.
+        s.code = random_digits(6);
+        s.pake_tries = 0;
+        s.wrong = 0;
+        let _ = app.emit("phone:code", s.code.clone());
+        return (401, json!({ "error": "wrong-code" }));
+    }
+    match link::pake_answer(&s.code, wire, &pc_keys().public) {
+        Ok(v) => (200, v),
+        Err(e) if e == "version" => (400, link::version_error()),
+        Err(e) => (400, json!({ "error": e })),
+    }
+}
+
+/// A phone paired before 0.10 moves to the link: with its token it hands over its key and learns the PC's.
+/// Once moved, its token alone is no longer answered.
+fn upgrade(shared: &Arc<Mutex<Shared>>, body: &Value) -> (u16, Value) {
+    let mut s = shared.lock().unwrap();
+    let token = body["token"].as_str().unwrap_or_default();
+    let key = body["key"].as_str().unwrap_or_default();
+    if link::unb64(key).map(|k| k.len() != 32).unwrap_or(true) {
+        return (400, json!({ "error": "bad-key" }));
+    }
+    let Some(phone) = s.phones.iter_mut().find(|p| !token.is_empty() && p.token == token) else {
+        return (401, json!({ "error": "not-paired" }));
+    };
+    if phone.key.is_some() {
+        return (401, json!({ "error": "use-link" }));
+    }
+    phone.key = Some(key.to_string());
+    keep(&s);
+    crate::errlog::write("companion", "a phone moved to the secure link");
+    (200, json!({ "v": link::VERSION, "key": link::b64(&pc_keys().public), "fingerprint": link::fingerprint(&pc_keys().public) }))
+}
+
+/// Whether the request comes from a paired phone. In the open (not `secure`) only a phone not moved to the
+/// link yet is answered: a moved phone's token alone proves nothing (it once travelled in the open).
+fn paired(shared: &Arc<Mutex<Shared>>, body: &Value, peer: SocketAddr, secure: bool) -> bool {
+    let mut s = shared.lock().unwrap();
+    let t = body["token"].as_str().unwrap_or_default();
+    let ok = s.knows(Some(t)) && (secure || s.phones.iter().any(|p| p.token == t && p.key.is_none()));
     if ok {
         s.seen_ms = now_ms();
         let t = body["token"].as_str().unwrap_or_default();
@@ -572,19 +720,22 @@ fn status(app: &AppHandle) -> Value {
 }
 
 fn pairing(state: &CompanionState) -> Pairing {
+    let port = PORT();
     let s = state.shared.lock().unwrap();
     let addresses = local_addresses();
     let first = addresses.first().cloned().unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string());
     Pairing {
-        link: format!("delpheye://pair?h={}&p={PORT}&c={}", addresses.join(","), s.code),
+        // The QR code carries the PC's key: the phone then talks to this PC and no other from the first word.
+        link: format!("delpheye://pair?h={}&p={port}&c={}&k={}&v={}", addresses.join(","), s.code, link::b64(&pc_keys().public), link::VERSION),
         addresses: if addresses.is_empty() { vec![first] } else { addresses },
-        port: PORT,
+        port: PORT(),
         code: s.code.clone(),
         paired: !s.phones.is_empty(),
         device: s.phones.last().and_then(|p| p.device.clone()),
         phones: s.phones.iter().map(|p| p.device.clone().unwrap_or_else(|| "Android".into())).collect(),
         seen_ms: s.seen_ms,
         frame_ms: s.last_frame_ms,
+        fingerprint: link::fingerprint(&pc_keys().public),
     }
 }
 
@@ -608,7 +759,7 @@ fn listen(app: &AppHandle, state: &CompanionState) -> Result<(), String> {
     if state.running.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
-    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)).map_err(|e| {
+    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT())).map_err(|e| {
         state.running.store(false, Ordering::SeqCst);
         format!("port-busy: {e}")
     })?;
@@ -667,10 +818,13 @@ pub fn companion_apk(app: AppHandle, state: State<'_, CompanionState>) -> Result
     listen(&app, &state)?;
     let code = state.shared.lock().unwrap().code.clone();
     let addresses = local_addresses();
-    let pages = addresses.iter().map(|a| format!("http://{a}:{PORT}/get?c={code}")).collect();
+    // The one QR code: a page the camera opens, and for the app the PC's key on the secure link beside the code.
+    let key = link::b64(&pc_keys().public);
+    let port = PORT();
+    let pages = addresses.iter().map(|a| format!("http://{a}:{port}/get?c={code}&k={key}")).collect();
     let Some(path) = apk_path() else { return Ok(ApkOffer { available: false, mb: 0.0, urls: Vec::new(), pages, code }) };
     let mb = path.metadata().map(|m| (m.len() as f64 / 1_048_576.0 * 10.0).round() / 10.0).unwrap_or(0.0);
-    Ok(ApkOffer { available: true, mb, urls: addresses.into_iter().map(|a| format!("http://{a}:{PORT}/{APK}")).collect(), pages, code })
+    Ok(ApkOffer { available: true, mb, urls: addresses.into_iter().map(|a| format!("http://{a}:{port}/{APK}")).collect(), pages, code })
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -697,7 +851,8 @@ pub async fn companion_check(app: AppHandle) -> Result<Check, String> {
     let last_hit = state.shared.lock().unwrap().last_hit.clone();
     let addresses = local_addresses();
     let firewall = tauri::async_runtime::spawn_blocking(door::firewall).await.unwrap_or_default();
-    Ok(Check { listening, check_urls: addresses.iter().map(|a| format!("http://{a}:{PORT}/check")).collect(), addresses, port: PORT, firewall, vpn: crate::network::vpn_up(), last_hit })
+    let port = PORT();
+    Ok(Check { listening, check_urls: addresses.iter().map(|a| format!("http://{a}:{port}/check")).collect(), addresses, port: PORT(), firewall, vpn: crate::network::vpn_up(), last_hit })
 }
 
 /// Lets the phone in through Windows' firewall: one rule, this program and port, home and work networks only.
@@ -716,7 +871,7 @@ pub fn companion_state(state: State<'_, CompanionState>) -> Pairing {
 pub fn companion_stop(state: State<'_, CompanionState>) {
     if state.running.swap(false, Ordering::SeqCst) {
         // Wake the listener so it sees it should stop.
-        let _ = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, PORT)), Duration::from_millis(300));
+        let _ = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, PORT())), Duration::from_millis(300));
     }
     let mut s = state.shared.lock().unwrap();
     s.phones.clear();
@@ -767,6 +922,25 @@ mod tests {
         assert!(!may_pair("123456", "", None, "192.168.1.20"));
         // Pairing closed: nothing pairs.
         assert!(!may_pair("", "", Some(&v), "192.168.1.20"));
+    }
+
+    #[test]
+    fn a_token_alone_works_only_until_the_phone_moves_to_the_link() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let peer = SocketAddr::from(([192, 168, 1, 5], 5000));
+        let old = Phone { token: "t-old".into(), device: Some("Old".into()), at: 0, ip: None, key: None };
+        let moved = Phone { token: "t-new".into(), device: Some("New".into()), at: 0, ip: None, key: Some(link::b64(&[7u8; 32])) };
+        shared.lock().unwrap().phones = vec![old, moved];
+        assert!(paired(&shared, &json!({ "token": "t-old" }), peer, false), "not moved yet: still answered");
+        assert!(!paired(&shared, &json!({ "token": "t-new" }), peer, false), "moved: its token alone is refused");
+        assert!(paired(&shared, &json!({ "token": "t-new" }), peer, true), "over the link it is the phone itself");
+        assert!(!paired(&shared, &json!({ "token": "nope" }), peer, true));
+    }
+
+    #[test]
+    fn the_qr_code_carries_the_pc_key_and_the_version() {
+        let l = pairing(&CompanionState::default()).link;
+        assert!(l.contains("&k=") && l.ends_with(&format!("&v={}", link::VERSION)), "{l}");
     }
 
     #[test]

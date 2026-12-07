@@ -151,8 +151,8 @@ details[open] summary::before { transform: rotate(90deg); }
   transition: background 0.3s var(--ease);
 }
 .switch.on::after { background: radial-gradient(circle at 28px 12px, #fff 8px, transparent 9px), var(--safe); }
-.check { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 14px; }
-.check input { width: auto; margin: 0; }
+label.check { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 14px; }
+label.check input { width: auto; margin: 0; }
 .confirm { margin-top: 10px; padding: 12px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 9%, var(--raised)); animation: rise 0.3s var(--ease) both; }
 .confirm p { margin: 0 0 4px; }
 pre.cmd { white-space: pre-wrap; word-break: break-all; background: var(--raised); border-radius: 12px; padding: 10px 12px; font-size: 12px; user-select: all; font-family: "Cascadia Mono", ui-monospace, monospace; }
@@ -337,4 +337,5 @@ nav.bottom button .badge-dot { position: absolute; top: 5px; right: calc(50% - 2
 }
 .stage { display: grid; gap: 12px; }
 .screen > *, .stage > *, .screen, .stage { min-width: 0; max-width: 100%; }
-html, body { overflow-x: hidden; }
+/* No sideways drift, without turning html or body into a scroll box (Android WebView then stops scrolling down). */
+main { overflow-x: clip; }

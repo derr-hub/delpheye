@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { call, findAll, loadNodes, saveNodes, type Node } from "./nodes";
+import { call, findAll, loadNodes, myKeys, saveNodes, upgrade, type Node } from "./nodes";
 import { add as addMsgs, markRead, messages, type Msg } from "./talk";
+import { L, lang, uk } from "./lang";
 
 /**
  * The home as the phone sees it: every paired PC and server, how each is right now, their alerts, and the
@@ -18,6 +19,8 @@ export interface Alert {
   body: string;
   titleUk?: string;
   bodyUk?: string;
+  titleEn?: string;
+  bodyEn?: string;
   /** Which kind of home event ("spoof", "canary", "forecast"…). */
   event?: string | null;
   /** A message: who wrote it, and to whom. */
@@ -65,7 +68,15 @@ export interface Forecast {
   level: "info" | "warn" | "risk";
   titleUk: string;
   textUk: string;
+  titleEn?: string;
+  textEn?: string;
 }
+
+/** An alert's words in the app's language (older DelphEye sends one language only). */
+export const titleOf = (a: { title: string; titleUk?: string; titleEn?: string }) => (uk() ? a.titleUk : a.titleEn) || a.title;
+export const bodyOf = (a: { body: string; bodyUk?: string; bodyEn?: string }) => (uk() ? a.bodyUk : a.bodyEn) || a.body;
+export const forecastTitle = (f: Forecast) => (uk() ? f.titleUk : f.titleEn || f.titleUk);
+export const forecastText = (f: Forecast) => (uk() ? f.textUk : f.textEn || f.textUk);
 
 export interface HomeView {
   devices: Device[];
@@ -105,9 +116,9 @@ function ingest(n: Node, list: Alert[]) {
     if (a.kind === "message") {
       const from = a.from ?? "";
       const chat = from && from !== pcName && state.phones.includes(from) ? `phone:${from}` : `${n.kind === "linux" ? "server" : "pc"}:${n.id}`;
-      addMsgs(chat, [{ id, at: a.at, who: "them", text: a.bodyUk || a.body }]);
+      addMsgs(chat, [{ id, at: a.at, who: "them", text: bodyOf(a) }]);
     } else {
-      events.push({ id, at: a.at, who: "event", title: a.titleUk || a.title, text: a.bodyUk || a.body, level: a.level });
+      events.push({ id, at: a.at, who: "event", title: titleOf(a), text: bodyOf(a), level: a.level });
     }
   }
   const chat = `${n.kind === "linux" ? "server" : "pc"}:${n.id}`;
@@ -262,7 +273,7 @@ async function alerts(n: Node) {
       localStorage.setItem(SEEN, JSON.stringify(s));
       // The background watch tells them itself; without it, the app does while it is open.
       if (last !== undefined && !state.watch && notifyOk) {
-        for (const a of r.alerts.filter((x) => x.id > last).slice(0, 3).reverse()) sendNotification({ title: a.titleUk || a.title, body: `${n.name} · ${a.bodyUk || a.body}` });
+        for (const a of r.alerts.filter((x) => x.id > last).slice(0, 3).reverse()) sendNotification({ title: titleOf(a), body: `${n.name} · ${bodyOf(a)}` });
       }
     }
   } catch {
@@ -315,6 +326,18 @@ export function start() {
   (async () => {
     notifyOk = (await isPermissionGranted()) || (await requestPermission()) === "granted";
   })().catch(() => {});
+  // PCs paired before 0.10 move to the secure link, once each.
+  void (async () => {
+    for (const n of state.nodes) {
+      const moved = await upgrade(n).catch(() => null);
+      if (moved) {
+        const nodes = state.nodes.map((x) => (x.id === n.id ? moved : x));
+        saveNodes(nodes);
+        set({ nodes });
+        void syncWatch();
+      }
+    }
+  })();
   const tellings = () => !document.hidden && state.nodes.forEach((n) => void alerts(n));
   state.nodes.forEach((n) => void refresh(n));
   tellings();
@@ -342,7 +365,9 @@ export async function syncWatch(on = state.watch) {
   localStorage.setItem("companion.watch", on ? "1" : "0");
   set({ watch: on });
   try {
-    await invoke("watch", { nodes: state.nodes.map((n) => ({ id: n.id, name: n.name, host: n.host, port: n.port, token: n.token })), lang: "uk", on: on && state.nodes.length > 0 });
+    // The watch seals its requests to a PC's key itself, with this phone's key (both stay on the phone).
+    const me = state.nodes.some((n) => n.key) ? (await myKeys()).private : undefined;
+    await invoke("watch", { nodes: state.nodes.map((n) => ({ id: n.id, name: n.name, host: n.host, port: n.port, token: n.token, key: n.key, me: n.key ? me : undefined })), lang: lang(), on: on && state.nodes.length > 0 });
   } catch {
     /* not on Android */
   }
@@ -359,7 +384,7 @@ export function nodesForEye() {
       const disks: { used: number; total: number }[] = s?.disks ?? [];
       const worst = disks.length ? Math.max(...disks.map((d) => (d.used / Math.max(1, d.total)) * 100)) : s?.diskTotal ? 100 - (s.diskFree / s.diskTotal) * 100 : null;
       const day = Date.now() / 1000 - 86400;
-      return { name: `${n.name} (${n.kind === "linux" ? "сервер" : "ПК"})`, online: !!s && !l.lost, cpu: s?.cpu ?? null, ram: s?.ram ?? null, temp: s?.cpuTemp ?? null, disk: worst, alerts: (l?.alerts ?? []).filter((a) => a.at > day && a.level !== "info").length };
+      return { name: `${n.name} (${n.kind === "linux" ? L("сервер", "server") : L("ПК", "PC")})`, online: !!s && !l.lost, cpu: s?.cpu ?? null, ram: s?.ram ?? null, temp: s?.cpuTemp ?? null, disk: worst, alerts: (l?.alerts ?? []).filter((a) => a.at > day && a.level !== "info").length };
     });
 }
 

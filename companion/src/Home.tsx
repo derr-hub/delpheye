@@ -1,14 +1,15 @@
-import { isNew, mainPc, useHub, verdict, type Alert } from "./hub";
+import { bodyOf, forecastText, forecastTitle, isNew, mainPc, titleOf, useHub, verdict, type Alert } from "./hub";
 import { Icon } from "./icons";
 import type { Node } from "./nodes";
 import { unsorted } from "./NetworkView";
 import { ago, grouped, times } from "./words";
+import { L } from "./lang";
 
 export type Tab = "home" | "devices" | "network" | "chats";
 
 const greet = () => {
   const h = new Date().getHours();
-  return h < 5 ? "Доброї ночі" : h < 12 ? "Доброго ранку" : h < 18 ? "Доброго дня" : "Доброго вечора";
+  return h < 5 ? L("Доброї ночі", "Good night") : h < 12 ? L("Доброго ранку", "Good morning") : h < 18 ? L("Доброго дня", "Good afternoon") : L("Доброго вечора", "Good evening");
 };
 
 /**
@@ -36,36 +37,36 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
     <div className="screen">
       <section className={`card hero ${v.level}`} data-testid="home-verdict">
         <p className="greet">{greet()}</p>
-        <h2>{v.level === "alarm" ? "Тривога вдома" : v.level === "check" ? "Є що перевірити" : "Удома спокійно"}</h2>
+        <h2>{v.level === "alarm" ? L("Тривога вдома", "Alarm at home") : v.level === "check" ? L("Є що перевірити", "Something to check") : L("Удома спокійно", "All calm at home")}</h2>
         <p className="muted small">
           {v.level === "alarm"
-            ? v.risky[0]?.titleUk || v.risky[0]?.title
+            ? v.risky[0] && titleOf(v.risky[0])
             : v.level === "check"
               ? s.nodes.some((n) => s.live[n.id]?.lost)
-                ? "Не всі пристрої на зв'язку."
-                : v.risky[0]?.titleUk || v.risky[0]?.title
-              : "Жодних загроз і збоїв за останні години."}
+                ? L("Не всі пристрої на зв'язку.", "Not every device is in touch.")
+                : v.risky[0] && titleOf(v.risky[0])
+              : L("Жодних загроз і збоїв за останні години.", "No threats or failures in the last hours.")}
         </p>
         <div className="quick">
           <button onClick={() => chat("eye")}>
             <Icon name="eye" />
-            Запитати Око
+            {L("Запитати Око", "Ask the Eye")}
           </button>
           <button onClick={() => go("network")}>
             <Icon name="shield" />
-            {todo ? `Розібрати (${todo})` : "Мережа"}
+            {todo ? L(`Розібрати (${todo})`, `Sort (${todo})`) : L("Мережа", "Network")}
           </button>
           <button onClick={() => go("chats")}>
             <Icon name="chat" />
-            Розмови
+            {L("Розмови", "Chats")}
           </button>
         </div>
       </section>
 
       <section className="card">
         <div className="card-head">
-          <h2>Пристрої</h2>
-          <button className="icon-btn" onClick={() => go("devices")} aria-label="Додати">
+          <h2>{L("Пристрої", "Devices")}</h2>
+          <button className="icon-btn" onClick={() => go("devices")} aria-label={L("Додати", "Add")}>
             <Icon name="plus" />
           </button>
         </div>
@@ -82,7 +83,7 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
                   </span>
                   <span className="what">
                     <b>{n.name}</b>
-                    <small className="muted">{!l ? "під'єднуюсь…" : l.forgotten ? "забув цей телефон" : l.lost ? "не на зв'язку" : `процесор ${Math.round(st?.cpu ?? 0)}%${st?.cpuTemp ? ` · ${st.cpuTemp}°` : ""} · пам'ять ${Math.round(st?.ram ?? 0)}%`}</small>
+                    <small className="muted">{!l ? L("під'єднуюсь…", "connecting…") : l.forgotten ? L("забув цей телефон", "forgot this phone") : l.lost ? L("не на зв'язку", "out of touch") : `${L("процесор", "CPU")} ${Math.round(st?.cpu ?? 0)}%${st?.cpuTemp ? ` · ${st.cpuTemp}°` : ""} · ${L("пам'ять", "memory")} ${Math.round(st?.ram ?? 0)}%`}</small>
                   </span>
                   <span />
                   <i className={ok ? "dot on" : "dot"} />
@@ -95,32 +96,32 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
 
       <section className="card" onClick={() => go("network")}>
         <div className="card-head">
-          <h2>Мережа</h2>
+          <h2>{L("Мережа", "Network")}</h2>
           <Icon name="network" />
         </div>
         {s.home ? (
           <p>
-            Зараз на зв'язку <b>{online}</b> пристр.
-            {strangers > 0 ? <span className="error"> · чужих: {strangers}</span> : null}
-            {fresh > 0 ? <span className="warn"> · нових за добу: {fresh}</span> : null}
-            {todo > 0 ? <span className="muted"> · не розібрано: {todo}</span> : null}
+            {L("Зараз на зв'язку", "Online now:")} <b>{online}</b> {L("пристр.", "devices")}
+            {strangers > 0 ? <span className="error"> · {L("чужих", "strangers")}: {strangers}</span> : null}
+            {fresh > 0 ? <span className="warn"> · {L("нових за добу", "new today")}: {fresh}</span> : null}
+            {todo > 0 ? <span className="muted"> · {L("не розібрано", "unsorted")}: {todo}</span> : null}
           </p>
         ) : (
-          <p className="muted">{pc ? "Дивлюся, хто в мережі…" : "Мережу бачить ПК з DelphEye — під'єднай його."}</p>
+          <p className="muted">{pc ? L("Дивлюся, хто в мережі…", "Looking at who is on the network…") : L("Мережу бачить ПК з DelphEye — під'єднай його.", "A PC with DelphEye sees the network — connect it.")}</p>
         )}
       </section>
 
       {coming.length > 0 && (
         <section className="card">
           <div className="card-head">
-            <h2>Що буде</h2>
+            <h2>{L("Що буде", "What is coming")}</h2>
             <Icon name="spark" />
           </div>
           {coming.map((f) => (
             <p key={f.id} className={`state ${f.level}`}>
-              <b>{f.titleUk}</b>
+              <b>{forecastTitle(f)}</b>
               <br />
-              <span className="small">{f.textUk}</span>
+              <span className="small">{forecastText(f)}</span>
             </p>
           ))}
         </section>
@@ -128,19 +129,19 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
 
       <section className="card">
         <div className="card-head">
-          <h2>Що відбувалося</h2>
+          <h2>{L("Що відбувалося", "What happened")}</h2>
           <Icon name="bell" />
         </div>
         {!groups.length ? (
-          <p className="muted">Тихо: жодних подій.</p>
+          <p className="muted">{L("Тихо: жодних подій.", "Quiet: nothing happened.")}</p>
         ) : (
           <ul className="alerts">
             {groups.map(({ a, times: n }) => (
               <li key={`${a.from}:${a.id}`} className={a.level}>
-                <b>{a.titleUk || a.title}</b>
-                <span>{a.bodyUk || a.body}</span>
+                <b>{titleOf(a)}</b>
+                <span>{bodyOf(a)}</span>
                 <small className="muted">
-                  {a.from} · {n > 1 ? `${times(n)} · востаннє ${ago(a.at)}` : ago(a.at)}
+                  {a.from} · {n > 1 ? `${times(n)} · ${L("востаннє", "last")} ${ago(a.at)}` : ago(a.at)}
                 </small>
               </li>
             ))}

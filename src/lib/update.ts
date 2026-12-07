@@ -29,26 +29,62 @@ let pending: Update | null = null;
 const LAST_CHECK = "delpheye.updateChecked";
 const DAY = 24 * 60 * 60 * 1000;
 
-/** Asks GitHub whether a newer release exists. `quiet` checks at most once a day and stays silent on errors. */
-export async function checkForUpdate(quiet = false, atStart = false) {
-  if (!("__TAURI_INTERNALS__" in window) || import.meta.env.DEV) return;
-  // At every start DelphEye looks; later quiet looks stay once a day.
-  if (quiet && !atStart) {
-    try {
-      const last = Number(localStorage.getItem(LAST_CHECK) ?? 0);
-      if (Date.now() - last < DAY) return;
-      localStorage.setItem(LAST_CHECK, String(Date.now()));
-    } catch {
-      /* storage unavailable: just check */
-    }
+/** The hour of the daily look, local time. */
+export const DAILY_HOUR = 9;
+
+/**
+ * Whether the daily look is due: the latest 9:00 that has passed (today's, or yesterday's before 9:00)
+ * came after the last look. A PC that slept through 9:00 is due the moment it wakes.
+ */
+export function dailyDue(now: Date, lastCheck: number, hour = DAILY_HOUR): boolean {
+  const slot = new Date(now);
+  slot.setHours(hour, 0, 0, 0);
+  if (now.getTime() < slot.getTime()) slot.setDate(slot.getDate() - 1);
+  return lastCheck < slot.getTime();
+}
+
+const lastCheck = () => {
+  try {
+    return Number(localStorage.getItem(LAST_CHECK) ?? 0);
+  } catch {
+    return 0;
   }
+};
+
+/** Asks GitHub whether a newer release exists. `quiet` stays silent on errors; `ask` opens the dialog if one is found. */
+export async function checkForUpdate(quiet = false, ask = false) {
+  if (!("__TAURI_INTERNALS__" in window) || import.meta.env.DEV) return;
   useUpdate.setState({ phase: "checking", error: null });
   try {
     pending = await check();
-    useUpdate.setState(pending ? { phase: "available", version: pending.version, notes: pending.body ?? null, ask: atStart && !skipped(pending.version) } : { phase: "none" });
+    try {
+      localStorage.setItem(LAST_CHECK, String(Date.now()));
+    } catch {
+      /* this session only */
+    }
+    useUpdate.setState(pending ? { phase: "available", version: pending.version, notes: pending.body ?? null, ask: ask && !skipped(pending.version) } : { phase: "none" });
   } catch (e) {
     useUpdate.setState(quiet ? { phase: "idle" } : { phase: "error", error: String(e) });
   }
+}
+
+let scheduled = false;
+/**
+ * Besides the look at every start: every day at 9:00, and right after the PC wakes if it slept through it.
+ * A minute's tick notices both — a tick that comes much later than a minute means the PC was asleep.
+ */
+export function startUpdateSchedule() {
+  if (scheduled) return;
+  scheduled = true;
+  let lastTick = Date.now();
+  window.setInterval(() => {
+    const now = Date.now();
+    const woke = now - lastTick > 3 * 60_000;
+    lastTick = now;
+    const busy = ["checking", "downloading", "ready"].includes(useUpdate.getState().phase);
+    if (!busy && dailyDue(new Date(now), lastCheck())) void checkForUpdate(true, true);
+    else if (woke && !busy && now - lastCheck() > DAY) void checkForUpdate(true, true);
+  }, 60_000);
 }
 
 const SKIP = "delpheye.updateLater";

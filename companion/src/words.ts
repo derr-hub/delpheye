@@ -1,27 +1,28 @@
-/** Small shared ways of saying things. */
+/** Small shared ways of saying things, in the app's language. */
+import { L, locale, uk } from "./lang";
 
 export const ago = (at: number) => {
   const m = Math.round((Date.now() / 1000 - at) / 60);
-  return m < 1 ? "щойно" : m < 60 ? `${m} хв тому` : m < 1440 ? `${Math.round(m / 60)} год тому` : `${Math.round(m / 1440)} дн тому`;
+  return m < 1 ? L("щойно", "just now") : m < 60 ? L(`${m} хв тому`, `${m} min ago`) : m < 1440 ? L(`${Math.round(m / 60)} год тому`, `${Math.round(m / 60)} h ago`) : L(`${Math.round(m / 1440)} дн тому`, `${Math.round(m / 1440)} d ago`);
 };
 
 export const span = (secs: number) => {
   const d = Math.floor(secs / 86400);
   const h = Math.floor((secs % 86400) / 3600);
   const m = Math.floor((secs % 3600) / 60);
-  return d ? `${d} дн ${h} год` : h ? `${h} год ${m} хв` : `${m} хв`;
+  return d ? L(`${d} дн ${h} год`, `${d} d ${h} h`) : h ? L(`${h} год ${m} хв`, `${h} h ${m} min`) : L(`${m} хв`, `${m} min`);
 };
 
 export const clock = (unix: number) => {
   const d = new Date(unix * 1000);
-  const time = d.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? `сьогодні о ${time}` : `${d.toLocaleDateString("uk-UA", { day: "numeric", month: "long" })} о ${time}`;
+  const time = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? L(`сьогодні о ${time}`, `today at ${time}`) : `${d.toLocaleDateString(locale(), { day: "numeric", month: "long" })} ${L("о", "at")} ${time}`;
 };
 
-export const gb = (b: number) => `${(b / 1024 ** 3).toLocaleString("uk-UA", { maximumFractionDigits: b < 10 * 1024 ** 3 ? 1 : 0 })} ГБ`;
-export const rate = (b: number) => (b >= 1024 ** 2 ? `${(b / 1024 ** 2).toLocaleString("uk-UA", { maximumFractionDigits: 1 })} МБ/с` : `${Math.round(b / 1024)} КБ/с`);
-export const mb = (b: number) => (b >= 1024 ** 3 ? gb(b) : `${Math.round(b / 1024 ** 2)} МБ`);
-export const times = (n: number) => `${n} ${n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "рази" : n % 10 === 1 && n % 100 !== 11 ? "раз" : "разів"}`;
+export const gb = (b: number) => `${(b / 1024 ** 3).toLocaleString(locale(), { maximumFractionDigits: b < 10 * 1024 ** 3 ? 1 : 0 })} ${L("ГБ", "GB")}`;
+export const rate = (b: number) => (b >= 1024 ** 2 ? `${(b / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 })} ${L("МБ/с", "MB/s")}` : `${Math.round(b / 1024)} ${L("КБ/с", "KB/s")}`);
+export const mb = (b: number) => (b >= 1024 ** 3 ? gb(b) : `${Math.round(b / 1024 ** 2)} ${L("МБ", "MB")}`);
+export const times = (n: number) => (!uk() ? `${n} ${n === 1 ? "time" : "times"}` : `${n} ${n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "рази" : n % 10 === 1 && n % 100 !== 11 ? "раз" : "разів"}`);
 export const tone = (v: number | null | undefined, warn: number, bad: number) => (v === null || v === undefined ? "" : v >= bad ? "bad" : v >= warn ? "warn" : "ok");
 
 /** The same alert many times over shows once, with how many times and when last. */
@@ -35,19 +36,20 @@ export function grouped<T extends { title: string; level: string }>(alerts: T[])
   return groups;
 }
 
-export const KIND: Record<string, [string, string]> = {
-  router: ["📶", "роутер"],
-  pc: ["💻", "комп'ютер"],
-  phone: ["📱", "телефон"],
-  tv: ["📺", "телевізор"],
-  printer: ["🖨️", "принтер"],
-  camera: ["📷", "камера"],
-  nas: ["🗄️", "сховище"],
-  server: ["🖥️", "сервер"],
-  iot: ["💡", "розумний пристрій"],
-  console: ["🎮", "приставка"],
-  speaker: ["🔊", "колонка"],
-  delpheye: ["👁️", "ПК з DelphEye"],
-  agent: ["🖥️", "сервер з агентом"],
-  unknown: ["❔", "пристрій"],
-};
+/** Each kind of device: its sign and its name. A getter, so the name is in the language chosen now. */
+export const kinds = (): Record<string, [string, string]> => ({
+  router: ["📶", L("роутер", "router")],
+  pc: ["💻", L("комп'ютер", "computer")],
+  phone: ["📱", L("телефон", "phone")],
+  tv: ["📺", L("телевізор", "TV")],
+  printer: ["🖨️", L("принтер", "printer")],
+  camera: ["📷", L("камера", "camera")],
+  nas: ["🗄️", L("сховище", "storage")],
+  server: ["🖥️", L("сервер", "server")],
+  iot: ["💡", L("розумний пристрій", "smart device")],
+  console: ["🎮", L("приставка", "console")],
+  speaker: ["🔊", L("колонка", "speaker")],
+  delpheye: ["👁️", L("ПК з DelphEye", "PC with DelphEye")],
+  agent: ["🖥️", L("сервер з агентом", "server with the agent")],
+  unknown: ["❔", L("пристрій", "device")],
+});

@@ -5,13 +5,28 @@ import { listen } from "@tauri-apps/api/event";
 export type Kind = "device" | "twin" | "heat" | "disk" | "autostart" | "crash" | "threat" | "sensor" | "guard" | "updates" | "home" | "message";
 export const KINDS: Kind[] = ["device", "twin", "heat", "disk", "autostart", "crash", "threat", "sensor", "home"];
 
-export interface Settings {
-  enabled: boolean;
-  off: string[];
-  weekly: boolean;
-  trayOnClose: boolean;
-  lang: string;
-}
+
+/** The registry as this version knows it, for when the core cannot be asked (it answers the same). */
+export const KNOWN_KINDS: KindInfo[] = [
+  { id: "heat", group: "pc", page: "monitoring", icon: "cpu", switchable: true },
+  { id: "disk", group: "pc", page: "cleanup", icon: "disk", switchable: true },
+  { id: "crash", group: "pc", page: "monitoring", icon: "zap", switchable: true },
+  { id: "updates", group: "pc", page: "updates", icon: "package", switchable: false },
+  { id: "threat", group: "security", page: "security", icon: "shield", switchable: true },
+  { id: "autostart", group: "security", page: "startup", icon: "rocket", switchable: true },
+  { id: "sensor", group: "security", page: "privacy", icon: "webcam", switchable: true },
+  { id: "guard", group: "security", page: "security", icon: "shield", switchable: false },
+  { id: "device", group: "network", page: "home", icon: "phone", switchable: true },
+  { id: "twin", group: "network", page: "wifi", icon: "wifi", switchable: true },
+  { id: "home", group: "network", page: "home", icon: "house", switchable: true },
+  { id: "message", group: "network", page: "home", icon: "message", switchable: false },
+];
+
+/** Generated from the core's own types (src-tauri, `cargo test`): they cannot drift apart. */
+import type { WatcherSettings } from "../bindings/WatcherSettings";
+import type { KindInfo } from "../bindings/KindInfo";
+export type Settings = WatcherSettings;
+export type { KindInfo };
 
 export interface Alert {
   id: number;
@@ -26,19 +41,21 @@ interface WatcherStore {
   settings: Settings | null;
   alerts: Alert[];
   autostart: boolean | null;
+  kinds: KindInfo[];
 }
 
-export const useWatcher = create<WatcherStore>(() => ({ settings: null, alerts: [], autostart: null }));
+export const useWatcher = create<WatcherStore>(() => ({ settings: null, alerts: [], autostart: null, kinds: KNOWN_KINDS }));
 
 export const unread = (alerts: Alert[]) => alerts.filter((a) => !a.read).length;
 
 export async function loadWatcher() {
-  const [settings, alerts, autostart] = await Promise.all([
+  const [settings, alerts, autostart, kinds] = await Promise.all([
     invoke<Settings>("watcher_settings"),
     invoke<Alert[]>("watcher_alerts", { limit: 200 }),
     invoke<boolean>("watcher_autostart", { enable: null }).catch(() => null),
+    invoke<KindInfo[]>("watcher_kinds").catch(() => null),
   ]);
-  useWatcher.setState({ settings, alerts, autostart });
+  useWatcher.setState({ settings, alerts: alerts ?? [], autostart, kinds: kinds?.length ? kinds : KNOWN_KINDS });
 }
 
 export async function saveWatcher(patch: Partial<Settings>) {

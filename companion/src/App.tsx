@@ -11,18 +11,20 @@ import { Measure } from "./Measure";
 import { NetworkView, unsorted } from "./NetworkView";
 import type { Node } from "./nodes";
 import { setTheme, theme, type Theme } from "./theme";
+import { L, langChoice, setLang, type LangChoice } from "./lang";
 
-const TABS: [Tab, IconName, string][] = [
-  ["home", "home", "Дім"],
-  ["devices", "devices", "Пристрої"],
-  ["network", "network", "Мережа"],
-  ["chats", "chat", "Розмови"],
+const tabs = (): [Tab, IconName, string][] => [
+  ["home", "home", L("Дім", "Home")],
+  ["devices", "devices", L("Пристрої", "Devices")],
+  ["network", "network", L("Мережа", "Network")],
+  ["chats", "chat", L("Розмови", "Chats")],
 ];
 
-/** The settings: look, background alerts, what this app is. */
+/** The settings: language, look, background alerts, what this app is. */
 function Settings({ close }: { close: () => void }) {
   const s = useHub();
   const [t, setT] = useState<Theme>(theme());
+  const [lg, setLg] = useState<LangChoice>(langChoice());
   const pick = (x: Theme) => {
     setT(x);
     setTheme(x);
@@ -30,16 +32,37 @@ function Settings({ close }: { close: () => void }) {
   return (
     <>
       <div className="overlay" onClick={close} />
-      <div className="drawer" role="dialog" aria-label="Налаштування">
+      <div className="drawer" role="dialog" aria-label={L("Налаштування", "Settings")}>
         <div className="grab" />
-        <h2>Налаштування</h2>
-        <p className="group-title">Вигляд</p>
+        <h2>{L("Налаштування", "Settings")}</h2>
+        <p className="group-title">{L("Мова", "Language")}</p>
+        <div className="seg" data-testid="lang">
+          {(
+            [
+              ["system", L("Як у телефоні", "As the phone")],
+              ["uk", "Українська"],
+              ["en", "English"],
+            ] as [LangChoice, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              className={lg === id ? "on" : ""}
+              onClick={() => {
+                setLg(id);
+                setLang(id);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="group-title">{L("Вигляд", "Look")}</p>
         <div className="seg">
           {(
             [
-              ["system", "auto", "Як у телефоні"],
-              ["dark", "moon", "Темна"],
-              ["light", "sun", "Світла"],
+              ["system", "auto", L("Як у телефоні", "As the phone")],
+              ["dark", "moon", L("Темна", "Dark")],
+              ["light", "sun", L("Світла", "Light")],
             ] as [Theme, IconName, string][]
           ).map(([id, icon, label]) => (
             <button key={id} className={t === id ? "on" : ""} onClick={() => pick(id)}>
@@ -47,18 +70,18 @@ function Settings({ close }: { close: () => void }) {
             </button>
           ))}
         </div>
-        <p className="group-title">Сповіщення</p>
+        <p className="group-title">{L("Сповіщення", "Notifications")}</p>
         <button className={`switch ${s.watch ? "on" : ""}`} onClick={() => void syncWatch(!s.watch)}>
           <span>
-            Сповіщення у фоні
+            {L("Сповіщення у фоні", "Notifications in the background")}
             <br />
-            <small>{s.watch ? "Телефон питає всі пристрої кожні пів хвилини навіть із закритим застосунком." : "Сповіщення приходять, лише поки застосунок відкритий."}</small>
+            <small>{s.watch ? L("Телефон питає всі пристрої кожні пів хвилини навіть із закритим застосунком.", "The phone asks every device each half minute, even with the app closed.") : L("Сповіщення приходять, лише поки застосунок відкритий.", "Notifications come only while the app is open.")}</small>
           </span>
         </button>
-        <p className="muted small">Усе — через домашній Wi-Fi, без сервера посередині. Поза домом сповіщень немає.</p>
-        <p className="group-title">Про застосунок</p>
-        <p className="muted small">DelphEye Companion · пристроїв: {s.nodes.length} · сімейних телефонів: {s.phones.length}</p>
-        <button onClick={close}>Готово</button>
+        <p className="muted small">{L("Усе — через домашній Wi-Fi, без сервера посередині. Поза домом сповіщень немає.", "All over the home Wi-Fi, with no server in between. Away from home there are no notifications.")}</p>
+        <p className="group-title">{L("Про застосунок", "About the app")}</p>
+        <p className="muted small">DelphEye Companion · {L("пристроїв", "devices")}: {s.nodes.length} · {L("сімейних телефонів", "family phones")}: {s.phones.length}</p>
+        <button onClick={close}>{L("Готово", "Done")}</button>
       </div>
     </>
   );
@@ -107,23 +130,23 @@ export function App() {
           </div>
           <div className="who">
             <h1>DelphEye</h1>
-            <p className="status">Ще нічого не під'єднано</p>
+            <p className="status">{L("Ще нічого не під'єднано", "Nothing connected yet")}</p>
           </div>
-          <button className="icon-btn" onClick={() => setSettings(true)} aria-label="Налаштування">
+          <button className="icon-btn" onClick={() => setSettings(true)} aria-label={L("Налаштування", "Settings")}>
             <Icon name="settings" />
           </button>
         </header>
         <div className="screen">
           <section className="card hero">
-            <p className="greet">Ласкаво просимо</p>
-            <h2>Твій дім в одному місці</h2>
+            <p className="greet">{L("Ласкаво просимо", "Welcome")}</p>
+            <h2>{L("Твій дім в одному місці", "Your home in one place")}</h2>
             <p className="muted small">
-              Під'єднай комп'ютери з DelphEye й домашні сервери — і телефон покаже, як вони зараз, хто в мережі, сповістить про спроби злому, збої й чужі пристрої, а Око відповість, що було й що буде. Усе через домашній Wi-Fi.
+              {L("Під'єднай комп'ютери з DelphEye й домашні сервери — і телефон покаже, як вони зараз, хто в мережі, сповістить про спроби злому, збої й чужі пристрої, а Око відповість, що було й що буде. Усе через домашній Wi-Fi.", "Connect computers with DelphEye and home servers — the phone shows how they are now and who is on the network, tells you about break-in attempts, failures and strange devices, and the Eye answers what was and what is coming. All over the home Wi-Fi.")}
             </p>
           </section>
           {ready && <AddNode />}
           <details className="card">
-            <summary>Компас до роутера (без під'єднання)</summary>
+            <summary>{L("Компас до роутера (без під'єднання)", "Compass to the router (no connection needed)")}</summary>
             <Measure />
           </details>
         </div>
@@ -140,12 +163,12 @@ export function App() {
             <Icon name="eye" />
           </div>
           <div className="who">
-            <h1>{TABS.find((x) => x[0] === tab)?.[2] ?? "DelphEye"}</h1>
+            <h1>{tabs().find((x) => x[0] === tab)?.[2] ?? "DelphEye"}</h1>
             <p className={`status ${v.level === "calm" ? "live" : v.level === "alarm" ? "lost" : "pairing"}`}>
-              {v.level === "alarm" ? "Тривога" : v.level === "check" ? "Є що перевірити" : "Удома спокійно"} · пристроїв: {s.nodes.length}
+              {v.level === "alarm" ? L("Тривога", "Alarm") : v.level === "check" ? L("Є що перевірити", "Something to check") : L("Удома спокійно", "All calm at home")} · {L("пристроїв", "devices")}: {s.nodes.length}
             </p>
           </div>
-          <button className="icon-btn" onClick={() => setSettings(true)} aria-label="Налаштування">
+          <button className="icon-btn" onClick={() => setSettings(true)} aria-label={L("Налаштування", "Settings")}>
             <Icon name="settings" />
           </button>
         </header>
@@ -171,8 +194,8 @@ export function App() {
       </div>
 
       <nav className="bottom">
-        <span className="glider" style={{ transform: `translateX(${TABS.findIndex((x) => x[0] === tab) * 100}%)` }} />
-        {TABS.map(([t, icon, label]) => (
+        <span className="glider" style={{ transform: `translateX(${tabs().findIndex((x) => x[0] === tab) * 100}%)` }} />
+        {tabs().map(([t, icon, label]) => (
           <button key={t} className={tab === t ? "on" : ""} onClick={() => go(t)} aria-label={label}>
             <Icon name={icon} />
             {label}

@@ -163,7 +163,7 @@ export function Journal() {
 
   useEffect(() => {
     invoke<Entry[]>("journal_list", { limit: 200 })
-      .then(setEntries)
+      .then((l) => setEntries(l ?? []))
       .catch((e) => {
         console.error("journal_list failed", e);
         setEntries([]);

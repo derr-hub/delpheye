@@ -78,6 +78,11 @@ pub fn known_name(app: &AppHandle, ip: &str) -> Option<String> {
 pub fn devices(app: &AppHandle) -> Vec<Device> {
     load(app);
     let mut v: Vec<Device> = app.state::<HomeState>().devices.lock().unwrap().values().cloned().collect();
+    // What each one is, from what is known now (a device seen only by an older version kept its old guess:
+    // a phone that once shared its internet stayed "a router" long after).
+    for d in v.iter_mut().filter(|d| !d.this_pc) {
+        d.kind = lan::kind_of(&d.name, d.maker.as_deref(), &d.ports, d.gateway, d.random_mac).to_string();
+    }
     // This PC once, with every address it has (a cable and Wi-Fi are two "devices" to the network).
     let mut mine: Vec<Device> = v.iter().filter(|d| d.this_pc).cloned().collect();
     if mine.len() > 1 {

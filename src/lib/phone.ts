@@ -14,6 +14,8 @@ export interface Pairing {
   /** When the paired phone last asked for anything, and last sent a Wi-Fi frame (ms; 0 = not yet). */
   seenMs?: number;
   frameMs?: number;
+  /** The PC's key on the secure link, in short: the phone shows the same after pairing. */
+  fingerprint?: string;
 }
 
 export interface Heard {

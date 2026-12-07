@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { L } from "./lang";
 
 /** A machine the phone is paired with: a PC with DelphEye, or a Linux server with the DelphEye agent. */
 export type Kind = "pc" | "linux";
@@ -9,10 +10,28 @@ export interface Node {
   /** Every address the device has (a laptop on cable and Wi-Fi has two), to try when one goes quiet. */
   hosts?: string[];
   port: number;
+  /** Before 0.10 (and on Linux servers): the secret the device gave at pairing, sent with every request. */
   token: string;
   kind: Kind;
   name: string;
+  /** The PC's public key on DelphEye's secure link (from its QR code or the code pairing). With it every
+   *  request is sealed to this PC alone, and only this PC can answer. */
+  key?: string;
 }
+
+/** This phone's own key pair on the secure link: made once, kept in the app's private storage. */
+const ME = "companion.linkKey";
+let mine: { private: string; public: string } | null = null;
+export async function myKeys(): Promise<{ private: string; public: string }> {
+  if (mine) return mine;
+  const kept = localStorage.getItem(ME);
+  mine = await invoke<{ private: string; public: string }>("link_keys", { private: kept });
+  if (!kept) localStorage.setItem(ME, mine.private);
+  return mine;
+}
+
+/** A key's short form ("AB12-CD34-EF56"), the same the PC shows: compare them by eye. */
+export const fingerprint = (key: string) => invoke<string>("link_fingerprint", { key });
 
 export const PC_PORT = 47811;
 export const AGENT_PORT = 47812;
@@ -52,9 +71,21 @@ export const setDeviceName = (n: string) => {
   deviceName = n.slice(0, 60);
 };
 
-/** One request to a node, over the home network only (the core refuses anything else). */
-export function call<T = Record<string, unknown>>(node: Pick<Node, "host" | "port" | "token">, path: string, body: Record<string, unknown> = {}, timeout?: number): Promise<T> {
-  return invoke<T>("call", { url: `http://${node.host}:${node.port}${path}`, body: { token: node.token, ...body }, timeout });
+/** One request to a node, over the home network only (the core refuses anything else). To a PC with its
+ *  key: over the secure link. Otherwise (a Linux server, a PC before 0.10): with the token, in the open. */
+export async function call<T = Record<string, unknown>>(node: Pick<Node, "host" | "port" | "token" | "key">, path: string, body: Record<string, unknown> = {}, timeout?: number): Promise<T> {
+  const url = `http://${node.host}:${node.port}${path}`;
+  if (node.key) return invoke<T>("call", { url, body, timeout, secure: { pc: node.key, me: (await myKeys()).private } });
+  return invoke<T>("call", { url, body: { token: node.token, ...body }, timeout });
+}
+
+/** A PC paired before 0.10 moves to the secure link once: its token proves who asks, the keys are swapped. */
+export async function upgrade(node: Node): Promise<Node | null> {
+  if (node.key || node.kind !== "pc") return null;
+  const h = await hello(node.host, node.port).catch(() => null);
+  if (!h?.link?.includes(1)) return null;
+  const r = await invoke<{ key: string }>("call", { url: `http://${node.host}:${node.port}/v1/upgrade`, body: { token: node.token, key: (await myKeys()).public } });
+  return { ...node, key: r.key, token: "" };
 }
 
 export interface Hello {
@@ -62,6 +93,8 @@ export interface Hello {
   kind?: string;
   name?: string;
   version?: string;
+  /** Versions of the secure link the PC speaks (0.10 and later). */
+  link?: number[];
 }
 
 export function hello(host: string, port: number) {
@@ -99,16 +132,30 @@ export async function findAll(): Promise<Found[]> {
   });
 }
 
-/** Pairs with a PC or a server by its code (an empty code works on the PC whose QR page this phone opened). */
-export async function pairNode(hosts: string[], port: number, code: string): Promise<Node> {
+/**
+ * Pairs with a PC or a server by its code. A PC of 0.10 and later pairs over the secure link: its key comes
+ * from its QR code (`key`) or, with the code alone, through SPAKE2 — which only the right code opens.
+ */
+export async function pairNode(hosts: string[], port: number, code: string, key?: string): Promise<Node> {
   let last = "unreachable";
   for (const host of hosts) {
     try {
       const h = await hello(host, port);
+      const kind: Kind = h.app === "delpheye-agent" ? "linux" : "pc";
+      const base = { id: `${host}:${port}`, host, port, kind, name: h.name || host };
+      if (kind === "pc" && h.link?.includes(1)) {
+        if (!code) throw new Error("need-code");
+        const pc = key ?? (await invoke<{ key: string }>("link_pake", { base: `http://${host}:${port}`, code })).key;
+        const node: Node = { ...base, token: "", key: pc };
+        await call(node, "/pair", { code, device: deviceName });
+        return node;
+      }
       const r = await invoke<{ token: string }>("call", { url: `http://${host}:${port}/pair`, body: { code, device: deviceName } });
-      return { id: `${host}:${port}`, host, port, token: r.token, kind: h.app === "delpheye-agent" ? "linux" : "pc", name: h.name || host };
+      return { ...base, token: r.token };
     } catch (e) {
       last = String(e);
+      // A wrong code is the answer, not a reason to try the next address.
+      if (last.includes("wrong-code") || last.includes("need-code")) break;
     }
   }
   throw new Error(last);
@@ -117,12 +164,17 @@ export async function pairNode(hosts: string[], port: number, code: string): Pro
 /** Words for an error of a request, for people. */
 export function why(e: unknown): string {
   const s = String(e).replace(/^Error: /, "");
-  if (s.includes("wrong-code")) return "Неправильний код.";
-  if (s.includes("not-paired")) return "Пристрій забув цей телефон — під'єднай його знову.";
-  if (s.includes("critical")) return "Це системний процес, його не можна завершувати.";
-  if (s.includes("own")) return "Це сам DelphEye.";
-  if (s.includes("gone")) return "Процес уже завершився.";
-  if (s.includes("unknown-action") || s.includes("not-found")) return "Цей пристрій ще не вміє цього — онови DelphEye на ньому.";
-  if (s.includes("unreachable") || s.includes("timed out") || s.includes("Timeout") || s.includes("failed to connect")) return "Пристрій не відповідає. Він має бути увімкнений і в тій самій домашній мережі.";
+  if (s.includes("wrong-code")) return L("Неправильний код.", "Wrong code.");
+  if (s.includes("not-the-pc")) return L("Відповів не той ПК, з яким під'єднано телефон. Перевір мережу; якщо ПК перевстановлено — під'єднай його знову.", "The answer did not come from the PC this phone is paired with. Check the network; if the PC was reinstalled, connect it again.");
+  if (s.includes("update-app")) return L("Онови DelphEye на телефоні: цей ПК під'єднується лише захищено.", "Update DelphEye on the phone: this PC connects only securely.");
+  if (s.includes("use-link")) return L("Цей телефон уже перейшов на захищений зв'язок — перезапусти застосунок.", "This phone already moved to the secure link — restart the app.");
+  if (s.includes("stale")) return L("Годинник телефона й ПК розходиться більше ніж на 2 хвилини — постав автоматичний час.", "The phone's and the PC's clocks differ by more than 2 minutes — turn on automatic time.");
+  if (s.includes("version")) return L("ПК і телефон говорять різними версіями протоколу — онови обидва.", "The PC and the phone speak different protocol versions — update both.");
+  if (s.includes("not-paired")) return L("Пристрій забув цей телефон — під'єднай його знову.", "The device forgot this phone — connect it again.");
+  if (s.includes("critical")) return L("Це системний процес, його не можна завершувати.", "This is a system process; it cannot be ended.");
+  if (s.includes("own")) return L("Це сам DelphEye.", "This is DelphEye itself.");
+  if (s.includes("gone")) return L("Процес уже завершився.", "The process has already ended.");
+  if (s.includes("unknown-action") || s.includes("not-found")) return L("Цей пристрій ще не вміє цього — онови DelphEye на ньому.", "This device cannot do that yet — update DelphEye on it.");
+  if (s.includes("unreachable") || s.includes("timed out") || s.includes("Timeout") || s.includes("failed to connect")) return L("Пристрій не відповідає. Він має бути увімкнений і в тій самій домашній мережі.", "The device does not answer. It must be on and in the same home network.");
   return s;
 }

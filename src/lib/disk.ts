@@ -144,7 +144,8 @@ export const useDisk = create<DiskState>(() => ({
 
 export function loadDrives() {
   invoke<Drive[]>("disk_drives")
-    .then((drives) => useDisk.setState((s) => ({ drives, drive: s.drive ?? drives[0]?.mount ?? null })))
+    // The chosen drive stays chosen while it is there; one that was unplugged gives way to the first.
+    .then((drives) => useDisk.setState((s) => ({ drives, drive: s.drive && drives.some((d) => d.mount === s.drive) ? s.drive : (drives[0]?.mount ?? null) })))
     .catch((e) => console.error("disk_drives failed", e));
 }
 

@@ -5,6 +5,8 @@
 
 const uk = {
   watcher: {
+    waiting: "Наглядач ще не відповів…",
+    retry: "Спробувати ще",
     alert: { home: { title: "{{title}}", text: "{{body}}" }, message: { title: "Повідомлення від {{from}}", text: "{{text}}" } },
     kind: { home: { title: "Вартовий мережі", text: "Підміна роутера, сканування, роутер чи інтернет зникли, змінені DNS, двері через UPnP, нові пристрої, підбір пароля." } },
     every: { home: "щохвилини" },
@@ -81,6 +83,12 @@ const uk = {
   },
   whatsnew: {
     items: {
+      secureLink: { title: "Захищений зв'язок із телефоном", text: "Тепер усе між ПК і телефоном зашифровано протоколом Noise: кожен запит запечатаний ключем саме цього ПК, і відповісти може лише він. QR-код несе ключ ПК; якщо вводиш лише 6 цифр, ключ приходить через SPAKE2 — підслухати код марно. Записаний запит не можна відтворити вдруге, а протокол має номер версії. Телефон, під'єднаний раніше, переходить на захищений зв'язок сам; на ПК і телефоні видно той самий відбиток ключа." },
+      newSidebar: { title: "Нова ліва панель", text: "Розділи зібрано в групи: «Дім», твій комп'ютер (його «Стан» і «Догляд») і «Захист»; журнал, модулі й відповіді — унизу. Групи згортаються, панель стискається до значків, розділи можна закріпити вгорі (правий клік), а Ctrl+K знаходить будь-який розділ українською чи англійською. Лінія з краплею світла тепер має кільця для груп." },
+      updateTimes: { title: "Оновлення не проспить", text: "DelphEye шукає нову версію не лише при запуску, а й щодня о 9:00, а якщо ПК тоді спав — одразу після пробудження." },
+      langEverywhere: { title: "Усе однією мовою", text: "«Три головні речі» та інші підказки тепер переписуються, щойно змінюєш мову. Тексти розкладено по розділах. Телефон говорить мовою системи (або англійською) і має власний вибір мови." },
+      phoneFix: { title: "Телефон: виправлення й нова іконка", text: "Текст у великих картках більше не налазить один на одного, екран знову прокручується, значки на місці. Детальніша іконка (4K) і анімація запуску, де око малює саме себе. Телефон, що роздає інтернет, більше не «роутер»." },
+      fixes010: { title: "Дрібниці, що важать", text: "Старі хибні сповіщення («змінилися DNS» після роздачі з телефона, роутер як «новий пристрій») прибрано з історії. Диск бачить щойно під'єднані зовнішні диски. Сторінки, яким забракло даних, більше не стають порожніми. Усі види сповіщень зведено в один реєстр." },
       trust: { title: "Своє, сім'я, гість, чуже", text: "Кожному пристрою в мережі можна сказати, що він для дому. Від цього залежить, що робить DelphEye: чужий — тривога щоразу, як з'явиться; гість — дозволено на кілька днів; своє — нічого не тривожить. Телефон на початку сам проводить по всіх пристроях: «Це твоє?»" },
       phoneNew: { title: "Новий застосунок на телефоні", text: "Повністю новий вигляд у дизайні DelphEye, темна й світла теми, власні значки, плавні анімації. «Розмови» як месенджер: Око з історією, кожен ПК і сервер, телефони сім'ї — повідомлення між ними." },
       netFixes: { title: "Виправлення", text: "«Наглядач» знову відкривається. Кожна мережа вивчається окремо — після роздачі з телефона домашній роутер більше не «новий», а DNS не «змінені». Ноутбук із двома адресами показується одним і на зв'язку." },
@@ -181,7 +189,18 @@ const uk = {
       noUndo: "Цього не можна скасувати: програму доведеться встановлювати знову.",
     },
   },
-  nav: { programs: "Програми", home: "Дім" },
+  nav: {
+    programs: "Програми",
+    home: "Дім",
+    group: { home: "Дім", pcFallback: "Комп'ютер", state: "Стан", care: "Догляд", protect: "Захист", pinned: "Закріплені" },
+    fold: "Згорнути групу",
+    unfold: "Розгорнути групу",
+    pin: "Закріпити вгорі (або правий клік)",
+    unpin: "Відкріпити",
+    compact: "Лише значки",
+    wide: "Показати назви",
+    search: { short: "Пошук", open: "Знайти розділ", placeholder: "Назва розділу українською чи англійською…", none: "Такого розділу немає" },
+  },
   programs: {
     lead: "Кожна програма на комп'ютері — один раз, з усім, що про неї знає DelphEye: скільки займає, коли нею користувались, чи стартує з Windows, чи ходить в інтернет і чи падає.",
     loading: "Збираю карту програм…",
@@ -237,6 +256,8 @@ const uk = {
     idle: "На зв'язку · вимірювання не запущене",
     idleHow: "Пульт на телефоні працює. Щоб передавати компас і Wi-Fi, на телефоні відкрий «Wi-Fi і компас» і натисни «Почати».",
     one: {
+      key: "Ключ ПК:",
+      keyHint: "Зв'язок із телефоном зашифрований цим ключем. Після під'єднання телефон покаже той самий відбиток — порівняй.",
       title: "Один QR-код — і телефон під'єднано",
       lead: "Наведи камеру телефона на код. Відкриється сторінка з цього комп'ютера: завантаж застосунок, встанови — і він сам знайде цей ПК.",
       step1: "Відскануй QR-код камерою телефона. Телефон має бути в тій самій домашній мережі Wi-Fi.",
@@ -383,6 +404,8 @@ const uk = {
 
 const en: typeof uk = {
   watcher: {
+    waiting: "The watcher has not answered yet…",
+    retry: "Try again",
     alert: { home: { title: "{{title}}", text: "{{body}}" }, message: { title: "Message from {{from}}", text: "{{text}}" } },
     kind: { home: { title: "Network guard", text: "Someone posing as the router, scans, the router or the internet gone, changed DNS, doors through UPnP, new devices, password guessing." } },
     every: { home: "every minute" },
@@ -459,6 +482,12 @@ const en: typeof uk = {
   },
   whatsnew: {
     items: {
+      secureLink: { title: "A secure link to the phone", text: "Everything between the PC and the phone is now encrypted with the Noise protocol: each request is sealed to this PC's own key, and only this PC can answer. The QR code carries the PC's key; with only the 6 digits, the key comes through SPAKE2 — listening for the code gets nothing. A recorded request cannot be played again, and the protocol carries its version. A phone paired before moves to the secure link by itself; the PC and the phone show the same key fingerprint." },
+      newSidebar: { title: "A new side panel", text: "Sections now sit in groups: Home, your computer (its State and Care) and Protection; the journal, modules and answers at the bottom. Groups fold, the panel shrinks to icons, sections can be pinned on top (right-click), and Ctrl+K finds any section in English or Ukrainian. The line with its drop of light now has rings for the groups." },
+      updateTimes: { title: "Updates are never slept through", text: "DelphEye looks for a new version not only at start but every day at 9:00 — and if the PC was asleep then, right after it wakes." },
+      langEverywhere: { title: "One language throughout", text: "The “Three main things” and other hints are reworded the moment you change the language. Texts are split by section. The phone speaks the system's language (or English) and has its own language choice." },
+      phoneFix: { title: "Phone: fixes and a new icon", text: "Text in the big cards no longer piles up, the screen scrolls again, icons sit in place. A more detailed icon (4K) and a launch animation where the eye draws itself. A phone sharing its internet is no longer “a router”." },
+      fixes010: { title: "Small things that matter", text: "Old false alerts (“DNS changed” after a phone's hotspot, the router as a “new device”) are taken out of the history. Disk sees external drives the moment they are plugged in. Pages short of data no longer go blank. Every kind of alert now lives in one registry." },
       trust: { title: "Mine, family, guest, stranger", text: "Every device on the network can be told what it is to the home, and DelphEye acts on it: a stranger is an alert each time it appears; a guest is allowed for a few days; yours alarms nothing. At first the phone walks through every device: “Is this yours?”" },
       phoneNew: { title: "A new phone app", text: "An all-new look in DelphEye's design, dark and light themes, its own icons, smooth motion. Conversations work like a messenger: the Eye with history, each PC and server, the family's phones — messages between them." },
       netFixes: { title: "Fixes", text: "The Watcher opens again. Each network is learned on its own — after a phone's hotspot the home router is no longer “new” and the DNS not “changed”. A laptop with two addresses shows once and online." },
@@ -559,7 +588,18 @@ const en: typeof uk = {
       noUndo: "This cannot be undone: the program would have to be installed again.",
     },
   },
-  nav: { programs: "Programs", home: "Home" },
+  nav: {
+    programs: "Programs",
+    home: "Home",
+    group: { home: "Home", pcFallback: "Computer", state: "State", care: "Care", protect: "Protection", pinned: "Pinned" },
+    fold: "Fold the group",
+    unfold: "Unfold the group",
+    pin: "Pin to the top (or right-click)",
+    unpin: "Unpin",
+    compact: "Icons only",
+    wide: "Show names",
+    search: { short: "Search", open: "Find a section", placeholder: "A section's name, in English or Ukrainian…", none: "No such section" },
+  },
   programs: {
     lead: "Every program on this computer — once, with all DelphEye knows about it: how much space it takes, when it was used, whether it starts with Windows, goes online or crashes.",
     loading: "Building the program map…",
@@ -615,6 +655,8 @@ const en: typeof uk = {
     idle: "Connected · not measuring",
     idleHow: "The phone's remote works. To send the compass and Wi-Fi, open \"Wi-Fi and compass\" on the phone and press \"Start\".",
     one: {
+      key: "PC key:",
+      keyHint: "The link with the phone is encrypted with this key. After connecting, the phone shows the same fingerprint — compare them.",
       title: "One QR code — and the phone is connected",
       lead: "Point the phone's camera at the code. A page from this computer opens: download the app, install it — and it finds this PC by itself.",
       step1: "Scan the QR code with the phone's camera. The phone must be on the same home Wi-Fi.",

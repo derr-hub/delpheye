@@ -5,8 +5,60 @@
     <meta name="theme-color" content="#101318" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>DelphEye Companion</title>
+    <!--
+      The launch: our icon draws itself while the app wakes — the eye's rim is traced, the iris opens, the pupil
+      settles, a glint lands, and the two arcs of the link to the home reach out. Plain HTML and CSS, so it shows
+      before any script; main.tsx fades it away once the drawing has finished.
+    -->
+    <style>
+      #launch { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #101318; transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+      html.light #launch { background: #f2f2f5; }
+      #launch.gone { opacity: 0; transform: scale(1.04); pointer-events: none; }
+      #launch svg { width: 46vmin; max-width: 240px; height: auto; overflow: visible; }
+      #launch .rim { stroke-dasharray: 1700; stroke-dashoffset: 1700; animation: draw 0.9s cubic-bezier(0.65, 0, 0.35, 1) 0.1s forwards; }
+      #launch .iris { transform-origin: 512px 530px; transform: scale(0); animation: open 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.7s forwards; }
+      #launch .pupil { transform-origin: 512px 530px; transform: scale(1.8); opacity: 0; animation: settle 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.95s forwards; }
+      #launch .glint { opacity: 0; transform-origin: 482px 496px; transform: scale(0.2); animation: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) 1.2s forwards; }
+      #launch .arc { stroke-dasharray: 400; stroke-dashoffset: 400; animation: draw 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+      #launch .arc.a1 { animation-delay: 1.25s; }
+      #launch .arc.a2 { animation-delay: 1.4s; }
+      #launch .glow { opacity: 0; animation: glow 1.2s ease-out 0.8s forwards; }
+      @keyframes draw { to { stroke-dashoffset: 0; } }
+      @keyframes open { to { transform: scale(1); } }
+      @keyframes settle { to { transform: scale(1); opacity: 1; } }
+      @keyframes pop { to { transform: scale(1); opacity: 0.92; } }
+      @keyframes glow { to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { #launch * { animation-duration: 0.01s !important; animation-delay: 0s !important; } }
+    </style>
+    <script>
+      // The launch screen in the chosen look before the app's own styles arrive.
+      try {
+        const t = localStorage.getItem("companion.theme") || "system";
+        if (t === "light" || (t === "system" && matchMedia("(prefers-color-scheme: light)").matches)) document.documentElement.classList.add("light");
+      } catch (e) {}
+    </script>
   </head>
   <body>
+    <div id="launch" aria-hidden="true">
+      <svg viewBox="200 160 620 600">
+        <defs>
+          <linearGradient id="l-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6CC2F8" /><stop offset="0.5" stop-color="#6FA6FB" /><stop offset="1" stop-color="#8A7CFF" /></linearGradient>
+          <radialGradient id="l-iris" cx="0.5" cy="0.5" r="0.5"><stop offset="0.38" stop-color="#2E6FB8" /><stop offset="0.7" stop-color="#4C8FE0" /><stop offset="0.92" stop-color="#6B78F0" /><stop offset="1" stop-color="#2A2F66" /></radialGradient>
+          <radialGradient id="l-glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#64B9F5" stop-opacity="0.32" /><stop offset="1" stop-color="#64B9F5" stop-opacity="0" /></radialGradient>
+        </defs>
+        <circle class="glow" cx="512" cy="530" r="330" fill="url(#l-glow)" />
+        <g class="iris">
+          <circle cx="512" cy="530" r="118" fill="url(#l-iris)" />
+          <circle cx="512" cy="530" r="116" fill="none" stroke="#1B2150" stroke-width="5" />
+          <circle cx="512" cy="530" r="59" fill="none" stroke="#9FD8FF" stroke-width="3" stroke-opacity="0.35" />
+        </g>
+        <circle class="pupil" cx="512" cy="530" r="50" fill="#070A10" />
+        <circle class="glint" cx="482" cy="496" r="22" fill="#FFFFFF" />
+        <path class="rim" d="M222 530s108-188 290-188 290 188 290 188-108 188-290 188-290-188-290-188Z" fill="none" stroke="url(#l-rim)" stroke-width="44" stroke-linejoin="round" />
+        <path class="arc a1" d="M624 262a150 150 0 0 1 84 84" fill="none" stroke="#8A7CFF" stroke-width="30" stroke-linecap="round" />
+        <path class="arc a2" d="M636 190a226 226 0 0 1 144 144" fill="none" stroke="#64B9F5" stroke-width="30" stroke-linecap="round" stroke-opacity="0.6" />
+      </svg>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

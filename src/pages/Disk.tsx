@@ -47,6 +47,7 @@ import {
   type Folder,
   type Item,
   type Tab,
+  loadDrives,
 } from "../lib/disk";
 import { shortenPath, useFmt } from "../lib/format";
 import { TimeRings, ageColor } from "./disk/TimeRings";
@@ -527,6 +528,12 @@ export function Disk() {
   const fmt = useFmt();
   const { phase, summary, tab, folder, largest, error, drives } = useDisk();
   const [declined, setDeclined] = useState(false);
+  // Drives come and go (a USB SSD plugged in after DelphEye started): the list follows while this page is open.
+  useEffect(() => {
+    loadDrives();
+    const id = window.setInterval(loadDrives, 5000);
+    return () => window.clearInterval(id);
+  }, []);
 
   if (phase === "indexing") return <Indexing />;
   if (phase !== "ready" || !summary) return <Intro />;

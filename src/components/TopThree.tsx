@@ -19,7 +19,7 @@ const LOOK: Record<Tone, { icon: typeof Info; color: string }> = {
  * the whole computer are shown — each with the one step that answers it.
  */
 export function TopThree() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [list, setList] = useState<Insight[] | null>(null);
   // Something done through the Eye (a shield turned on, autostart cleaned) changes what matters: look again.
   const done = useEye((s) => s.turns.filter((x) => x.card && "state" in x.card && x.card.state !== "plan").length);
@@ -33,7 +33,8 @@ export function TopThree() {
       alive = false;
       window.clearInterval(id);
     };
-  }, [done]);
+    // The cards are worded when they are made: a new language words them again.
+  }, [done, i18n.language]);
 
   return (
     <motion.section

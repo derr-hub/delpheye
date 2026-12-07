@@ -287,6 +287,7 @@ pub fn run() {
             home::home_message,
             home::home_trust,
             watcher::watcher_settings,
+            watcher::watcher_kinds,
             watcher::watcher_save,
             watcher::watcher_alerts,
             watcher::watcher_read_all,

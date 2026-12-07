@@ -113,8 +113,25 @@ class WatchService : Service() {
             if (!HOME.containsMatchIn(host)) continue
             val key = "last:" + node.optString("id")
             val last = p.getLong(key, -1)
-            val body = JSONObject().put("token", node.optString("token")).put("after", if (last < 0) 0 else last)
-            val r = post("http://$host:${node.optInt("port")}/alerts", body.toString()) ?: continue
+            val after = if (last < 0) 0 else last
+            val pcKey = node.optString("key")
+            val me = node.optString("me")
+            val r = if (pcKey.isNotEmpty() && me.isNotEmpty()) {
+                // A PC on the secure link: sealed to its key, opened only if the PC itself answered.
+                try {
+                    val sealed = JSONObject(Link.request(pcKey, me, "/alerts", JSONObject().put("after", after).toString()))
+                    if (sealed.has("error")) continue
+                    val wire = post("http://$host:${node.optInt("port")}/v1/link", sealed.getJSONObject("wire").toString()) ?: continue
+                    val opened = JSONObject(Link.answer(sealed.getLong("id"), wire.toString()))
+                    if (opened.has("error")) continue
+                    opened
+                } catch (e: Throwable) {
+                    continue
+                }
+            } else {
+                val body = JSONObject().put("token", node.optString("token")).put("after", after)
+                post("http://$host:${node.optInt("port")}/alerts", body.toString()) ?: continue
+            }
             val alerts = r.optJSONArray("alerts") ?: continue
             var max = last
             val fresh = mutableListOf<JSONObject>()

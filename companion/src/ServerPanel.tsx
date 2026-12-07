@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { refresh, useHub } from "./hub";
+import { bodyOf, refresh, titleOf, useHub } from "./hub";
 import { call, why, type Node } from "./nodes";
 import { Procs } from "./Procs";
 import { ago, clock, gb, grouped, rate, span, times, tone } from "./words";
+import { L } from "./lang";
 
 /** A Linux server with the DelphEye agent: its state, what went wrong on it, and a few actions. */
 export function ServerPanel({ node }: { node: Node }) {
@@ -13,7 +14,7 @@ export function ServerPanel({ node }: { node: Node }) {
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const act = async (action: string, extra: Record<string, unknown> = {}, done = "Готово.") => {
+  const act = async (action: string, extra: Record<string, unknown> = {}, done = L("Готово.", "Done.")) => {
     setBusy(true);
     setSaid(null);
     try {
@@ -28,7 +29,7 @@ export function ServerPanel({ node }: { node: Node }) {
     }
   };
 
-  if (!st) return <section className="card"><p className="muted">{l?.lost ? "Сервер не відповідає. Агент має працювати, а телефон — бути в тій самій мережі." : "Під'єднуюсь до сервера…"}</p></section>;
+  if (!st) return <section className="card"><p className="muted">{l?.lost ? L("Сервер не відповідає. Агент має працювати, а телефон — бути в тій самій мережі.", "The server does not answer. The agent must be running, and the phone on the same network.") : L("Під'єднуюсь до сервера…", "Connecting to the server…")}</p></section>;
   const disks: { mount: string; used: number; total: number }[] = st.disks ?? [];
   const failed: string[] = st.failed ?? [];
   const groups = grouped(l.alerts ?? []).slice(0, 8);
@@ -39,35 +40,35 @@ export function ServerPanel({ node }: { node: Node }) {
         <h2>{st.name}</h2>
         <p className="muted small">
           {st.os ?? "Linux"}
-          {st.on ? ` · увімкнений ${clock(st.on)} · ${span(st.uptime)}` : ""}
+          {st.on ? ` · ${L("увімкнений", "on since")} ${clock(st.on)} · ${span(st.uptime)}` : ""}
         </p>
         <div className="grid">
           <div className={`tile ${tone(st.cpu, 75, 92)}`}>
             <b>{Math.round(st.cpu)}%</b>
-            <span>процесор</span>
+            <span>{L("процесор", "CPU")}</span>
           </div>
           <div className={`tile ${tone(st.ram, 85, 95)}`}>
             <b>{Math.round(st.ram)}%</b>
-            <span>пам'ять</span>
+            <span>{L("пам'ять", "memory")}</span>
           </div>
           <div className={`tile ${tone(st.cpuTemp, 75, 85)}`}>
             <b>{st.cpuTemp ?? "—"}°</b>
-            <span>температура</span>
+            <span>{L("температура", "temperature")}</span>
           </div>
           <div className={`tile ${st.load?.[1] !== undefined ? tone(st.load[1] / Math.max(1, st.cores), 1, 2) : ""}`}>
             <b>{st.load?.[1]?.toFixed?.(1) ?? "—"}</b>
-            <span>навантаження</span>
+            <span>{L("навантаження", "load")}</span>
           </div>
           <div className="tile">
             <b className="two">
               ↓ {rate(st.netRx ?? 0)}
               <br />↑ {rate(st.netTx ?? 0)}
             </b>
-            <span>мережа</span>
+            <span>{L("мережа", "network")}</span>
           </div>
           <div className={`tile ${failed.length ? "bad" : "ok"}`}>
             <b>{failed.length}</b>
-            <span>впалих служб</span>
+            <span>{L("впалих служб", "failed services")}</span>
           </div>
         </div>
         {disks.map((d) => {
@@ -75,7 +76,7 @@ export function ServerPanel({ node }: { node: Node }) {
           return (
             <div key={d.mount} className="bar">
               <span>
-                {d.mount} · вільно {gb(d.total - d.used)}
+                {d.mount} · {L("вільно", "free")} {gb(d.total - d.used)}
               </span>
               <i className={tone(pct, 85, 95)} style={{ width: `${Math.round(pct)}%` }} />
             </div>
@@ -85,12 +86,12 @@ export function ServerPanel({ node }: { node: Node }) {
 
       {failed.length > 0 && (
         <section className="card">
-          <h2>Впалі служби</h2>
+          <h2>{L("Впалі служби", "Failed services")}</h2>
           {failed.map((u) => (
             <div key={u} className="row-act">
               <span>{u}</span>
-              <button disabled={busy} onClick={() => act("restart-service", { name: u }, `Службу ${u} перезапущено.`)}>
-                Перезапустити
+              <button disabled={busy} onClick={() => act("restart-service", { name: u }, L(`Службу ${u} перезапущено.`, `Service ${u} restarted.`))}>
+                {L("Перезапустити", "Restart")}
               </button>
             </div>
           ))}
@@ -100,46 +101,46 @@ export function ServerPanel({ node }: { node: Node }) {
       <Procs node={node} />
 
       <section className="card">
-        <h2>Керування</h2>
+        <h2>{L("Керування", "Control")}</h2>
         <div className="actions">
           {[
-            ["reboot", "Перезавантажити"],
-            ["shutdown", "Вимкнути"],
+            ["reboot", L("Перезавантажити", "Restart")],
+            ["shutdown", L("Вимкнути", "Shut down")],
           ].map(([a, label]) => (
             <button key={a} disabled={busy} className={asking === a ? "on" : ""} onClick={() => setAsking(asking === a ? null : a)}>
               {label}
             </button>
           ))}
-          <button disabled={busy} onClick={() => act("cancel-power", {}, "Перезавантаження чи вимкнення скасовано.")}>
-            Скасувати
+          <button disabled={busy} onClick={() => act("cancel-power", {}, L("Перезавантаження чи вимкнення скасовано.", "The restart or shutdown is cancelled."))}>
+            {L("Скасувати", "Cancel")}
           </button>
         </div>
         {asking && (
           <div className="confirm">
-            <p>{asking === "reboot" ? "Перезавантажити сервер через хвилину? Його служби будуть недоступні, доки він не запуститься." : "Вимкнути сервер через хвилину? Увімкнути його знову з телефона не вийде."}</p>
+            <p>{asking === "reboot" ? L("Перезавантажити сервер через хвилину? Його служби будуть недоступні, доки він не запуститься.", "Restart the server in a minute? Its services are down until it is back up.") : L("Вимкнути сервер через хвилину? Увімкнути його знову з телефона не вийде.", "Shut the server down in a minute? The phone cannot turn it back on.")}</p>
             <div className="actions">
-              <button className="primary" disabled={busy} onClick={() => act(asking, {}, asking === "reboot" ? "Сервер перезавантажиться за хвилину. Можна скасувати." : "Сервер вимкнеться за хвилину. Можна скасувати.")}>
-                Так
+              <button className="primary" disabled={busy} onClick={() => act(asking, {}, asking === "reboot" ? L("Сервер перезавантажиться за хвилину. Можна скасувати.", "The server restarts in a minute. It can be cancelled.") : L("Сервер вимкнеться за хвилину. Можна скасувати.", "The server shuts down in a minute. It can be cancelled."))}>
+                {L("Так", "Yes")}
               </button>
-              <button onClick={() => setAsking(null)}>Ні</button>
+              <button onClick={() => setAsking(null)}>{L("Ні", "No")}</button>
             </div>
           </div>
         )}
         {said && <p className={said.bad ? "error" : "muted small"}>{said.text}</p>}
-        {(st.ports?.length ?? 0) > 0 && <p className="muted small">Відкриті для мережі порти: {st.ports.join(", ")}</p>}
+        {(st.ports?.length ?? 0) > 0 && <p className="muted small">{L("Відкриті для мережі порти", "Ports open to the network")}: {st.ports.join(", ")}</p>}
       </section>
 
       <section className="card">
-        <h2>Тривоги сервера</h2>
+        <h2>{L("Тривоги сервера", "Server alarms")}</h2>
         {!groups.length ? (
-          <p className="muted">Тихо.</p>
+          <p className="muted">{L("Тихо.", "Quiet.")}</p>
         ) : (
           <ul className="alerts">
             {groups.map(({ a, times: n }) => (
               <li key={a.id} className={a.level}>
-                <b>{a.titleUk || a.title}</b>
-                <span>{a.bodyUk || a.body}</span>
-                <small className="muted">{n > 1 ? `${times(n)} · востаннє ${ago(a.at)}` : ago(a.at)}</small>
+                <b>{titleOf(a)}</b>
+                <span>{bodyOf(a)}</span>
+                <small className="muted">{n > 1 ? `${times(n)} · ${L("востаннє", "last")} ${ago(a.at)}` : ago(a.at)}</small>
               </li>
             ))}
           </ul>

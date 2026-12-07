@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
+import i18n from "../i18n";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowUp, Check, Download, FolderOpen, FolderTree, Loader2, Play, Settings2, Trash2, Undo2, X, Wand2 } from "lucide-react";
@@ -411,7 +412,7 @@ function SettingsView() {
                 <div>
                   <div className="mb-1 flex justify-between text-[0.6875rem] text-muted">
                     <span>{t(`eye.set.dl.${dl.part}`)}</span>
-                    <span className="num">{dl.total ? `${Math.round((dl.done / dl.total) * 100)}%` : `${Math.round(dl.done / 1_048_576)} МБ`}</span>
+                    <span className="num">{dl.total ? `${Math.round((dl.done / dl.total) * 100)}%` : `${Math.round(dl.done / 1_048_576)} ${i18n.language.startsWith("uk") ? "МБ" : "MB"}`}</span>
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-raised">
                     <div className="h-full rounded-full bg-accent" style={{ width: `${dl.total ? (dl.done / dl.total) * 100 : 5}%` }} />
@@ -468,7 +469,7 @@ function SettingsView() {
                   <div className="segmented flex rounded-lg p-0.5">
                     {([10, 25, 50] as const).map((m) => (
                       <button key={m} onClick={() => saveSettings({ memoryMb: m })} className={`flex-1 whitespace-nowrap ${seg(s.memoryMb === m)}`}>
-                        {m} МБ
+                        {m} {i18n.language.startsWith("uk") ? "МБ" : "MB"}
                       </button>
                     ))}
                   </div>
