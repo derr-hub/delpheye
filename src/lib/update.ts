@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { invoke } from "@tauri-apps/api/core";
 
 type Phase = "idle" | "checking" | "none" | "available" | "downloading" | "ready" | "error";
 
@@ -76,6 +77,8 @@ export async function installUpdate() {
   let done = 0;
   useUpdate.setState({ phase: "downloading", progress: 0 });
   try {
+    // The watchdog must let the installer close DelphEye (otherwise it starts it again and the install stops).
+    await invoke("watchdog_stand_down").catch(() => {});
     await pending.downloadAndInstall((event) => {
       if (event.event === "Started") total = event.data.contentLength ?? 0;
       else if (event.event === "Progress") {

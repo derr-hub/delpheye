@@ -29,10 +29,47 @@ pub fn maybe_run() -> bool {
     }
     // Windows shutting down ends every program at once: give it a moment, and do nothing if it is happening.
     std::thread::sleep(std::time::Duration::from_secs(3));
+    // An installer (an update, or a new version run by hand) closes DelphEye on purpose: starting it again
+    // would stop the install ("could not close DelphEye"). The same for the uninstaller.
+    if installing() || std::env::current_exe().is_ok_and(|e| !e.exists()) {
+        return true;
+    }
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).args(["--background", "--restarted"]).creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS).spawn();
     }
     true
+}
+
+/// Whether DelphEye's installer or uninstaller is running ("DelphEye_0.8.0_x64-setup.exe", "uninstall.exe").
+pub fn installer_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    (n.contains("delpheye") && (n.contains("setup") || n.contains("install"))) || n == "uninstall.exe"
+}
+
+fn installing() -> bool {
+    use sysinfo::{ProcessRefreshKind, RefreshKind, System};
+    let Ok(sys) = System::new_with_specifics(RefreshKind::nothing().with_processes(ProcessRefreshKind::nothing())) else { return false };
+    sys.processes().values().any(|p| installer_name(&p.name().to_string_lossy()))
+}
+
+/// Before an update installs: a proper-exit mark, so the watchdog lets the installer close DelphEye.
+#[tauri::command]
+pub fn watchdog_stand_down(app: tauri::AppHandle) {
+    use tauri::Manager;
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        clean_exit(&dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn knows_its_installers() {
+        assert!(super::installer_name("DelphEye_0.8.0_x64-setup.exe"));
+        assert!(super::installer_name("uninstall.exe"));
+        assert!(!super::installer_name("delpheye.exe"));
+        assert!(!super::installer_name("setup.exe"));
+    }
 }
 
 fn wait(pid: u32) {

@@ -317,6 +317,7 @@ pub fn run() {
             security::guard::security_guard_status,
             security::watchdog::security_watchdog,
             security::watchdog::security_watchdog_set,
+            security::watchdog::watchdog_stand_down,
             security::guard::security_guard_block,
             security::security_live,
             security::usb::security_usb,
