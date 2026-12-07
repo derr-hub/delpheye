@@ -34,6 +34,11 @@ pub const SCHEMA: &str = "
 /// The newest CPU load and memory use, kept by the metrics sampler.
 static LATEST: Mutex<Option<(f32, f64)>> = Mutex::new(None);
 
+/// The latest processor load and memory use, percent.
+pub fn latest() -> Option<(f32, f64)> {
+    *LATEST.lock().unwrap()
+}
+
 pub fn note_metrics(cpu: f32, mem_used: u64, mem_total: u64) {
     *LATEST.lock().unwrap() = Some((cpu, mem_used as f64 * 100.0 / mem_total.max(1) as f64));
 }

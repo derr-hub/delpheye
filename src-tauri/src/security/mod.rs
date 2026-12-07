@@ -15,6 +15,9 @@ pub mod extensions;
 pub mod finding;
 pub mod guard;
 pub mod nerve;
+pub mod netwatch;
+pub mod ransom;
+pub mod usb;
 pub mod watchdog;
 mod hardening;
 pub mod pwned;
@@ -250,6 +253,48 @@ fn end_process(finding: &Finding) -> Result<(), &'static str> {
         return Err("changed");
     }
     process.kill().then_some(()).ok_or("denied")
+}
+
+/// How each live shield stands right now, for the line of defense: who is awake and how it hears.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Live {
+    pub elevated: bool,
+    /// The reflex (Windows' change notices) is beating.
+    pub reflex: bool,
+    /// The guard runs and is switched on.
+    pub guard: bool,
+    /// The guard may act by itself (remove, pause) rather than only tell.
+    pub auto: bool,
+    /// How program starts are heard: "listening", "off" (a look every 1.5 s) or "failed".
+    pub starts: &'static str,
+    /// How connections are heard: "events", "table" or "off".
+    pub net: &'static str,
+    pub libraries: bool,
+    /// The person's folders watched for encryption.
+    pub ransom: u32,
+    pub ransom_last: i64,
+    pub usb: bool,
+    pub watchdog: bool,
+}
+
+#[tauri::command]
+pub fn security_live(app: tauri::AppHandle, journal: State<'_, Journal>, guard_state: State<'_, guard::GuardState>) -> Live {
+    let (net, libraries) = netwatch::status();
+    let r = ransom::status();
+    Live {
+        elevated: system::is_elevated(),
+        reflex: nerve::status().alive,
+        guard: guard_state.running() && guard::watching(&app),
+        auto: guard::auto(&app),
+        starts: etw::status(),
+        net,
+        libraries,
+        ransom: r.folders,
+        ransom_last: r.last,
+        usb: usb::security_usb(journal.clone()).watching,
+        watchdog: watchdog::on(&journal),
+    }
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+import { SpaceAdvice } from "./disk/SpaceAdvice";
 import { lazy, Suspense } from "react";
 import { useMetrics } from "../lib/metrics";
 import { ZONE_COLOURS, zoneOf } from "./disk/DiskBuild3D";
@@ -54,7 +55,7 @@ const reveal = (path: string) => revealItemInDir(path).catch((e) => console.erro
 /** A folder opens in the map; a file is shown in Explorer. */
 const activate = (item: Item) => (item.isDir ? (showTab("map"), openFolder(item.id)) : reveal(item.path));
 
-const TABS: Tab[] = ["map", "largest", "search", "dupes"];
+const TABS: Tab[] = ["map", "largest", "search", "dupes", "advice"];
 const KNOWN_ERRORS = ["busy", "bad-drive", "no-index"];
 
 function ErrorLine({ error }: { error: string | null }) {
@@ -72,6 +73,7 @@ function Intro() {
   const fmt = useFmt();
   const { drives, drive, error } = useDisk();
   return (
+    <div className="grid gap-6">
     <Hero
       icon={HardDrive}
       title={t("disk.introTitle")}
@@ -104,6 +106,9 @@ function Intro() {
         </div>
       )}
     </Hero>
+    {/* Advice needs no index: games and Downloads are read directly. */}
+    <SpaceAdvice />
+    </div>
   );
 }
 
@@ -621,6 +626,7 @@ export function Disk() {
       )}
       {tab === "search" && <SearchTab />}
       {tab === "dupes" && <DupesTab />}
+      {tab === "advice" && <SpaceAdvice />}
 
       <p className="flex items-start gap-2 px-1 text-[0.6875rem] text-muted/80">
         <Info size={13} className="mt-0.5 shrink-0" />

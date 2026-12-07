@@ -238,7 +238,7 @@ impl Drop for Runner {
 
 /// Starts `exe args` with administrator rights through Windows' own prompt. Err("declined") when the
 /// person says no.
-fn start_elevated(exe: &std::path::Path, args: &str) -> Result<windows::Win32::Foundation::HANDLE, String> {
+pub(crate) fn start_elevated(exe: &std::path::Path, args: &str) -> Result<windows::Win32::Foundation::HANDLE, String> {
     use windows::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
     use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
     use windows::core::{HSTRING, PCWSTR, w};
@@ -545,15 +545,10 @@ Register-ScheduledTask -TaskPath '\DelphEye\' -TaskName 'Updates' -Action $actio
 
 /// Once a day, when automatic updates are on: everything with a known version, except programs that are
 /// open right now (an installer would close them) — those wait for the next day.
-pub fn start_auto(app: AppHandle) {
-    std::thread::spawn(move || {
-        // Not in the first minutes after Windows starts.
-        std::thread::sleep(std::time::Duration::from_secs(10 * 60));
-        loop {
-            auto_once(&app);
-            std::thread::sleep(std::time::Duration::from_secs(30 * 60));
-        }
-    });
+/// Daily automatic updates, as a heavy job on DelphEye's schedule: not in the first minutes after Windows
+/// starts, and never during a game or on battery (the schedule holds it).
+pub fn start_auto(_app: AppHandle) {
+    crate::scheduler::add("updates.auto", std::time::Duration::from_secs(10 * 60), std::time::Duration::from_secs(30 * 60), true, auto_once);
 }
 
 fn auto_once(app: &AppHandle) {

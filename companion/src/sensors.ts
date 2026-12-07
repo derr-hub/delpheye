@@ -17,10 +17,11 @@ export const onSensors = (l: Listener) => {
 };
 const notify = () => listeners.forEach((l) => l());
 
-let started = false;
+let stop: (() => void) | null = null;
+
+/** Starts listening to the compass and the motion sensor (only while measuring). */
 export function startSensors() {
-  if (started) return;
-  started = true;
+  if (stop) return;
 
   // Android reports an absolute (north-referenced) orientation as its own event.
   const orientation = (e: DeviceOrientationEvent & { webkitCompassHeading?: number }) => {
@@ -29,14 +30,12 @@ export function startSensors() {
     else return;
     notify();
   };
-  window.addEventListener("deviceorientationabsolute" as "deviceorientation", orientation as EventListener, true);
-  window.addEventListener("deviceorientation", orientation as EventListener, true);
 
   // Steps: a smoothed acceleration magnitude crossing up through a threshold, at most ~3 a second.
   let smooth = 9.81;
   let above = false;
   let lastStep = 0;
-  window.addEventListener("devicemotion", (e) => {
+  const motion = (e: DeviceMotionEvent) => {
     const a = e.accelerationIncludingGravity;
     if (!a || a.x === null || a.y === null || a.z === null) return;
     const mag = Math.hypot(a.x, a.y, a.z);
@@ -48,5 +47,20 @@ export function startSensors() {
       sensors.steps++;
       notify();
     } else if (above && smooth < 10.0) above = false;
-  });
+  };
+  window.addEventListener("deviceorientationabsolute" as "deviceorientation", orientation as EventListener, true);
+  window.addEventListener("deviceorientation", orientation as EventListener, true);
+  window.addEventListener("devicemotion", motion);
+  stop = () => {
+    window.removeEventListener("deviceorientationabsolute" as "deviceorientation", orientation as EventListener, true);
+    window.removeEventListener("deviceorientation", orientation as EventListener, true);
+    window.removeEventListener("devicemotion", motion);
+  };
+}
+
+export function stopSensors() {
+  stop?.();
+  stop = null;
+  sensors.heading = null;
+  notify();
 }

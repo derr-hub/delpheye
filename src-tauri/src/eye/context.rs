@@ -7,7 +7,7 @@ use serde::Serialize;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IDispatch};
 use windows::Win32::System::Variant::VARIANT;
-use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, Folder, FolderItem, IShellFolderViewDual, IShellWindows, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellWindows};
+use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos, Folder, FolderItem, IShellFolderViewDual, IShellWindows, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellWindows};
 use windows::Win32::UI::WindowsAndMessaging::{GW_HWNDNEXT, GetTopWindow, GetWindow};
 use windows::Win32::UI::Shell::IWebBrowser2;
 use windows::core::Interface;
@@ -29,6 +29,22 @@ pub fn known_desktop() -> Option<PathBuf> {
 
 pub fn known_documents() -> Option<PathBuf> {
     known(&FOLDERID_Documents)
+}
+
+/// The person's own folders, wherever Windows or OneDrive moved them: Desktop, Documents, Pictures, Music,
+/// Videos and Downloads (each once, existing ones only).
+pub fn user_folders() -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for id in [&FOLDERID_Desktop, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos, &FOLDERID_Downloads] {
+        if let Some(p) = known(id).filter(|p| p.is_dir()) {
+            let low = p.to_string_lossy().to_lowercase();
+            // One inside another (Pictures under OneDrive\Documents…) is watched once, through its parent.
+            if !out.iter().any(|o| low.starts_with(&format!("{}\\", o.to_string_lossy().to_lowercase())) || o.to_string_lossy().to_lowercase() == low) {
+                out.push(p);
+            }
+        }
+    }
+    out
 }
 
 #[derive(Serialize, Clone, Debug, Default)]

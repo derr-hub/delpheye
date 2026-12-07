@@ -78,6 +78,10 @@ pub const SCHEMA: &str = "
 ";
 
 pub(crate) fn kv_get(j: &Journal, key: &str) -> Option<String> {
+    // Settings live in their own table now; the old notes are moved over on first read.
+    if crate::settings::known(key).is_some() {
+        return crate::settings::read(j, key);
+    }
     j.with(|db| {
         db.query_row("SELECT value FROM watcher_kv WHERE key = ?1", params![key], |r| r.get(0)).optional()
     })
@@ -86,6 +90,15 @@ pub(crate) fn kv_get(j: &Journal, key: &str) -> Option<String> {
 }
 
 pub(crate) fn kv_set(j: &Journal, key: &str, value: &str) {
+    if crate::settings::known(key).is_some() {
+        crate::settings::write(j, key, value);
+        return;
+    }
+    kv_set_raw(j, key, value);
+}
+
+/// Writes the watcher's own note, never redirected.
+pub(crate) fn kv_set_raw(j: &Journal, key: &str, value: &str) {
     let _ = j.with(|db| {
         db.execute("INSERT INTO watcher_kv (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])
     });
@@ -149,6 +162,28 @@ pub(crate) fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
     let _ = app.emit("watcher:alert", id);
 }
 
+/// Alerts newer than `after`, worded in the person's language (for the phone).
+pub fn alerts_after(app: &AppHandle, after: i64, limit: u32) -> Vec<Value> {
+    let lang = app.state::<WatcherState>().settings.lock().unwrap().lang.clone();
+    app.state::<Journal>()
+        .with(|db| {
+            let mut q = db.prepare("SELECT id, at, kind, level, values_json FROM watcher_alerts WHERE id > ?1 ORDER BY id DESC LIMIT ?2")?;
+            let rows = q.query_map(params![after, limit], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(id, at, kind, level, v)| {
+            let values: Value = serde_json::from_str(&v).unwrap_or(Value::Null);
+            let (title, body) = text::render(&lang, &kind, &values);
+            // Both languages, so the phone shows its own; and which event, for the Eye and the phone.
+            let (title_uk, body_uk) = text::render("uk", &kind, &values);
+            let (title_en, body_en) = text::render("en", &kind, &values);
+            json!({ "id": id, "at": at, "kind": kind, "level": level, "title": title, "body": body, "titleUk": title_uk, "bodyUk": body_uk, "titleEn": title_en, "bodyEn": body_en, "event": values["event"], "to": values["to"] })
+        })
+        .collect()
+}
+
 /// Each kind at most once in `gap`, so a hot laptop does not notify every minute.
 fn cooled(app: &AppHandle, key: &str, gap: Duration) -> bool {
     let j = app.state::<Journal>();
@@ -166,7 +201,6 @@ struct Loop {
     hot_minutes: u32,
     router: Option<(String, String)>,
     router_off: bool,
-    next: [Instant; 7],
 }
 
 fn heat(app: &AppHandle, l: &mut Loop) {
@@ -380,39 +414,59 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
-/// Starts the watcher thread for the life of the app.
+/// Puts the watcher's checks on DelphEye's one schedule: alert checks are light and always run; reading the
+/// crash records and the malware hiding places is heavy and waits out a game or a battery.
 pub fn start(app: AppHandle) {
     {
         let s = load_settings(&app.state::<Journal>());
         *app.state::<WatcherState>().settings.lock().unwrap() = s;
     }
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(45));
-        let t = Instant::now();
-        let mut l = Loop { hot_minutes: 0, router: None, router_off: false, next: [t; 7] };
-        // How often each check runs: device, twin, heat, disk, autostart, crash, threat.
-        let every = [300, 900, 60, 600, 600, 1800, 900].map(Duration::from_secs);
-        loop {
-            let enabled = app.state::<WatcherState>().settings.lock().unwrap().enabled;
-            if enabled {
-                for (k, gap) in every.iter().enumerate() {
-                    if Instant::now() < l.next[k] {
-                        continue;
-                    }
-                    l.next[k] = Instant::now() + *gap;
-                    match k {
-                        0 => devices(&app, &mut l),
-                        1 => twins(&app),
-                        2 => heat(&app, &mut l),
-                        3 => disk(&app),
-                        4 => autostart(&app),
-                        5 => crashes(&app),
-                        _ => threats(&app),
-                    }
-                }
-                weekly(&app);
-            }
-            std::thread::sleep(Duration::from_secs(20));
+    let l = std::sync::Arc::new(Mutex::new(Loop { hot_minutes: 0, router: None, router_off: false }));
+    fn on(app: &AppHandle) -> bool {
+        app.state::<WatcherState>().settings.lock().unwrap().enabled
+    }
+    let first = Duration::from_secs(45);
+    let s = Duration::from_secs;
+    let lr = l.clone();
+    crate::scheduler::add("watcher.devices", first, s(300), false, move |app| {
+        if on(app) {
+            devices(app, &mut lr.lock().unwrap());
+        }
+    });
+    crate::scheduler::add("watcher.twins", first, s(900), false, |app| {
+        if on(app) {
+            twins(app);
+        }
+    });
+    let lh = l.clone();
+    crate::scheduler::add("watcher.heat", first, s(60), false, move |app| {
+        if on(app) {
+            heat(app, &mut lh.lock().unwrap());
+        }
+    });
+    crate::scheduler::add("watcher.disk", first, s(600), false, |app| {
+        if on(app) {
+            disk(app);
+        }
+    });
+    crate::scheduler::add("watcher.autostart", first, s(600), false, |app| {
+        if on(app) {
+            autostart(app);
+        }
+    });
+    crate::scheduler::add("watcher.crashes", first, s(1800), true, |app| {
+        if on(app) {
+            crashes(app);
+        }
+    });
+    crate::scheduler::add("watcher.threats", first, s(900), true, |app| {
+        if on(app) {
+            threats(app);
+        }
+    });
+    crate::scheduler::add("watcher.weekly", first, s(1200), false, |app| {
+        if on(app) {
+            weekly(app);
         }
     });
 }

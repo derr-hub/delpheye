@@ -17,12 +17,37 @@ import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
+import java.nio.ByteBuffer
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+@InvokeArg
+class DiscoverArgs {
+    var port: Int = 47811
+    /** Several doors at once: DelphEye on PCs (47811) and the agent on servers (47812). */
+    var ports: IntArray? = null
+}
+
+@InvokeArg
+class WatchArgs {
+    /** The paired PCs and servers: [{id, name, host, port, token}], as JSON. */
+    var nodes: String = "[]"
+    var lang: String = "uk"
+    var on: Boolean = true
+}
 
 @InvokeArg
 class HttpArgs {
     lateinit var url: String
     var body: String? = null
+    /** How long to wait for the answer, ms (the Eye may think for a minute). */
+    var timeout: Int = 4000
 }
 
 /**
@@ -85,7 +110,7 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                 val url = URL(args.url)
                 val conn = (wifi?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
                 conn.connectTimeout = 4000
-                conn.readTimeout = 4000
+                conn.readTimeout = args.timeout.coerceIn(1000, 120_000)
                 conn.useCaches = false
                 val body = args.body
                 if (body != null) {
@@ -106,5 +131,101 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject(e.toString())
             }
         }.start()
+    }
+    /**
+     * Finds computers with DelphEye's phone door open: knocks on its port at every address of the
+     * Wi-Fi network the phone is on (at most the 254 neighbours of a home network), over Wi-Fi only.
+     * Nothing leaves the home network.
+     */
+    @Command
+    fun discover(invoke: Invoke) {
+        val args = invoke.parseArgs(DiscoverArgs::class.java)
+        Thread {
+            val ret = JSObject()
+            val hosts = JSArray()
+            try {
+                val cm = activity.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                @Suppress("DEPRECATION")
+                val wifi = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+                val la = wifi?.let { cm.getLinkProperties(it) }?.linkAddresses?.firstOrNull { it.address is Inet4Address }
+                if (wifi != null && la != null) {
+                    val own = ByteBuffer.wrap(la.address.address).int
+                    val prefix = maxOf(la.prefixLength, 24)
+                    val mask = -1 shl (32 - prefix)
+                    val net = own and mask
+                    val ports = args.ports ?: intArrayOf(args.port)
+                    val found = Collections.synchronizedList(mutableListOf<String>())
+                    val doors = Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
+                    val pool = Executors.newFixedThreadPool(64)
+                    for (i in 1 until (1 shl (32 - prefix)) - 1) {
+                        val ip = net + i
+                        if (ip == own) continue
+                        val addr = InetAddress.getByAddress(ByteBuffer.allocate(4).putInt(ip).array())
+                        for (port in ports) {
+                            pool.execute {
+                                try {
+                                    Socket().use { s ->
+                                        wifi.bindSocket(s)
+                                        s.connect(InetSocketAddress(addr, port), 600)
+                                        val h = addr.hostAddress ?: ""
+                                        if (!found.contains(h)) found.add(h)
+                                        doors.add(Pair(h, port))
+                                    }
+                                } catch (e: Exception) {
+                                }
+                            }
+                        }
+                    }
+                    pool.shutdown()
+                    pool.awaitTermination(10, TimeUnit.SECONDS)
+                    pool.shutdownNow()
+                    synchronized(found) { for (h in found) if (h.isNotEmpty()) hosts.put(h) }
+                    val list = JSArray()
+                    synchronized(doors) {
+                        for ((h, p) in doors) {
+                            val o = JSObject()
+                            o.put("host", h)
+                            o.put("port", p)
+                            list.put(o)
+                        }
+                    }
+                    ret.put("found", list)
+                    ret.put("own", la.address.hostAddress)
+                }
+                ret.put("wifi", wifi != null)
+                ret.put("hosts", hosts)
+                ret.put("device", if (Build.MODEL.startsWith(Build.MANUFACTURER, true)) Build.MODEL else "${Build.MANUFACTURER} ${Build.MODEL}")
+                invoke.resolve(ret)
+            } catch (e: Exception) {
+                invoke.reject(e.toString())
+            }
+        }.start()
+    }
+
+    /**
+     * The background watch: saves the paired PCs and servers for the watch service and starts it (or stops
+     * it). It then tells new alerts as notifications even while the app is closed.
+     */
+    @Command
+    fun watch(invoke: Invoke) {
+        val args = invoke.parseArgs(WatchArgs::class.java)
+        val ctx = activity.applicationContext
+        ctx.getSharedPreferences(WatchService.PREFS, Context.MODE_PRIVATE).edit().putString("nodes", args.nodes).putString("lang", args.lang).putBoolean("on", args.on).apply()
+        try {
+            if (args.on) WatchService.start(ctx) else WatchService.stop(ctx)
+            val ret = JSObject()
+            ret.put("running", args.on)
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            invoke.reject(e.toString())
+        }
+    }
+
+    @Command
+    fun watchState(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("running", WatchService.running)
+        ret.put("on", activity.applicationContext.getSharedPreferences(WatchService.PREFS, Context.MODE_PRIVATE).getBoolean("on", false))
+        invoke.resolve(ret)
     }
 }

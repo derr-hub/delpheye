@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { BellRing, Clock, Dog, Eye, PackageCheck, Radar, Zap, type LucideIcon } from "lucide-react";
+import { BellRing, Clock, Dog, Eye, FileLock2, Network, PackageCheck, Radar, Usb, Zap, type LucideIcon } from "lucide-react";
 import { Switch } from "../../components/ui";
 import { go } from "../../lib/app";
 import { useEye } from "../../lib/eye";
@@ -13,6 +13,8 @@ interface State {
   recording: boolean | null;
   watcher: boolean | null;
   updates: { ready: boolean; auto: boolean } | null;
+  live: { elevated: boolean; net: string; libraries: boolean; ransom: number; usb: boolean } | null;
+  settings: Record<string, string>;
 }
 
 /**
@@ -22,7 +24,7 @@ interface State {
  */
 /** The modules by what they are for. */
 const GROUPS: { id: "protection" | "memory" | "helpers"; ids: string[] }[] = [
-  { id: "protection", ids: ["reflex", "guard", "watchdog"] },
+  { id: "protection", ids: ["reflex", "guard", "watchdog", "ransom", "usb", "netwatch"] },
   { id: "memory", ids: ["timemachine", "watcher"] },
   { id: "helpers", ids: ["eye", "updates"] },
 ];
@@ -31,7 +33,7 @@ const GROUPS: { id: "protection" | "memory" | "helpers"; ids: string[] }[] = [
 export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpers" }) {
   const { t } = useTranslation();
   const eyeMode = useEye((s) => s.settings.mode);
-  const [s, setS] = useState<State>({ nerve: null, guard: null, watchdog: null, recording: null, watcher: null, updates: null });
+  const [s, setS] = useState<State>({ nerve: null, guard: null, watchdog: null, recording: null, watcher: null, updates: null, live: null, settings: {} });
   const load = () =>
     Promise.all([
       invoke<State["nerve"]>("security_guard_status").catch(() => null),
@@ -40,7 +42,13 @@ export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpe
       invoke<{ paused: boolean }>("timeline_stats").then((x) => (x ? !x.paused : null)).catch(() => null),
       invoke<{ enabled: boolean }>("watcher_settings").then((x) => x.enabled).catch(() => null),
       invoke<{ ready: boolean; auto: boolean }>("updates_auto").catch(() => null),
-    ]).then(([nerve, guard, watchdog, recording, watcher, updates]) => setS({ nerve, guard, watchdog, recording, watcher, updates }));
+      invoke<State["live"]>("security_live").catch(() => null),
+      invoke<{ key: string; value: string }[]>("settings_all")
+        .then((l) => Object.fromEntries(l.map((x) => [x.key, x.value])))
+        .catch(() => ({}) as Record<string, string>),
+    ]).then(([nerve, guard, watchdog, recording, watcher, updates, live, settings]) => setS({ nerve, guard, watchdog, recording, watcher, updates, live, settings }));
+  /** A shield's switch: the setting it lives in, flipped and read back. */
+  const shield = (key: string) => ({ on: s.settings[key] !== "0", set: (on: boolean) => invoke("settings_set", { key, value: on ? "1" : "0" }).then(load), label: t("security.modules.on") });
   useEffect(() => {
     load();
     const id = window.setInterval(load, 5000);
@@ -51,6 +59,15 @@ export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpe
     { id: "reflex", icon: Zap, working: s.nerve?.alive ?? null, detail: s.nerve ? t("security.modules.reflexDetail", { watches: s.nerve.watches.length, signals: s.nerve.signals }) : undefined },
     { id: "guard", icon: Radar, working: s.guard ? s.guard.running && s.guard.on : null, toggle: s.guard ? { on: s.guard.auto, set: (on) => invoke("security_guard_auto", { on }).then(load), label: t("security.modules.actsSelf") } : undefined, open: s.guard && !s.guard.on ? () => go("watcher") : undefined },
     { id: "watchdog", icon: Dog, working: s.watchdog },
+    { id: "ransom", icon: FileLock2, working: s.live ? s.live.ransom > 0 && s.settings.shield_ransom !== "0" : null, toggle: shield("shield_ransom"), detail: s.live ? t("security.modules.ransomDetail", { n: s.live.ransom }) : undefined },
+    { id: "usb", icon: Usb, working: s.live ? s.live.usb && s.settings.shield_usb !== "0" : null, toggle: shield("shield_usb") },
+    {
+      id: "netwatch",
+      icon: Network,
+      working: s.live ? s.live.net !== "off" && s.settings.shield_net !== "0" : null,
+      toggle: shield("shield_net"),
+      detail: s.live ? t(s.live.net === "events" ? "security.modules.netEvents" : "security.modules.netTable") + (s.live.libraries ? ` · ${t("security.modules.libsOn")}` : ` · ${t("security.modules.libsAdmin")}`) : undefined,
+    },
     { id: "watcher", icon: BellRing, working: s.watcher, open: () => go("watcher") },
     { id: "timemachine", icon: Clock, working: s.recording, open: () => go("timeline") },
     { id: "eye", icon: Eye, working: true, detail: t(`eye.set.${eyeMode}`) },

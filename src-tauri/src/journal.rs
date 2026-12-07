@@ -64,8 +64,8 @@ pub struct Entry {
     pub id: i64,
     pub at: i64,
     pub kind: String,
-    bytes: u64,
-    files: u64,
+    pub bytes: u64,
+    pub files: u64,
     skipped: u64,
     pub details: serde_json::Value,
 }
@@ -92,6 +92,7 @@ impl Journal {
             let conn = Connection::open_in_memory().expect("in-memory database");
             conn.execute_batch(SCHEMA).expect("journal schema");
             conn.execute_batch(crate::watcher::SCHEMA).expect("watcher schema");
+            conn.execute_batch(crate::home::SCHEMA).expect("home schema");
             Self(Mutex::new(conn))
         })
     }
@@ -106,6 +107,7 @@ impl Journal {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA).unwrap();
         conn.execute_batch(crate::watcher::SCHEMA).unwrap();
+        conn.execute_batch(crate::home::SCHEMA).unwrap();
         Self(Mutex::new(conn))
     }
 
@@ -114,6 +116,7 @@ impl Journal {
         conn.execute_batch(SCHEMA)?;
         // The watcher's tables live here too; made once when the file opens, not on every alert or setting.
         conn.execute_batch(crate::watcher::SCHEMA)?;
+        conn.execute_batch(crate::home::SCHEMA)?;
         Ok(Self(Mutex::new(conn)))
     }
 
@@ -152,6 +155,25 @@ impl Journal {
             })
         })
         .optional()
+    }
+
+    /// Entries between two moments, oldest first.
+    pub fn between(&self, from: i64, to: i64) -> rusqlite::Result<Vec<Entry>> {
+        let conn = self.0.lock().unwrap();
+        let mut query = conn.prepare("SELECT id, at, kind, bytes, files, skipped, details FROM journal WHERE at >= ?1 AND at < ?2 ORDER BY at LIMIT 2000")?;
+        let rows = query.query_map(params![from, to], |row| {
+            let details: String = row.get(6)?;
+            Ok(Entry {
+                id: row.get(0)?,
+                at: row.get(1)?,
+                kind: row.get(2)?,
+                bytes: row.get::<_, i64>(3)? as u64,
+                files: row.get::<_, i64>(4)? as u64,
+                skipped: row.get::<_, i64>(5)? as u64,
+                details: serde_json::from_str(&details).unwrap_or(serde_json::Value::Null),
+            })
+        })?;
+        rows.collect()
     }
 
     /// The most recent entries, newest first.

@@ -2,6 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import i18n from "../i18n";
 import { crashStory, heatStory, summary, when, type Story } from "./past";
 import { context, facts, findPlaces, openPath, patch, say, understand, useEye, type Card, type Context, type Move, type Provider } from "./eye";
+import { LOOK_TOOL, look } from "./eyeLook";
+import { action, actTool, type Args } from "./sections";
+import "./games";
+import "./space";
 
 const t = (k: string, v?: Record<string, unknown>) => i18n.t(`eye.${k}`, v ?? {}) as string;
 const gb = (b: number) => `${(b / 1_073_741_824).toFixed(1)} ГБ`;
@@ -100,6 +104,7 @@ const TOOLS = [
   { name: "past_heat", description: "From the time machine: how hot the computer was over a stretch of time and why (which program loaded it, throttling). Give 'when' in the person's own words, e.g. '15 хв тому', 'вчора ввечері'; empty = the last three hours.", parameters: { type: "object", properties: { when: { type: "string" } } } },
   { name: "past_crash", description: "From the time machine: the latest crash or hang of a program or game (or of Windows) and its likely cause, found by comparing every time it happened with what changed and what the computer was like. 'name' = program or game name, empty = the latest of any.", parameters: { type: "object", properties: { name: { type: "string" } } } },
   { name: "past_summary", description: "From the time machine: what happened over a stretch (crashes, overheating, installs). 'when' in words, empty = the last day.", parameters: { type: "object", properties: { when: { type: "string" } } } },
+  LOOK_TOOL,
   { name: "remember", description: "Remember a short fact about this computer or its person for later (only when it will help next time).", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
 ];
 
@@ -118,6 +123,7 @@ function system(ctx: Context | null, notes: Note[], question = "") {
     "You are the Eye, the assistant inside DelphEye, a Windows system tool. Answer in the language the person writes in, briefly and plainly.",
     "You can read the system with tools and propose changes; anything that changes the computer must go through a propose_* tool, never claim you did it yourself.",
     "Never invent paths: find them with find_places or take them from the context below.",
+    "For anything about disks and space, cleanup, leftovers, startup, updates, processes, network, Wi-Fi, camera and microphone, protection, health, game sessions or what DelphEye changed, call look_section first and answer from what it returns.",
     "Style: plain, friendly text like a person talking — usually 1 to 3 short sentences. Use a list only for 3 or more items, one item per line starting with '- '. Never use ** bold, # headings or code blocks; no JSON field names, no raw true/false, no percent signs without saying of what.",
     "The person already sees found folders and plans as cards above your answer: never copy full paths from them; name a folder by its last part (\"the Community folder\") and answer what was asked — e.g. what is inside (call list_folder for it before answering), which one matters.",
     "Your tools are yours alone: never name them or tell the person to use them; if you need one, call it.",
@@ -136,7 +142,8 @@ async function waitLocal() {
   // A cold start reads 2.5 GB from disk: seconds on an SSD, up to a few minutes on a slow drive. The person
   // sees "Starting the local model…" meanwhile, not an error.
   try {
-    for (let i = 0; i < 240; i++) {
+    // Up to ten minutes: the biggest model is 18 GB to read from disk.
+    for (let i = 0; i < 600; i++) {
       try {
         const r = await fetch("http://127.0.0.1:18792/health");
         if (r.ok) return;
@@ -171,10 +178,10 @@ async function advanced(text: string) {
   for (let round = 0; round < 5; round++) {
     const reply = await invoke<{ text: string; calls: { id: string; name: string; args: Record<string, unknown> }[] }>("eye_ai_chat", {
       provider,
-      model: provider === "local" ? "qwen3-4b" : s.model,
+      model: provider === "local" ? "local" : s.model,
       system: system(ctx, notes, text),
       messages: history,
-      tools: TOOLS.filter((x) => x.name !== "remember" || s.memory),
+      tools: [...TOOLS.filter((x) => x.name !== "remember" || s.memory), actTool()],
     });
     history.push({ role: "assistant", content: reply.text, calls: reply.calls } as never);
     if (!reply.calls.length) {
@@ -225,6 +232,17 @@ async function advanced(text: string) {
         say({ who: "eye", card: { kind: "run", path: String(a.path ?? ""), admin: !!a.admin, state: "plan" } });
         result = "shown to the person for confirmation";
         proposed = true;
+      } else if (c.name === "propose_action") {
+        const id = String(a.action ?? "");
+        const card = await planAct(id, (a.args ?? {}) as Args).catch((e) => String(e instanceof Error ? e.message : e));
+        if (typeof card === "string") result = `cannot: ${card}. Tell the person plainly.`;
+        else {
+          say({ who: "eye", card });
+          result = "shown to the person for confirmation";
+          proposed = true;
+        }
+      } else if (c.name === "look_section") {
+        result = await look(String(a.section ?? ""));
       } else if (c.name === "remember" && s.memory) {
         await invoke("eye_remember", { text: String(a.text ?? ""), limitMb: s.memoryMb }).catch(() => {});
       }
@@ -268,6 +286,11 @@ export async function confirm(turn: number, card: Card) {
     } else if (card.kind === "run") {
       await invoke("eye_run", { path: card.path, admin: card.admin });
       patch(turn, { ...card, state: "done" });
+    } else if (card.kind === "act") {
+      const a = action(card.action);
+      if (!a) throw new Error(card.action);
+      const token = await a.run(card.args);
+      patch(turn, { ...card, state: "done", undo: token ?? undefined });
     }
   } catch (e) {
     say({ who: "eye", card: { kind: "error", sentence: t("e.other", { msg: String(e).slice(0, 160) }) } });
@@ -275,8 +298,38 @@ export async function confirm(turn: number, card: Card) {
 }
 
 export async function undo(turn: number, card: Card) {
+  if (card.kind === "act") {
+    const a = action(card.action);
+    if (!a?.undo || !card.undo) return;
+    try {
+      await a.undo(card.undo);
+      patch(turn, { ...card, state: "cancelled" });
+      say({ who: "eye", card: { kind: "answer", tone: "ok", sentence: t("a.actUndone") } });
+    } catch (e) {
+      say({ who: "eye", card: { kind: "error", sentence: t("e.other", { msg: String(e).slice(0, 160) }) } });
+    }
+    return;
+  }
   if ((card.kind !== "mkdirs" && card.kind !== "desktop") || !card.undo) return;
   const n = await invoke<number>("eye_undo", { id: card.undo }).catch(() => 0);
   patch(turn, { ...card, state: "cancelled" });
   say({ who: "eye", card: { kind: "answer", tone: "ok", sentence: t("a.undone", { n }) } });
+}
+
+/** A section's action as a card: the plan in the person's words, waiting for "yes". */
+export async function planAct(id: string, args: Args): Promise<Card> {
+  const a = action(id);
+  if (!a) throw new Error(`no such action ${id}`);
+  const p = await a.plan(args);
+  return { kind: "act", action: id, args, title: p.title, lines: p.lines, warn: p.warn, undoable: !!a.undo, state: "plan" };
+}
+
+/** Opens the Eye with an action ready to confirm (from the Overview's "three main things"). */
+export async function proposeAct(id: string, args: Args) {
+  useEye.setState({ open: true });
+  try {
+    say({ who: "eye", card: await planAct(id, args) });
+  } catch (e) {
+    say({ who: "eye", card: { kind: "error", sentence: String(e instanceof Error ? e.message : e) } });
+  }
 }

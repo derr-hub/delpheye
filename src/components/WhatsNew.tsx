@@ -7,6 +7,17 @@ import { go, useApp, type Page } from "../lib/app";
 
 /** What each release brings, newest first; texts live under whatsnew.<id>. */
 const RELEASES: Record<string, { id: string; icon: LucideIcon; page: Page | null }[]> = {
+  "0.8.0": [
+    { id: "homeNet", icon: Wifi, page: "home" },
+    { id: "liveLine", icon: ShieldCheck, page: "security" },
+    { id: "deepWatch", icon: Network, page: "security" },
+    { id: "programsMap", icon: AppWindow, page: "programs" },
+    { id: "topThree", icon: Sparkles, page: "overview" },
+    { id: "eyeActs", icon: Eye, page: "overview" },
+    { id: "effects", icon: Activity, page: "journal" },
+    { id: "phoneOneQr", icon: Smartphone, page: "wifi" },
+    { id: "oneScheduler", icon: LayoutDashboard, page: "modules" },
+  ],
   "0.7.0": [
     { id: "defenseLine", icon: ShieldCheck, page: "security" },
     { id: "instantStarts", icon: Zap, page: "security" },

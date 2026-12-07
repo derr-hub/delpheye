@@ -104,6 +104,64 @@ fn steam_games() -> Vec<(Place, Option<PathBuf>)> {
     out
 }
 
+/// An installed game with what its launcher says about it: size on disk and, for Steam, its app id.
+#[derive(Clone, Debug)]
+pub struct Game {
+    pub name: String,
+    pub path: PathBuf,
+    /// "steam", "epic" or "gog".
+    pub source: &'static str,
+    pub appid: Option<String>,
+    /// From the launcher's own records; `None` when it does not say (the folder is then measured).
+    pub bytes: Option<u64>,
+    /// When the launcher says it was last played (Steam keeps this), unix seconds.
+    pub last_played: Option<i64>,
+    /// When it was installed or last updated: a game that just arrived is not advice material.
+    pub installed: Option<i64>,
+}
+
+/// When a folder was made, unix seconds.
+fn created(p: &Path) -> Option<i64> {
+    p.metadata().ok()?.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64)
+}
+
+/// Every game the launchers on this computer have installed.
+pub fn installed_games() -> Vec<Game> {
+    let mut out = Vec::new();
+    for lib in steam_libraries() {
+        let apps = lib.join("steamapps");
+        for e in std::fs::read_dir(&apps).into_iter().flatten().flatten() {
+            if !e.file_name().to_string_lossy().starts_with("appmanifest_") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
+            let (Some(name), Some(dir)) = (acf_field(&text, "name"), acf_field(&text, "installdir")) else { continue };
+            let path = apps.join("common").join(dir);
+            if path.is_dir() {
+                let num = |k: &str| acf_field(&text, k).and_then(|s| s.parse::<i64>().ok()).filter(|t| *t > 0);
+                let installed = num("LastUpdated").max(created(&path));
+                out.push(Game { name, path, source: "steam", appid: acf_field(&text, "appid"), bytes: acf_field(&text, "SizeOnDisk").and_then(|s| s.parse().ok()).filter(|b| *b > 0), last_played: num("LastPlayed"), installed });
+            }
+        }
+    }
+    let epic = PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join(r"Epic\EpicGamesLauncher\Data\Manifests");
+    for e in std::fs::read_dir(epic).into_iter().flatten().flatten() {
+        let Some(v) = std::fs::read_to_string(e.path()).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { continue };
+        let Some(path) = v["InstallLocation"].as_str().map(PathBuf::from).filter(|p| p.is_dir()) else { continue };
+        let installed = created(&path);
+        out.push(Game { name: v["DisplayName"].as_str().unwrap_or("?").to_string(), path, source: "epic", appid: None, bytes: v["InstallSize"].as_u64().filter(|b| *b > 0), last_played: None, installed });
+    }
+    for p in gog_games() {
+        let path = PathBuf::from(p.path);
+        let installed = created(&path);
+        out.push(Game { name: p.name, path, source: "gog", appid: None, bytes: None, last_played: None, installed });
+    }
+    // Steam lists its main library again among the libraries, sometimes spelled differently: one game once.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|g| seen.insert(std::fs::canonicalize(&g.path).unwrap_or_else(|_| g.path.clone()).to_string_lossy().to_lowercase()));
+    out
+}
+
 fn epic_games() -> Vec<Place> {
     let dir = PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into())).join(r"Epic\EpicGamesLauncher\Data\Manifests");
     std::fs::read_dir(dir)

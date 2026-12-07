@@ -215,3 +215,31 @@ pub fn relaunch_elevated(app: AppHandle) -> Result<(), String> {
     app.exit(0);
     Ok(())
 }
+
+/// What each drive letter is to Windows' kernel: ("\Device\HarddiskVolume3", "C:"). Kernel events name files
+/// by device; people know them by letter.
+pub fn dos_devices() -> Vec<(String, String)> {
+    use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
+    let mut out = Vec::new();
+    for l in b'A'..=b'Z' {
+        let drive = format!("{}:", l as char);
+        let mut buf = [0u16; 512];
+        // SAFETY: a buffer we own, its length passed with it.
+        let n = unsafe { QueryDosDeviceW(&windows::core::HSTRING::from(drive.as_str()), Some(&mut buf)) } as usize;
+        if n > 0 {
+            let end = buf.iter().position(|c| *c == 0).unwrap_or(n.min(buf.len()));
+            out.push((String::from_utf16_lossy(&buf[..end]), drive));
+        }
+    }
+    out
+}
+
+/// "\Device\HarddiskVolume3\Users\a\x.dll" → "C:\Users\a\x.dll" (unchanged if no drive matches).
+pub fn from_device_path(path: &str, drives: &[(String, String)]) -> String {
+    for (dev, drive) in drives {
+        if path.len() > dev.len() && path.is_char_boundary(dev.len()) && path[..dev.len()].eq_ignore_ascii_case(dev) && path.as_bytes()[dev.len()] == b'\\' {
+            return format!("{drive}{}", &path[dev.len()..]);
+        }
+    }
+    path.to_string()
+}

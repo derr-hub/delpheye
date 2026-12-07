@@ -16,7 +16,9 @@ import { useModules } from "../lib/modules";
 
 export const PAGES: { id: Page; icon: ComponentType<IconProps> }[] = [
   { id: "overview", icon: EyeIcons.overview },
+  { id: "home", icon: EyeIcons.home },
   { id: "cleanup", icon: EyeIcons.cleanup },
+  { id: "programs", icon: EyeIcons.programs },
   { id: "leftovers", icon: EyeIcons.leftovers },
   { id: "startup", icon: EyeIcons.startup },
   { id: "updates", icon: EyeIcons.updates },

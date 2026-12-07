@@ -9,6 +9,11 @@ export interface Pairing {
   link: string;
   paired: boolean;
   device: string | null;
+  /** Every paired phone's name (a family has several). */
+  phones?: string[];
+  /** When the paired phone last asked for anything, and last sent a Wi-Fi frame (ms; 0 = not yet). */
+  seenMs?: number;
+  frameMs?: number;
 }
 
 export interface Heard {
@@ -47,6 +52,8 @@ interface PhoneStore {
 export const usePhone = create<PhoneStore>(() => ({ pairing: null, frame: null, at: 0, bearings: [], error: null }));
 
 export const live = (s: PhoneStore) => !!s.frame && Date.now() - s.at < 5000;
+/** The phone is on the line (its remote asks every few seconds), whether or not it measures. */
+export const reachable = (s: PhoneStore) => !!s.pairing?.seenMs && Date.now() - s.pairing.seenMs < 15_000;
 
 let listening = false;
 function listenOnce() {

@@ -33,6 +33,9 @@ pub const BUILTIN: &[Builtin] = &[
     Builtin { id: "watcher", listens: &["timeline", "guard", "router"], actions: &["notify"], rights: &[] },
     Builtin { id: "eye", listens: &["question"], actions: &["propose", "folders.make", "desktop.tidy", "file.run"], rights: &["admin:file.run"] },
     Builtin { id: "updates", listens: &["schedule"], actions: &["programs.update"], rights: &["admin:programs.update"] },
+    Builtin { id: "ransom", listens: &["file.changes"], actions: &["process.pause", "notify"], rights: &[] },
+    Builtin { id: "usb", listens: &["device.arrival"], actions: &["notify"], rights: &[] },
+    Builtin { id: "netwatch", listens: &["net.connect", "image.load"], actions: &["notify"], rights: &["admin:image.load"] },
 ];
 
 const OFF_KEY: &str = "modules_off";

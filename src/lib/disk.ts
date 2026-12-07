@@ -90,7 +90,7 @@ export interface TrashReport {
   summary: Summary;
 }
 
-export type Tab = "map" | "largest" | "search" | "dupes";
+export type Tab = "map" | "largest" | "search" | "dupes" | "advice";
 
 interface DiskState {
   drives: Drive[];

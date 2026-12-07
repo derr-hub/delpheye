@@ -177,9 +177,17 @@ pub async fn eye_local_install(app: AppHandle) -> Result<(), String> {
     blocking(move || local::install(&app)).await?
 }
 
+/// Async: a start may try the card, then fewer layers, then the processor, a few seconds each.
 #[tauri::command]
-pub fn eye_local_start(app: AppHandle) -> Result<(), String> {
-    local::start(&app)
+pub async fn eye_local_start(app: AppHandle) -> Result<(), String> {
+    blocking(move || local::start(&app)).await?
+}
+
+/// Chooses the size of the local model; it is downloaded on the next install.
+#[tauri::command]
+pub fn eye_local_choose(app: AppHandle, id: String) -> local::Status {
+    local::choose(&app, &id);
+    local::status(&app)
 }
 
 #[tauri::command]

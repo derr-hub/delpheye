@@ -46,6 +46,23 @@ export const EyeIcons = {
     </>,
     [18.5, 5],
   ),
+  home: make(
+    "Home",
+    <>
+      <path d="M3.5 11L12 4l8.5 7" />
+      <path d="M6 9.5V20h12V9.5" />
+      <path d="M9 15.2c1.6-1.9 4.4-1.9 6 0-1.6 1.9-4.4 1.9-6 0z" />
+    </>,
+    [12, 15.2],
+  ),
+  programs: make(
+    "Programs",
+    <>
+      <rect x="3.5" y="4" width="17" height="13" rx="2.2" />
+      <path d="M3.5 8h17M9 20.5h6M12 17v3.5" />
+    </>,
+    [12, 12.5],
+  ),
   leftovers: make(
     "Leftovers",
     <>

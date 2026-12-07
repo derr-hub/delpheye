@@ -1,4 +1,5 @@
 import { HistoryTab } from "./monitor/History";
+import { GamesTab } from "./monitor/Games";
 import { Hardware3D } from "./monitor/Hardware3D";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -1004,7 +1005,7 @@ export function Monitoring() {
   return (
     <div className="flex flex-col gap-4 pb-2">
       <div className="flex gap-1 segmented rounded-lg p-0.5 text-[0.8125rem]" role="tablist">
-        {(["sensors", "stability", "history"] as const).map((id) => (
+        {(["sensors", "stability", "history", "games"] as const).map((id) => (
           <button
             key={id}
             role="tab"
@@ -1018,7 +1019,7 @@ export function Monitoring() {
           </button>
         ))}
       </div>
-      {tab === "sensors" ? <SensorsTab /> : tab === "stability" ? <StabilityTab /> : <HistoryTab />}
+      {tab === "sensors" ? <SensorsTab /> : tab === "stability" ? <StabilityTab /> : tab === "games" ? <GamesTab /> : <HistoryTab />}
     </div>
   );
 }

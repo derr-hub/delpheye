@@ -11,6 +11,7 @@ mod code;
 mod deep;
 mod parts;
 mod past;
+mod profiles;
 mod programs;
 mod snapshots;
 
@@ -302,6 +303,50 @@ impl Timeline {
         })
         .unwrap_or_default()
     }
+
+    /// When a program inside `folder` last ran (unix seconds), as far as the record goes.
+    pub fn last_run_under(&self, folder: &str) -> Option<i64> {
+        let prefix = format!("{}\\", folder.trim_end_matches(['/', '\\']).to_lowercase());
+        let saved: Option<i64> = self.with(|db| db.query_row("SELECT MAX(end) FROM runs WHERE lower(exe) LIKE ?1 || '%'", [&prefix], |r| r.get(0))).ok().flatten();
+        let fresh = self.runs.lock().unwrap().iter().cloned().chain(programs::with(|t| t.going())).filter(|r| r.exe.to_lowercase().starts_with(&prefix)).map(|r| r.end).max();
+        saved.max(fresh)
+    }
+
+    /// The recorded changes between two moments, for other modules.
+    pub fn events_between(&self, from: i64, to: i64) -> Vec<Event> {
+        self.events(from, to)
+    }
+
+    /// How each program was used since `since`: (exe path, last end, seconds in front, runs).
+    pub fn usage_since(&self, since: i64) -> Vec<(String, i64, i64, i64)> {
+        let mut map: std::collections::HashMap<String, (i64, i64, i64)> = std::collections::HashMap::new();
+        let saved: Vec<(String, i64, i64, i64)> = self
+            .with(|db| {
+                let mut q = db.prepare("SELECT exe, MAX(end), SUM(front), COUNT(*) FROM runs WHERE end >= ?1 GROUP BY exe")?;
+                q.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
+            })
+            .unwrap_or_default();
+        for (exe, end, front, n) in saved {
+            map.insert(exe, (end, front, n));
+        }
+        for r in self.runs.lock().unwrap().iter().cloned().chain(programs::with(|t| t.going())).filter(|r| r.end >= since) {
+            let e = map.entry(r.exe.clone()).or_insert((0, 0, 0));
+            e.0 = e.0.max(r.end);
+            e.1 += r.front;
+            e.2 += 1;
+        }
+        map.into_iter().map(|(exe, (end, front, n))| (exe, end, front, n)).collect()
+    }
+
+    /// Minute readings between two moments (folded quarters included), for other modules.
+    pub fn readings_between(&self, from: i64, to: i64) -> Vec<Reading> {
+        self.readings(from, to)
+    }
+
+    /// Since when programs have been recorded (the first minute DelphEye saw).
+    pub fn recording_since(&self) -> Option<i64> {
+        self.with(|db| db.query_row("SELECT MIN(start) FROM runs", [], |r| r.get(0))).ok().flatten()
+    }
 }
 
 /// Several readings as one: averages by time, the hottest moment, the program busiest most often.
@@ -488,6 +533,11 @@ fn full_screen() -> bool {
     crate::gamemode::full_screen()
 }
 
+/// The process belongs to a game: it runs from a game library's folder.
+pub fn is_game(pid: u32) -> bool {
+    programs::is_game(pid)
+}
+
 /// One slow look: what is installed now, and what Windows noted since the last look.
 fn look(line: &Timeline) {
     let Some(dirs) = crate::system::Dirs::real() else { return };
@@ -538,6 +588,17 @@ pub fn close(app: &AppHandle) {
 #[tauri::command]
 pub async fn timeline_readings(app: AppHandle, from: i64, to: i64, step: i64) -> Vec<Reading> {
     app.state::<Timeline>().thinned(from, to, step)
+}
+
+/// Every game played in the last `days` days, with its sessions and whether it got slower or faster.
+#[tauri::command]
+pub async fn timeline_game_profiles(app: AppHandle, days: Option<i64>) -> Vec<profiles::Profile> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let to = now();
+        profiles::profiles(&app.state::<Timeline>(), to - days.unwrap_or(180) * DAY, to)
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]

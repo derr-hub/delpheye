@@ -50,6 +50,8 @@ export type Card =
   | { kind: "mkdirs"; base: string; folders: string[]; state: "plan" | "done" | "cancelled"; undo?: number }
   | { kind: "desktop"; moves: Move[]; state: "plan" | "done" | "cancelled"; undo?: number }
   | { kind: "run"; path: string; admin: boolean; state: "plan" | "done" | "cancelled" }
+  /** One of a section's actions (see sections.ts): planned in plain words, confirmed, and taken back by `undo`. */
+  | { kind: "act"; action: string; args: Record<string, unknown>; title: string; lines: string[]; warn?: string; undoable: boolean; state: "plan" | "done" | "cancelled"; undo?: string }
   | { kind: "help" }
   | { kind: "error"; sentence: string };
 
@@ -86,9 +88,18 @@ let next = 1;
 export const say = (t: Omit<Turn, "id">) => useEye.setState((s) => ({ turns: [...s.turns, { ...t, id: next++ }] }));
 export const patch = (id: number, card: Card) => useEye.setState((s) => ({ turns: s.turns.map((x) => (x.id === id ? { ...x, card } : x)) }));
 export const openEye = (open = true) => useEye.setState({ open });
+/** The brain the Eye uses, told to DelphEye's core too: the Eye on the phone answers with the same one. */
+function mirror(s: Settings) {
+  Promise.resolve()
+    .then(() => invoke("settings_set", { key: "eye_brain", value: JSON.stringify({ mode: s.mode, brain: s.brain, provider: s.provider, model: s.model }) }))
+    .catch(() => {});
+}
+mirror(useEye.getState().settings);
+
 export function saveSettings(p: Partial<Settings>) {
   const settings = { ...useEye.getState().settings, ...p };
   useEye.setState({ settings });
+  mirror(settings);
   try {
     localStorage.setItem(KEY, JSON.stringify(settings));
   } catch {

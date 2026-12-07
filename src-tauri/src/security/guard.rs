@@ -52,6 +52,12 @@ pub struct GuardState {
     running: AtomicBool,
 }
 
+impl GuardState {
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+}
+
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -266,7 +272,7 @@ pub fn ours(pid: u32, sys: &System) -> bool {
 
 // ───────────────────────── the loop ─────────────────────────
 
-fn lang_uk(app: &AppHandle) -> bool {
+pub(crate) fn lang_uk(app: &AppHandle) -> bool {
     app.state::<crate::watcher::WatcherState>().settings.lock().unwrap().lang != "en"
 }
 
@@ -280,7 +286,7 @@ pub fn auto(app: &AppHandle) -> bool {
 }
 
 /// Tells the person, in their language: island or notification, and the watcher's history.
-fn tell(app: &AppHandle, level: &str, uk: (String, String), en: (String, String)) {
+pub(crate) fn tell(app: &AppHandle, level: &str, uk: (String, String), en: (String, String)) {
     crate::watcher::raise(app, "guard", level, crate::watcher::text::both(uk, en, lang_uk(app)));
 }
 
@@ -306,13 +312,29 @@ fn proxy_key(p: &Proxy) -> String {
     format!("proxy|{}|{}", p.server, p.pac)
 }
 
-fn record(app: &AppHandle, details: Value) -> i64 {
+pub(crate) fn record(app: &AppHandle, details: Value) -> i64 {
     app.state::<Journal>().add("guard", 0, 1, 0, &details).unwrap_or(-1)
 }
 
-fn short(s: &str, n: usize) -> String {
+pub(crate) fn short(s: &str, n: usize) -> String {
     let t: String = s.chars().take(n).collect();
     if t.len() < s.len() { format!("{t}…") } else { t }
+}
+
+/// Pauses a process for the other shields (ransomware, network) and keeps it among the held ones, so the
+/// person decides on the Protection page: continue or end. False if Windows would not pause it.
+pub(crate) fn hold(app: &AppHandle, pid: u32, name: &str, cmd: &str, reason: &str) -> bool {
+    if !pause(pid, true) {
+        return false;
+    }
+    let held = Held { pid, name: name.to_string(), cmd: cmd.to_string(), reason: reason.to_string(), at: now() };
+    app.state::<GuardState>().held.lock().unwrap().push(held);
+    true
+}
+
+/// Whether the guard is switched on at all (the watcher's "threat" alerts).
+pub(crate) fn watching(app: &AppHandle) -> bool {
+    on(app)
 }
 
 pub fn start(app: AppHandle) {

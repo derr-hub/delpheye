@@ -1,5 +1,9 @@
-//! The local mind: Qwen3 4B run by llama.cpp's own server, both downloaded once at the person's request and
-//! kept in DelphEye's folder. It listens only on 127.0.0.1; nothing leaves the computer.
+//! The local mind: a Qwen3 model run by llama.cpp's own server, both downloaded once at the person's request
+//! and kept in DelphEye's folder. It listens only on 127.0.0.1; nothing leaves the computer.
+//!
+//! Three sizes to choose from, by what the computer can carry: 4B (light, any PC), 8B (noticeably smarter,
+//! wants a graphics card with 6 GB or 16 GB of memory) and 30B-A3B (much smarter; a "mixture of experts" that
+//! uses only 3B at a time, so it runs from ordinary memory, wants 32 GB).
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -10,8 +14,67 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const PORT: u16 = 18792;
-const MODEL_URL: &str = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf";
-const MODEL_FILE: &str = "Qwen3-4B-Q4_K_M.gguf";
+pub struct Model {
+    pub id: &'static str,
+    repo: &'static str,
+    file: &'static str,
+    /// Size of the file, GB (rounded), and the least memory the computer should have for it.
+    pub gb: f32,
+    pub need_ram_gb: u64,
+    /// Extra server options: the experts of the 30B model stay in ordinary memory, the rest on the card.
+    extra: &'static [&'static str],
+}
+
+pub const MODELS: [Model; 3] = [
+    Model { id: "qwen3-4b", repo: "Qwen/Qwen3-4B-GGUF", file: "Qwen3-4B-Q4_K_M.gguf", gb: 2.5, need_ram_gb: 8, extra: &[] },
+    Model { id: "qwen3-8b", repo: "Qwen/Qwen3-8B-GGUF", file: "Qwen3-8B-Q4_K_M.gguf", gb: 5.0, need_ram_gb: 16, extra: &[] },
+    Model { id: "qwen3-30b-a3b", repo: "Qwen/Qwen3-30B-A3B-GGUF", file: "Qwen3-30B-A3B-Q4_K_M.gguf", gb: 18.6, need_ram_gb: 32, extra: &["--cpu-moe"] },
+];
+const CHOICE_KEY: &str = "eye_model";
+
+fn model(id: &str) -> &'static Model {
+    MODELS.iter().find(|m| m.id == id).unwrap_or(&MODELS[0])
+}
+
+fn url(m: &Model) -> String {
+    format!("https://huggingface.co/{}/resolve/main/{}", m.repo, m.file)
+}
+
+/// A downloaded model file, whole (a broken or partial one is not counted).
+fn present(d: &std::path::Path, m: &Model) -> Option<PathBuf> {
+    let p = d.join(m.file);
+    p.metadata().is_ok_and(|x| x.len() as f32 > m.gb * 0.9 * 1e9).then_some(p)
+}
+
+/// The model the person chose; the light one until they choose.
+pub fn chosen(app: &AppHandle) -> &'static Model {
+    model(&crate::watcher::kv_get(&app.state::<crate::journal::Journal>(), CHOICE_KEY).unwrap_or_default())
+}
+
+pub fn choose(app: &AppHandle, id: &str) {
+    crate::watcher::kv_set(&app.state::<crate::journal::Journal>(), CHOICE_KEY, model(id).id);
+}
+
+/// Memory of the computer and of its strongest graphics card, GB.
+fn hardware() -> (u64, u64) {
+    let ram = sysinfo::System::new().ok().map(|mut s| {
+        s.refresh_memory();
+        s.total_memory() / 1_000_000_000
+    });
+    let vram = crate::monitor::gpu::adapters().first().filter(|g| !g.integrated).map_or(0, |g| g.vram / 1_000_000_000);
+    (ram.unwrap_or(0), vram)
+}
+
+/// The best model this computer carries comfortably.
+fn recommend(ram: u64, vram: u64) -> &'static str {
+    if ram >= 30 {
+        "qwen3-30b-a3b"
+    } else if ram >= 15 || vram >= 6 {
+        "qwen3-8b"
+    } else {
+        "qwen3-4b"
+    }
+}
 const RELEASES: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
 
 static SERVER: Mutex<Option<Child>> = Mutex::new(None);
@@ -50,16 +113,49 @@ fn walk(d: &std::path::Path, depth: usize) -> Vec<PathBuf> {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub server: bool,
+    /// The chosen model is downloaded.
     pub model: bool,
     pub running: bool,
     pub model_mb: u64,
+    pub chosen: String,
+    pub recommended: String,
+    pub ram_gb: u64,
+    pub vram_gb: u64,
+    pub models: Vec<ModelInfo>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelInfo {
+    pub id: String,
+    pub gb: f32,
+    pub need_ram_gb: u64,
+    pub installed: bool,
+    /// The computer has the memory it wants.
+    pub fits: bool,
 }
 
 pub fn status(app: &AppHandle) -> Status {
     let d = dir(app);
-    let model = d.as_ref().map(|d| d.join(MODEL_FILE)).filter(|p| p.metadata().is_ok_and(|m| m.len() > 1_000_000_000));
+    let pick = chosen(app);
+    let model = d.as_deref().and_then(|d| present(d, pick));
     let running = SERVER.lock().unwrap().as_mut().is_some_and(|c| c.try_wait().ok().flatten().is_none());
-    Status { server: d.as_deref().and_then(server_exe).is_some(), model: model.is_some(), running, model_mb: model.and_then(|p| p.metadata().ok()).map(|m| m.len() / 1_048_576).unwrap_or(0) }
+    let (ram, vram) = hardware();
+    let models = MODELS
+        .iter()
+        .map(|m| ModelInfo { id: m.id.into(), gb: m.gb, need_ram_gb: m.need_ram_gb, installed: d.as_deref().is_some_and(|d| present(d, m).is_some()), fits: ram + 1 >= m.need_ram_gb })
+        .collect();
+    Status {
+        server: d.as_deref().and_then(server_exe).is_some(),
+        model: model.is_some(),
+        running,
+        model_mb: model.and_then(|p| p.metadata().ok()).map(|m| m.len() / 1_048_576).unwrap_or(0),
+        chosen: pick.id.into(),
+        recommended: recommend(ram, vram).into(),
+        ram_gb: ram,
+        vram_gb: vram,
+        models,
+    }
 }
 
 /// Downloads a file with progress and checks it against the SHA-256 its publisher states. A file that does
@@ -139,10 +235,15 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
             return Err("unpack".into());
         }
     }
-    let model = d.join(MODEL_FILE);
-    if !model.metadata().is_ok_and(|m| m.len() > 1_000_000_000) {
-        let sha = hf_sha256(MODEL_URL)?;
-        fetch(app, MODEL_URL, &model, "model", &sha)?;
+    let pick = chosen(app);
+    if present(&d, pick).is_none() {
+        let sha = hf_sha256(&url(pick))?;
+        fetch(app, &url(pick), &d.join(pick.file), "model", &sha)?;
+        // The other sizes are not needed any more: their gigabytes go back to the disk.
+        stop();
+        for m in MODELS.iter().filter(|m| m.id != pick.id) {
+            let _ = std::fs::remove_file(d.join(m.file));
+        }
     }
     Ok(())
 }
@@ -155,22 +256,32 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     }
     let d = dir(app).ok_or("dir")?;
     let exe = server_exe(&d).ok_or("noserver")?;
-    let model = d.join(MODEL_FILE);
-    if !model.exists() {
-        return Err("nomodel".into());
-    }
+    // The chosen model; while it is not downloaded yet, any other that is.
+    let pick = std::iter::once(chosen(app)).chain(MODELS.iter()).find(|m| present(&d, m).is_some()).ok_or("nomodel")?;
+    let model = d.join(pick.file);
     // A server left from an earlier run (DelphEye ended by force, or crashed) holds the port with that run's
     // key, so the Eye would be refused: it is ended first. Only our own server, by its exact file.
     end_orphans(&exe);
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let child = Command::new(exe)
-        .args(["-m", &model.to_string_lossy(), "--host", "127.0.0.1", "--port", &PORT.to_string(), "-ngl", "99", "-c", "8192", "--jinja", "--alias", "qwen3-4b", "--api-key", key()])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    *slot = Some(child);
-    Ok(())
+    // All layers on the graphics card first; when the card is too small the server stops at once, and it is
+    // started again with fewer layers on the card, and at last on the processor alone (slower, but it works).
+    for layers in ["99", "20", "0"] {
+        let mut child = Command::new(&exe)
+            .args(["-m", &model.to_string_lossy(), "--host", "127.0.0.1", "--port", &PORT.to_string(), "-ngl", layers, "-c", "8192", "--jinja", "--alias", "local", "--api-key", key()])
+            .args(pick.extra)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        if child.try_wait().ok().flatten().is_none() {
+            crate::errlog::write("eye", &format!("local model {} started with {layers} layers on the card", pick.id));
+            *slot = Some(child);
+            return Ok(());
+        }
+        crate::errlog::write("eye", &format!("local model {} stopped with {layers} layers on the card", pick.id));
+    }
+    Err("nostart".into())
 }
 
 fn end_orphans(exe: &std::path::Path) {

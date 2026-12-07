@@ -18,7 +18,14 @@ pub fn render(lang: &str, kind: &str, v: &Value) -> (String, String) {
     let uk = lang != "en";
     match kind {
         // The guard and updates word their own alerts; older ones hold only the language of their day.
-        "guard" | "updates" => {
+        "message" => {
+            if uk {
+                (format!("Повідомлення від {}", s(v, "from")), s(v, "text").to_string())
+            } else {
+                (format!("Message from {}", s(v, "from")), s(v, "text").to_string())
+            }
+        }
+        "guard" | "updates" | "home" => {
             let pick = |a: &str, b: &str| if s(v, a).is_empty() { s(v, b).to_string() } else { s(v, a).to_string() };
             if uk { (pick("titleUk", "title"), pick("bodyUk", "body")) } else { (pick("titleEn", "title"), pick("bodyEn", "body")) }
         }

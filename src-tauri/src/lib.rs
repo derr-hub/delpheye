@@ -1,12 +1,17 @@
+mod boot;
 mod cleanup;
 mod companion;
 mod cpu;
 mod disk;
+mod effects;
+mod events;
 mod errlog;
 mod eye;
 mod feedback;
 mod gamemode;
+mod games;
 mod history;
+mod home;
 mod journal;
 mod leftovers;
 mod metrics;
@@ -15,12 +20,16 @@ mod monitor;
 mod network;
 mod headphones;
 mod overlay;
+mod pcmap;
 mod privacy;
 mod processes;
 mod report;
 mod restore;
 mod router;
+mod scheduler;
 mod security;
+mod settings;
+mod space;
 mod startup;
 mod system;
 mod timeline;
@@ -96,6 +105,7 @@ pub fn run() {
         .manage(router::RouterState::default())
         .manage(watcher::WatcherState::default())
         .manage(companion::CompanionState::default())
+        .manage(home::HomeState::default())
         .manage(headphones::HeadphonesState::default())
         .manage(overlay::OverlayState::default())
         .manage(std::sync::Arc::new(network::NetworkState::default()))
@@ -113,6 +123,9 @@ pub fn run() {
                 }
             }
             security::guard::start(app.handle().clone());
+            security::netwatch::start(app.handle().clone());
+            security::ransom::start(app.handle().clone());
+            security::usb::start(app.handle().clone());
             updates::start_auto(app.handle().clone());
             watcher::tray(app)?;
             // Started with Windows: straight to the tray, no window.
@@ -130,6 +143,11 @@ pub fn run() {
             history::start(app.handle().clone());
             timeline::start(app.handle().clone());
             gamemode::start(app.handle().clone());
+            companion::start(app.handle());
+            home::start(app.handle());
+            games::start(app.handle().clone());
+            // Last: the jobs above are on it now.
+            scheduler::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -180,6 +198,13 @@ pub fn run() {
             restore::restore_before,
             restore::restore_open_settings,
             gamemode::gamemode_status,
+            games::games_sessions,
+            boot::boot_history,
+            timeline::timeline_game_profiles,
+            space::space_advice,
+            space::space_trash,
+            space::space_uninstall_steam,
+            space::space_show,
             gamemode::gamemode_set,
             cleanup::cleanup_scan,
             cleanup::cleanup_cancel,
@@ -224,6 +249,7 @@ pub fn run() {
             eye::eye_local_install,
             eye::eye_local_start,
             eye::eye_local_remove,
+            eye::eye_local_choose,
             eye::eye_local_stop,
             eye::eye_memory,
             eye::eye_remember,
@@ -249,7 +275,16 @@ pub fn run() {
             router::router_log,
             companion::companion_start,
             companion::companion_state,
+            companion::companion_apk,
+            companion::companion_check,
+            companion::companion_firewall_allow,
             companion::companion_stop,
+            companion::companion_forget_phone,
+            home::home_view,
+            home::home_scan,
+            home::home_set,
+            home::home_ask,
+            home::home_message,
             watcher::watcher_settings,
             watcher::watcher_save,
             watcher::watcher_alerts,
@@ -283,6 +318,16 @@ pub fn run() {
             security::watchdog::security_watchdog,
             security::watchdog::security_watchdog_set,
             security::guard::security_guard_block,
+            security::security_live,
+            security::usb::security_usb,
+            security::netwatch::security_net,
+            events::events_list,
+            effects::effects_list,
+            pcmap::pcmap_programs,
+            pcmap::pcmap_uninstall,
+            scheduler::scheduler_status,
+            settings::settings_all,
+            settings::settings_set,
         ])
         // Closing the window keeps DelphEye watching from the tray, unless the user turned that off.
         .on_window_event(|window, event| {
@@ -309,6 +354,7 @@ pub fn run() {
                 // The local model's server lives only as long as DelphEye.
                 eye::local::stop();
                 timeline::close(app);
+                games::close(app);
             }
         });
 }

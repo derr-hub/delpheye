@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DelphEye's notification mark: an eye (white on transparent, as Android draws status-bar icons). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,5C6.5,5 2.4,9.2 1,12c1.4,2.8 5.5,7 11,7s9.6,-4.2 11,-7c-1.4,-2.8 -5.5,-7 -11,-7zM12,17c-2.8,0 -5,-2.2 -5,-5s2.2,-5 5,-5 5,2.2 5,5 -2.2,5 -5,5zM12,9.5c-1.4,0 -2.5,1.1 -2.5,2.5s1.1,2.5 2.5,2.5 2.5,-1.1 2.5,-2.5 -1.1,-2.5 -2.5,-2.5z" />
+</vector>

@@ -45,44 +45,114 @@ async fn wifi_scan(app: tauri::AppHandle) -> Result<Value, String> {
     }
 }
 
-/// Asks Android for the location permission, which it requires before it shares Wi-Fi scan results.
+/// Asks Android for a permission when it is needed: "nearby" (newer Android asks before an app reaches
+/// devices on the home network) at launch, "location" (required before it shares Wi-Fi scan results) only
+/// when measuring starts. Without `what`, both.
 #[tauri::command]
-async fn wifi_permission(app: tauri::AppHandle) -> Result<Value, String> {
+async fn wifi_permission(app: tauri::AppHandle, what: Option<String>) -> Result<Value, String> {
     #[cfg(target_os = "android")]
     {
         let wifi = app.state::<Wifi<tauri::Wry>>();
-        // Best effort: phones without the home-network permission simply say no.
-        let _ = wifi.handle.run_mobile_plugin::<Value>("requestPermissions", serde_json::json!({ "permissions": ["nearby"] }));
-        return wifi.handle.run_mobile_plugin::<Value>("requestPermissions", serde_json::json!({ "permissions": ["location"] })).map_err(|e| e.to_string());
+        let ask = |p: &str| wifi.handle.run_mobile_plugin::<Value>("requestPermissions", serde_json::json!({ "permissions": [p] })).map_err(|e| e.to_string());
+        return match what.as_deref() {
+            // Best effort: phones without the home-network permission simply say no.
+            Some("nearby") => Ok(ask("nearby").unwrap_or(Value::Null)),
+            Some(_) => ask("location"),
+            None => {
+                let _ = ask("nearby");
+                ask("location")
+            }
+        };
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, what);
+        Ok(serde_json::json!({ "location": "granted", "nearby": "granted" }))
+    }
+}
+
+/// Computers on the home Wi-Fi with DelphEye's phone door open (their addresses). Off Android: none.
+#[tauri::command]
+async fn find_pc(app: tauri::AppHandle, port: u16, ports: Option<Vec<u16>>) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let wifi = app.state::<Wifi<tauri::Wry>>();
+            wifi.handle.run_mobile_plugin::<Value>("discover", serde_json::json!({ "port": port, "ports": ports })).map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, port, ports);
+        Ok(serde_json::json!({ "hosts": [], "found": [], "wifi": false }))
+    }
+}
+
+/// The background watch over the paired PCs and servers (Android's foreground service): on with the list
+/// of nodes, or off. Off Android: nothing to do.
+#[tauri::command]
+async fn watch(app: tauri::AppHandle, nodes: Value, lang: String, on: bool) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || {
+            let wifi = app.state::<Wifi<tauri::Wry>>();
+            wifi.handle.run_mobile_plugin::<Value>("watch", serde_json::json!({ "nodes": nodes.to_string(), "lang": lang, "on": on })).map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, nodes, lang);
+        Ok(serde_json::json!({ "running": on }))
+    }
+}
+
+#[tauri::command]
+async fn watch_state(app: tauri::AppHandle) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("watchState", ()).map_err(|e| e.to_string());
     }
     #[cfg(not(target_os = "android"))]
     {
         let _ = app;
-        Ok(serde_json::json!({ "location": "granted" }))
+        Ok(serde_json::json!({ "running": false, "on": false }))
     }
 }
 
 /// One request to DelphEye on the computer, only to home-network addresses. On Android it goes through
 /// the Wi-Fi plugin, which pins it to the Wi-Fi network; elsewhere (and as a fallback) plain sockets.
 #[tauri::command]
-async fn call(app: tauri::AppHandle, url: String, body: Option<Value>) -> Result<Value, String> {
+async fn call(app: tauri::AppHandle, url: String, body: Option<Value>, timeout: Option<u64>) -> Result<Value, String> {
+    let timeout = timeout.unwrap_or(4000).clamp(1000, 120_000);
     // Only addresses on the home network: this is the only place the app sends anything.
     let host = url.trim_start_matches("http://").split(['/', ':']).next().unwrap_or_default().to_string();
     let ip: std::net::Ipv4Addr = host.parse().map_err(|_| "bad-host".to_string())?;
     if !(ip.is_private() || ip.is_link_local()) {
         return Err("not-home-network".into());
     }
+    // Off the async workers: an answer may take long (the Eye thinks), and the hub asks several at once.
     #[cfg(target_os = "android")]
     let first = {
-        let wifi = app.state::<Wifi<tauri::Wry>>();
-        let args = serde_json::json!({ "url": url, "body": body.as_ref().map(|b| b.to_string()) });
-        match wifi.handle.run_mobile_plugin::<Value>("http", args) {
+        let (a, u, b) = (app.clone(), url.clone(), body.clone());
+        let r = tauri::async_runtime::spawn_blocking(move || {
+            let wifi = a.state::<Wifi<tauri::Wry>>();
+            let args = serde_json::json!({ "url": u, "body": b.as_ref().map(|b| b.to_string()), "timeout": timeout });
+            wifi.handle.run_mobile_plugin::<Value>("http", args).map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        match r {
             Ok(r) => {
                 let status = r["status"].as_u64().unwrap_or(0);
                 let v: Value = serde_json::from_str(r["body"].as_str().unwrap_or("")).unwrap_or(Value::Null);
                 return if status >= 400 { Err(v["error"].as_str().unwrap_or("failed").to_string()) } else { Ok(v) };
             }
-            Err(e) => e.to_string(),
+            Err(e) => e,
         }
     };
     #[cfg(not(target_os = "android"))]
@@ -91,7 +161,7 @@ async fn call(app: tauri::AppHandle, url: String, body: Option<Value>) -> Result
         String::new()
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(4))).http_status_as_error(false).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_millis(timeout))).http_status_as_error(false).build().into();
         let mut r = match body {
             Some(b) => agent.post(&url).send_json(&b),
             None => agent.get(&url).call(),
@@ -112,8 +182,9 @@ async fn call(app: tauri::AppHandle, url: String, body: Option<Value>) -> Result
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_barcode_scanner::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(wifi_plugin())
-        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, call])
+        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call])
         .run(tauri::generate_context!())
         .expect("error while running DelphEye Companion");
 }

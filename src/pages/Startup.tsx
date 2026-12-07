@@ -1,3 +1,4 @@
+import { BootHistory } from "./startup/BootHistory";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -462,6 +463,7 @@ export function Startup() {
     <div className="flex flex-col gap-4 pb-2">
       <SelfStart />
       <Summary />
+      <BootHistory />
       {error && error.id === null && (
         <p className="px-1 text-[0.75rem] text-risk" role="alert">
           {error.code.startsWith("revert:") ? t("startup.revertFailed", { names: error.code.slice(7) }) : t(`startup.error.${error.code}`, { defaultValue: t("startup.error.other") })}

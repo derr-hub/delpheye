@@ -28,6 +28,33 @@ pub struct SystemInfo {
     total_memory: u64,
 }
 
+/// The latest sample, as far as the phone's panel needs it.
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Glance {
+    pub net_rx: u64,
+    pub net_tx: u64,
+    /// Free and total bytes on the Windows drive.
+    pub disk_free: Option<u64>,
+    pub disk_total: Option<u64>,
+    /// The three programs using most of the processor.
+    pub busy: Vec<Busy>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Busy {
+    pub name: String,
+    pub cpu: f32,
+    pub memory: u64,
+}
+
+static GLANCE: std::sync::Mutex<Option<Glance>> = std::sync::Mutex::new(None);
+
+pub fn glance() -> Option<Glance> {
+    GLANCE.lock().unwrap().clone()
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct DiskInfo {
@@ -170,6 +197,9 @@ pub fn spawn(app: AppHandle) {
             }
             let mut top: Vec<ProcessInfo> = by_name.into_values().collect();
             let busiest = top.iter().max_by(|a, b| a.cpu.total_cmp(&b.cpu)).map(|p| (p.name.clone(), p.cpu));
+            let mut by_cpu: Vec<&ProcessInfo> = top.iter().collect();
+            by_cpu.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+            let busy: Vec<Busy> = by_cpu.iter().take(3).map(|p| Busy { name: p.name.clone(), cpu: p.cpu, memory: p.memory }).collect();
             top.sort_by(|a, b| b.memory.cmp(&a.memory));
             top.truncate(TOP_PROCESSES);
 
@@ -182,6 +212,16 @@ pub fn spawn(app: AppHandle) {
             crate::history::note_metrics(load.total, sys.used_memory(), sys.total_memory());
             let ram = sys.used_memory() as f64 * 100.0 / sys.total_memory().max(1) as f64;
             crate::timeline::note(load.total, ram, (rx as f64 / elapsed) as u64, (tx as f64 / elapsed) as u64, busiest);
+            let disk_list = read_disks(&disks);
+            let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_uppercase();
+            let windows_disk = disk_list.iter().find(|d| d.mount.to_uppercase().starts_with(&system));
+            *GLANCE.lock().unwrap() = Some(Glance {
+                net_rx: (rx as f64 / elapsed) as u64,
+                net_tx: (tx as f64 / elapsed) as u64,
+                disk_free: windows_disk.map(|d| d.available),
+                disk_total: windows_disk.map(|d| d.total),
+                busy,
+            });
             let snapshot = Snapshot {
                 cpu_usage: load.total,
                 cpu_frequency: sys.cpus().first().map(|c| c.frequency()).unwrap_or(0),
@@ -190,7 +230,7 @@ pub fn spawn(app: AppHandle) {
                 mem_total: sys.total_memory(),
                 swap_used: sys.used_swap(),
                 swap_total: sys.total_swap(),
-                disks: read_disks(&disks),
+                disks: disk_list,
                 uptime: System::uptime().unwrap_or(0),
                 process_count: sys.processes().len(),
                 net_rx: (rx as f64 / elapsed) as u64,

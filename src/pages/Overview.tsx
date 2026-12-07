@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { TopThree } from "../components/TopThree";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowRight, ArrowUp, Brush, Cpu, HardDrive, Hourglass, ListTree, MemoryStick, MonitorCog, Network, ShieldHalf } from "lucide-react";
@@ -233,6 +234,7 @@ export function Overview() {
       variants={{ show: { transition: { staggerChildren: 0.05 } } }}
       className="grid grid-cols-12 gap-4"
     >
+      <TopThree />
       {/* Health */}
       <Card className="leaf col-span-12 flex flex-col gap-4 lg:col-span-5" attention={level !== "good"}>
         {/* The Living Eye: the computer as an iris; a click on a sector opens it, a click on the pupil asks the Eye. */}

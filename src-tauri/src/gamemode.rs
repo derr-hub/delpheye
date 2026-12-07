@@ -135,11 +135,22 @@ pub fn gamemode_status(app: AppHandle) -> Status {
 
 #[tauri::command]
 pub fn gamemode_set(app: AppHandle, journal: State<'_, Journal>, on: bool) -> Status {
-    crate::watcher::kv_set(&journal, KEY, if on { "auto" } else { "off" });
-    if !on {
-        set(&app, false);
-    }
+    let _ = journal;
+    switch(&app, on);
     status(&app)
+}
+
+/// Game mode allowed (it comes on by itself in full screen) or off — from the settings or the phone.
+pub fn switch(app: &AppHandle, on: bool) {
+    crate::watcher::kv_set(&app.state::<Journal>(), KEY, if on { "auto" } else { "off" });
+    if !on {
+        set(app, false);
+    }
+}
+
+/// Whether game mode may come on by itself.
+pub fn allowed_now(app: &AppHandle) -> bool {
+    allowed(&app.state::<Journal>())
 }
 
 #[cfg(test)]

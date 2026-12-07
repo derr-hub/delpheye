@@ -4,6 +4,7 @@ import { open as pickFile } from "@tauri-apps/plugin-dialog";
 import { Languages, Palette, Plus, Trash2 } from "lucide-react";
 import { Button, Switch } from "../components/ui";
 import { ModulesPanel } from "./security/Modules";
+import { SchedulerPanel } from "./modules/Scheduler";
 import { installModule, loadModules, removeModule, setModule, useModules, type ModuleItem } from "../lib/modules";
 import { setTheme, useTheme } from "../lib/theme";
 
@@ -98,6 +99,7 @@ export function Modules() {
       </section>
 
       <ModulesPanel />
+      <SchedulerPanel />
     </div>
   );
 }

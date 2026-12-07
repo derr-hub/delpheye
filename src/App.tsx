@@ -41,10 +41,12 @@ import { listen } from "@tauri-apps/api/event";
 import i18n from "./i18n";
 import { startPrivacy } from "./lib/privacy";
 import { Lab } from "./pages/Lab";
+import { HomeNet } from "./pages/HomeNet";
 import { Journal } from "./pages/Journal";
 import { Overview } from "./pages/Overview";
 import { Timeline } from "./pages/Timeline";
 import { Modules } from "./pages/Modules";
+import { Programs } from "./pages/Programs";
 
 function PageBody({ page }: { page: Page }) {
   switch (page) {
@@ -84,6 +86,10 @@ function PageBody({ page }: { page: Page }) {
       return <Lab />;
     case "modules":
       return <Modules />;
+    case "programs":
+      return <Programs />;
+    case "home":
+      return <HomeNet />;
   }
 }
 

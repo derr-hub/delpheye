@@ -5,7 +5,7 @@
 //! has been idle and whether it still holds programs. Nothing is deleted from here: chosen
 //! leftovers go to quarantine for a week, from where they can be put back.
 
-mod installed;
+pub mod installed;
 mod matcher;
 pub mod quarantine;
 

@@ -357,7 +357,7 @@ pub struct Failure {
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Ended {
-    ended: u32,
+    pub ended: u32,
     failed: Vec<Failure>,
 }
 

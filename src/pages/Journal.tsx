@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Effects } from "./journal/Effects";
+import { Events } from "./journal/Events";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
@@ -157,6 +159,7 @@ export function Journal() {
   const { t, i18n } = useTranslation();
   const fmt = useFmt();
   const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [view, setView] = useState<"done" | "events">("done");
 
   useEffect(() => {
     invoke<Entry[]>("journal_list", { limit: 200 })
@@ -168,8 +171,27 @@ export function Journal() {
   }, []);
 
   if (!entries) return null;
+  // Two views of one history: what DelphEye did (and undo), and everything that happened, from every source.
+  const tabs = (
+    <div className="mb-4 flex gap-1.5" data-testid="journal-views">
+      {(["done", "events"] as const).map((v) => (
+        <button key={v} onClick={() => setView(v)} aria-pressed={view === v} className={`rounded-lg px-3 py-1.5 text-[0.8125rem] ${view === v ? "bg-raised font-medium text-fg" : "text-muted hover:text-fg"}`} data-testid={`journal-view-${v}`}>
+          {t(`journal.view.${v}`)}
+        </button>
+      ))}
+    </div>
+  );
+  if (view === "events")
+    return (
+      <div className="pb-2">
+        {tabs}
+        <Events />
+      </div>
+    );
   if (entries.length === 0) {
     return (
+      <>
+      {tabs}
       <div className="grid items-start gap-4 pb-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="grid gap-4">
           <RestorePoints />
@@ -224,6 +246,7 @@ export function Journal() {
           <p className="mt-4 text-[0.6875rem] text-muted">{t("journal.auto.never")}</p>
         </div>
       </div>
+      </>
     );
   }
   // By day, newest first: "Today", "Yesterday", then dates.
@@ -244,6 +267,8 @@ export function Journal() {
   }
   return (
     <div className="space-y-5 pb-2">
+      {tabs}
+      <Effects />
       <RestorePoints />
       {days.map((d) => {
         const freed = d.items.reduce((a, e) => a + (["cleanup", "trash", "purge"].includes(e.kind) ? e.bytes : 0), 0);

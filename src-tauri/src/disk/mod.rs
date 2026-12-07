@@ -7,7 +7,7 @@
 
 mod dupes;
 mod mft;
-mod trash;
+pub mod trash;
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;

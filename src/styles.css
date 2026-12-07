@@ -566,3 +566,21 @@ html.light .shield-stage {
 @media (prefers-reduced-motion: reduce) {
   .siege-dot, .siege-shield { animation: none; }
 }
+/* The line of defense, live: a calm beat where protection works, a ripple where it holds a hit, a track that
+   runs toward a stage under attack, a broken track where a defender is down. Colour comes in as --c. */
+@keyframes line-beat {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 45%, transparent); }
+  45%, 100% { box-shadow: 0 0 0 8px transparent; }
+}
+.line-beat { animation: line-beat 2.8s ease-out infinite; }
+@keyframes line-ripple {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 70%, transparent); }
+  100% { box-shadow: 0 0 0 14px transparent; }
+}
+.line-ripple { animation: line-ripple 1.1s ease-out infinite; }
+@keyframes line-incoming { from { background-position: 0 0; } to { background-position: 16px 0; } }
+.line-incoming { background: repeating-linear-gradient(90deg, var(--c) 0 7px, transparent 7px 16px); animation: line-incoming 0.7s linear infinite; }
+.line-dashed { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 10px); opacity: 0.8; }
+@media (prefers-reduced-motion: reduce) {
+  .line-beat, .line-ripple, .line-incoming { animation: none; }
+}

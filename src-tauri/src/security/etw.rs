@@ -17,8 +17,15 @@ use windows::core::{GUID, PCWSTR, PWSTR};
 const SESSION: &str = "DelphEye-Process";
 /// Microsoft-Windows-Kernel-Process; event 1 is ProcessStart.
 const KERNEL_PROCESS: GUID = GUID::from_u128(0x22FB2CD6_0E7B_422B_A0C7_2FAD1FD0E716);
-/// WINEVENT_KEYWORD_PROCESS: starts and ends only, not threads or images.
+/// WINEVENT_KEYWORD_PROCESS: starts and ends; WINEVENT_KEYWORD_IMAGE: libraries loaded (event 5).
 const KEYWORD_PROCESS: u64 = 0x10;
+const KEYWORD_IMAGE: u64 = 0x40;
+/// Microsoft-Windows-Kernel-Network: TCP connections, IPv4 and IPv6.
+const KERNEL_NETWORK: GUID = GUID::from_u128(0x7DD42A49_5329_4832_8DFD_43D979153A88);
+const KEYWORD_IPV4: u64 = 0x10;
+const KEYWORD_IPV6: u64 = 0x20;
+/// Connect (12 IPv4, 28 IPv6) and accept (15, 31): not the stream of sends and receives.
+const NET_EVENTS: [u16; 4] = [12, 15, 28, 31];
 
 /// 0 not started, 1 listening, 2 could not start.
 static STATE: AtomicU8 = AtomicU8::new(0);
@@ -50,13 +57,80 @@ pub fn take() -> Vec<Start> {
 
 unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
     let r = unsafe { &*record };
-    if r.EventHeader.ProviderId != KERNEL_PROCESS || r.EventHeader.EventDescriptor.Id != 1 || r.UserDataLength < 4 || r.UserData.is_null() {
+    if r.UserData.is_null() || r.UserDataLength < 4 {
         return;
     }
-    // ProcessStart begins with the new process's id.
-    let pid = unsafe { std::ptr::read_unaligned(r.UserData as *const u32) };
-    if let Some(tx) = TX.get().and_then(|m| m.lock().ok()) {
-        let _ = tx.send(pid);
+    // SAFETY: Windows hands the event's payload, UserDataLength bytes long.
+    let data = unsafe { std::slice::from_raw_parts(r.UserData as *const u8, r.UserDataLength as usize) };
+    let id = r.EventHeader.EventDescriptor.Id;
+    if r.EventHeader.ProviderId == KERNEL_PROCESS {
+        match id {
+            // ProcessStart begins with the new process's id.
+            1 => {
+                let pid = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+                if let Some(tx) = TX.get().and_then(|m| m.lock().ok()) {
+                    let _ = tx.send(pid);
+                }
+            }
+            // ImageLoad: ImageBase, ImageSize (pointers), ProcessID, CheckSum, TimeDateStamp, DefaultBase, ImageName.
+            5 => {
+                let ptr = if r.EventHeader.Flags & EVENT_HEADER_FLAG_32_BIT_HEADER as u16 != 0 { 4 } else { 8 };
+                let (pid_at, name_at) = (ptr * 2, ptr * 2 + 12 + ptr);
+                if data.len() <= name_at + 2 {
+                    return;
+                }
+                let pid = u32::from_le_bytes([data[pid_at], data[pid_at + 1], data[pid_at + 2], data[pid_at + 3]]);
+                let units: Vec<u16> = data[name_at..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|c| *c != 0).collect();
+                let path = String::from_utf16_lossy(&units);
+                let low = path.to_lowercase();
+                // Only libraries from the person's own folders go further; the thousands from Windows stop here.
+                if low.contains(r"\users\") && low.ends_with(".dll") {
+                    super::netwatch::feed_lib(super::netwatch::Lib { pid, path });
+                }
+            }
+            _ => {}
+        }
+    } else if r.EventHeader.ProviderId == KERNEL_NETWORK && NET_EVENTS.contains(&id) {
+        // PID, size, daddr, saddr, dport, sport…: IPv4 addresses are 4 bytes, IPv6 16; ports in network order.
+        let pid = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+        let v6 = id == 28 || id == 31;
+        let (port_at, ip) = if v6 {
+            if data.len() < 42 {
+                return;
+            }
+            let b: [u8; 16] = data[8..24].try_into().unwrap_or([0; 16]);
+            (40, std::net::IpAddr::from(b))
+        } else {
+            if data.len() < 18 {
+                return;
+            }
+            (16, std::net::IpAddr::from([data[8], data[9], data[10], data[11]]))
+        };
+        let port = u16::from_be_bytes([data[port_at], data[port_at + 1]]);
+        super::netwatch::feed(super::netwatch::Conn { pid, ip, port, inbound: id == 15 || id == 31 });
+    }
+}
+
+/// Turns on the network provider for connect and accept events only (Windows filters the rest out before
+/// they reach DelphEye); without the filter (older Windows) all its events come and the callback drops them.
+unsafe fn enable_network(session: CONTROLTRACE_HANDLE) -> bool {
+    #[repr(C)]
+    struct EventIds {
+        filter_in: u8,
+        reserved: u8,
+        count: u16,
+        events: [u16; 4],
+    }
+    let ids = EventIds { filter_in: 1, reserved: 0, count: NET_EVENTS.len() as u16, events: NET_EVENTS };
+    let mut desc = EVENT_FILTER_DESCRIPTOR { Ptr: &ids as *const EventIds as u64, Size: std::mem::size_of::<EventIds>() as u32, Type: EVENT_FILTER_TYPE_EVENT_ID };
+    let params = ENABLE_TRACE_PARAMETERS { Version: ENABLE_TRACE_PARAMETERS_VERSION_2, EnableFilterDesc: &mut desc, FilterDescCount: 1, ..Default::default() };
+    let keywords = KEYWORD_IPV4 | KEYWORD_IPV6;
+    // SAFETY: the filter lives on this stack through the call; Windows copies it.
+    unsafe {
+        if EnableTraceEx2(session, &KERNEL_NETWORK, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_INFORMATION as u8, keywords, 0, 0, Some(&params)) == ERROR_SUCCESS {
+            return true;
+        }
+        EnableTraceEx2(session, &KERNEL_NETWORK, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_INFORMATION as u8, keywords, 0, 0, None) == ERROR_SUCCESS
     }
 }
 
@@ -140,10 +214,16 @@ unsafe fn listen() -> Result<(), String> {
         if e != ERROR_SUCCESS {
             return Err(format!("StartTrace {}", e.0));
         }
-        let e = EnableTraceEx2(session, &KERNEL_PROCESS, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_INFORMATION as u8, KEYWORD_PROCESS, 0, 0, None);
+        let e = EnableTraceEx2(session, &KERNEL_PROCESS, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, TRACE_LEVEL_INFORMATION as u8, KEYWORD_PROCESS | KEYWORD_IMAGE, 0, 0, None);
         if e != ERROR_SUCCESS {
             stop();
             return Err(format!("EnableTrace {}", e.0));
+        }
+        // Connections too, on the same session; if Windows refuses, starts and libraries still work.
+        let net = enable_network(session);
+        super::netwatch::events_on(net, true);
+        if !net {
+            crate::errlog::write("guard", "network events: refused, the table is looked at instead");
         }
         let mut log = EVENT_TRACE_LOGFILEW { LoggerName: PWSTR(name.as_ptr() as *mut u16), ..Default::default() };
         log.Anonymous1.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;

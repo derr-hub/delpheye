@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { ArrowUp, Check, Download, FolderOpen, FolderTree, Loader2, Play, Settings2, Trash2, Undo2, X } from "lucide-react";
+import { ArrowUp, Check, Download, FolderOpen, FolderTree, Loader2, Play, Settings2, Trash2, Undo2, X, Wand2 } from "lucide-react";
 import { LiveEye, useEyeData } from "./LiveEye";
 import { Button, Switch } from "./ui";
 import { openEye, openPath, patch, saveSettings, useEye, type Card, type Provider, type Tone } from "../lib/eye";
@@ -121,7 +121,7 @@ function Rich({ text }: { text: string }) {
 function CardView({ id, card }: { id: number; card: Card }) {
   const { t } = useTranslation();
   const [edit, setEdit] = useState(card.kind === "mkdirs" ? card.folders.join("\n") : "");
-  const plan = (card.kind === "mkdirs" || card.kind === "desktop" || card.kind === "run") && card.state === "plan";
+  const plan = (card.kind === "mkdirs" || card.kind === "desktop" || card.kind === "run" || card.kind === "act") && card.state === "plan";
   const shell = "rounded-xl border border-line bg-surface/80 p-3.5";
   if (card.kind === "answer")
     return (
@@ -186,8 +186,8 @@ function CardView({ id, card }: { id: number; card: Card }) {
   return (
     <div className={shell} style={{ boxShadow: plan ? "inset 3px 0 0 var(--color-warn)" : undefined }} data-testid="eye-plan">
       <div className="mb-2 flex items-center gap-2 text-[0.8125rem] font-medium">
-        {card.kind === "run" ? <Play size={15} className="text-accent" /> : <FolderTree size={15} className="text-accent" />}
-        {card.kind === "mkdirs" ? t("eye.plan.mkdirs", { n: card.folders.length }) : card.kind === "desktop" ? t("eye.plan.desktop", { n: card.moves.length }) : t(card.admin ? "eye.plan.runAdmin" : "eye.plan.run")}
+        {card.kind === "run" ? <Play size={15} className="text-accent" /> : card.kind === "act" ? <Wand2 size={15} className="text-accent" /> : <FolderTree size={15} className="text-accent" />}
+        {card.kind === "mkdirs" ? t("eye.plan.mkdirs", { n: card.folders.length }) : card.kind === "desktop" ? t("eye.plan.desktop", { n: card.moves.length }) : card.kind === "act" ? card.title : t(card.admin ? "eye.plan.runAdmin" : "eye.plan.run")}
         {status && <span className="ml-auto text-[0.6875rem] font-normal text-muted">{status}</span>}
       </div>
       {card.kind === "mkdirs" && (
@@ -217,6 +217,16 @@ function CardView({ id, card }: { id: number; card: Card }) {
         </ul>
       )}
       {card.kind === "run" && <p className="num break-all text-[0.75rem] text-muted">{card.path}</p>}
+      {card.kind === "act" && (
+        <>
+          <ul className="grid gap-0.5 text-[0.75rem] leading-relaxed text-muted" data-testid="eye-act">
+            {card.lines.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          {card.warn && <p className="mt-1.5 text-[0.75rem] text-warn">{card.warn}</p>}
+        </>
+      )}
       {plan && (
         <div className="mt-3 flex gap-2">
           <Button
@@ -233,7 +243,7 @@ function CardView({ id, card }: { id: number; card: Card }) {
           </Button>
         </div>
       )}
-      {card.state === "done" && card.kind !== "run" && (
+      {card.state === "done" && card.kind !== "run" && (card.kind !== "act" || (card.undoable && card.undo)) && (
         <button onClick={() => undo(id, card)} className="mt-2 flex items-center gap-1 text-[0.6875rem] text-muted hover:text-fg" data-testid="eye-undo">
           <Undo2 size={12} />
           {t("eye.undo")}
@@ -250,7 +260,17 @@ function SettingsView() {
   const [key, setKey] = useState("");
   const [models, setModels] = useState<string[]>([]);
   const [check, setCheck] = useState<string | null>(null);
-  const [local, setLocal] = useState<{ server: boolean; model: boolean; running: boolean; modelMb: number } | null>(null);
+  const [local, setLocal] = useState<{
+    server: boolean;
+    model: boolean;
+    running: boolean;
+    modelMb: number;
+    chosen: string;
+    recommended: string;
+    ramGb: number;
+    vramGb: number;
+    models: { id: string; gb: number; needRamGb: number; installed: boolean; fits: boolean }[];
+  } | null>(null);
   const [dl, setDl] = useState<{ part: string; done: number; total: number } | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
   const refresh = () => {
@@ -358,6 +378,33 @@ function SettingsView() {
           ) : (
             <div className="grid gap-2">
               <p className="text-[0.6875rem] leading-relaxed text-muted">{t("eye.set.localNote")}</p>
+              {local && (
+                <div className="grid gap-1.5" data-testid="eye-model-size">
+                  <span className="text-muted">{t("eye.set.size.title")}</span>
+                  <p className="text-[0.6875rem] leading-relaxed text-muted">{t("eye.set.size.hint", { ram: local.ramGb, vram: local.vramGb })}</p>
+                  {local.models.map((m) => {
+                    const on = local.chosen === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        disabled={!!dl}
+                        onClick={() => invoke<typeof local>("eye_local_choose", { id: m.id }).then(setLocal).catch(() => {})}
+                        className={`rounded-lg border px-3 py-2 text-left transition-colors ${on ? "border-accent bg-accent/[0.07]" : "border-line hover:bg-raised/60"}`}
+                        data-testid={`eye-model-${m.id}`}
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium">{t(`eye.set.size.${m.id}.name`)}</span>
+                          {local.recommended === m.id && <span className="rounded-full bg-safe/15 px-1.5 text-[0.625rem] text-safe">{t("eye.set.size.recommended")}</span>}
+                          {!m.fits && <span className="rounded-full bg-warn/15 px-1.5 text-[0.625rem] text-warn">{t("eye.set.size.heavy")}</span>}
+                          {m.installed && <span className="rounded-full bg-raised px-1.5 text-[0.625rem] text-muted">{t("eye.set.size.installed")}</span>}
+                        </div>
+                        <div className="mt-0.5 text-[0.6875rem] leading-relaxed text-muted">{t(`eye.set.size.${m.id}.text`, { gb: m.gb, ram: m.needRamGb })}</div>
+                      </button>
+                    );
+                  })}
+                  {local.models.some((m) => m.installed && m.id !== local.chosen) && <p className="text-[0.6875rem] text-muted">{t("eye.set.size.switch")}</p>}
+                </div>
+              )}
               {local?.server && local.model ? (
                 <p className="text-safe">{t("eye.set.localReady", { mb: local.modelMb })}</p>
               ) : dl ? (

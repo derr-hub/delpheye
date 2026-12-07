@@ -1,7 +1,7 @@
 //! The network in detail: how the machine is connected, which programs talk to which servers,
 //! how much each one moves, what is open to the network, and which connections deserve a look.
 
-mod win;
+pub(crate) mod win;
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -466,4 +466,9 @@ mod tests {
         assert!(rx > 2000 && rx <= 4000, "{rx}");
         assert_eq!(tx, 0);
     }
+}
+
+/// Established TCP connections: (process id, remote address, remote port).
+pub fn established() -> Vec<(u32, IpAddr, u16)> {
+    win::tcp().into_iter().filter(|t| t.state == 5).map(|t| (t.pid, t.remote.ip(), t.remote.port())).collect()
 }
