@@ -36,6 +36,8 @@ android {
                 jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
                 jniLibs.keepDebugSymbols.add("*/x86/*.so")
                 jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
+                // Compressed inside the APK: it travels over Wi-Fi from the PC, so smaller is better.
+                jniLibs.useLegacyPackaging = true
             }
         }
         getByName("release") {

@@ -3,9 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 /** A machine the phone is paired with: a PC with DelphEye, or a Linux server with the DelphEye agent. */
 export type Kind = "pc" | "linux";
 export interface Node {
-  /** host:port */
+  /** host:port when first paired; it stays the same when the device answers at another address. */
   id: string;
   host: string;
+  /** Every address the device has (a laptop on cable and Wi-Fi has two), to try when one goes quiet. */
+  hosts?: string[];
   port: number;
   token: string;
   kind: Kind;

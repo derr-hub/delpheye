@@ -127,9 +127,12 @@ pub fn minute(app: &AppHandle, st: &mut State, nets: &[Net], known: &HashMap<Str
         }
 
         // The DNS servers this network hands out.
-        let dkey = format!("home:dns:{}", net.own_mac);
+        // Per network (its router), not per adapter: moving from a hotspot to home is not a DNS change.
+        let gw_mac = table.iter().find(|n| n.ip == net.gateway).map(|n| n.mac.clone()).unwrap_or_default();
+        let dkey = format!("home:dns:{gw_mac}");
         let dns = net.dns.iter().filter(|d| !d.contains(':')).cloned().collect::<Vec<_>>().join(", ");
         match kv_get(&j, &dkey) {
+            _ if gw_mac.is_empty() => {}
             None if !dns.is_empty() => kv_set(&j, &dkey, &dns),
             Some(was) if !dns.is_empty() && was != dns => {
                 kv_set(&j, &dkey, &dns);

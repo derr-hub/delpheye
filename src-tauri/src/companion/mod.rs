@@ -381,15 +381,49 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
                 respond(&mut stream, 401, &json!({ "error": "wrong-code" }));
             }
         }
-        ("POST", "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs") if !paired(shared, &body, peer) => respond(&mut stream, 401, &json!({ "error": "not-paired" })),
+        ("POST", "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send") if !paired(shared, &body, peer) => respond(&mut stream, 401, &json!({ "error": "not-paired" })),
         ("POST", "/home") => {
             let alerts: Vec<Value> = crate::home::recent(app, 3).into_iter().filter(|a| a["kind"] == "home").take(60).collect();
             respond(&mut stream, 200, &json!({ "home": crate::home::view(app), "alerts": alerts }));
         }
-        ("POST", "/home/set") => match crate::home::set(app, body["mac"].as_str().unwrap_or_default(), body["trusted"].as_bool(), body["watched"].as_bool(), body["name"].as_str().map(str::to_string)) {
-            Ok(()) => respond(&mut stream, 200, &json!({ "home": crate::home::view(app) })),
-            Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
-        },
+        ("POST", "/home/set") => {
+            let mac = body["mac"].as_str().unwrap_or_default();
+            let done = crate::home::set(app, mac, body["trusted"].as_bool(), body["watched"].as_bool(), body["name"].as_str().map(str::to_string))
+                .and_then(|_| match body["trust"].as_str() {
+                    Some(t) => crate::home::set_trust(app, mac, t, body["days"].as_i64()),
+                    None => Ok(()),
+                });
+            match done {
+                Ok(()) => respond(&mut stream, 200, &json!({ "home": crate::home::view(app) })),
+                Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
+            }
+        }
+        // The home's messenger: who can be written to (this PC and the other paired phones), and sending.
+        ("POST", "/phones") => {
+            let me = who(shared, &body);
+            let s = shared.lock().unwrap();
+            let others: Vec<String> = s.phones.iter().map(|p| p.device.clone().unwrap_or_else(|| "Android".into())).filter(|d| Some(d) != me.as_ref()).collect();
+            respond(&mut stream, 200, &json!({ "pc": sysinfo::System::host_name().unwrap_or_default(), "phones": others, "me": me }));
+        }
+        ("POST", "/message/send") => {
+            let from = who(shared, &body).unwrap_or_else(|| "Android".into());
+            let to = body["to"].as_str().unwrap_or_default().to_string();
+            let text: String = body["text"].as_str().unwrap_or_default().trim().chars().take(300).collect();
+            if text.is_empty() {
+                respond(&mut stream, 400, &json!({ "error": "empty" }));
+            } else if to == "pc" {
+                // To the PC itself: an alert there (a notification, or the island).
+                crate::watcher::raise(app, "message", "info", json!({ "from": from, "text": text, "to": "pc" }));
+                respond(&mut stream, 200, &json!({ "to": sysinfo::System::host_name().unwrap_or_default() }));
+            } else if shared.lock().unwrap().phones.iter().any(|p| p.device.as_deref() == Some(to.as_str())) {
+                match send_message(app, &to, &from, &text) {
+                    Ok(()) => respond(&mut stream, 200, &json!({ "to": to })),
+                    Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
+                }
+            } else {
+                respond(&mut stream, 400, &json!({ "error": "no-app" }));
+            }
+        }
         ("POST", "/ask") => {
             let q: String = body["question"].as_str().unwrap_or_default().chars().take(500).collect();
             let nodes = body.get("nodes").cloned();
@@ -520,6 +554,8 @@ fn status(app: &AppHandle) -> Value {
         "fps": fps.as_ref().map(|f| f.fps.round()),
         "game": crate::games::current().map(|(name, minutes)| json!({ "name": name.trim_end_matches(".exe"), "minutes": minutes })),
         "gameMode": crate::gamemode::active(),
+        // Every address the PC has now (cable and Wi-Fi): the phone tries the others when one goes quiet.
+        "addresses": local_addresses(),
         // Since the PC was switched on or woken (not since the last full restart).
         "uptime": awake,
         "on": crate::timeline::now() - awake as i64,

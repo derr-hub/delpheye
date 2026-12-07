@@ -81,9 +81,11 @@ pub fn devices(app: &AppHandle) -> Vec<Device> {
     // This PC once, with every address it has (a cable and Wi-Fi are two "devices" to the network).
     let mut mine: Vec<Device> = v.iter().filter(|d| d.this_pc).cloned().collect();
     if mine.len() > 1 {
-        mine.sort_by(|a, b| a.ip.cmp(&b.ip));
+        // The address it has now first (a network it left long ago last); online if any of them is.
+        mine.sort_by_key(|d| (!d.online, std::cmp::Reverse(d.last_seen)));
         let mut one = mine[0].clone();
-        one.also = mine[1..].iter().map(|d| d.ip.clone()).collect();
+        one.online = mine.iter().any(|d| d.online);
+        one.also = mine[1..].iter().filter(|d| d.online).map(|d| d.ip.clone()).collect();
         v.retain(|d| !d.this_pc);
         v.push(one);
     }
@@ -159,8 +161,44 @@ pub fn scan(app: &AppHandle) {
         let state = app.state::<HomeState>();
         let mut known = state.devices.lock().unwrap().clone();
         let j = app.state::<Journal>();
-        let learning = kv_get(&j, "home:learned").is_none();
+        // Each network is learned on its own: the first look at a network (known by its router's hardware
+        // address) only learns who lives there. A laptop that met the home network after a phone's hotspot
+        // would otherwise tell the home router and every family phone as new.
+        let mut nets_known: Vec<String> = kv_get(&j, "home:nets").and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let gw_macs: Vec<String> = nets.iter().filter_map(|n| seen.iter().find(|x| x.ip == n.gateway).map(|x| x.mac.clone())).collect();
+        let new_net = gw_macs.iter().any(|m| !nets_known.contains(m));
+        let learning = kv_get(&j, "home:learned").is_none() || new_net;
+        if new_net {
+            nets_known.extend(gw_macs.iter().filter(|m| !nets_known.contains(m)).cloned().collect::<Vec<_>>());
+            kv_set(&j, "home:nets", &serde_json::to_string(&nets_known).unwrap_or_default());
+        }
+        let was_online: std::collections::HashSet<String> = known.values().filter(|d| d.online).map(|d| d.mac.clone()).collect();
         let fresh = lan::merge(&mut known, &seen, &answered, &nets, now);
+        // What the person said about each device decides what is told about it.
+        for d in known.values().filter(|d| d.online && !d.this_pc) {
+            let who = if d.name.is_empty() { d.ip.clone() } else { d.name.clone() };
+            match d.trust.as_str() {
+                // A device marked as not ours is back: that is never ordinary.
+                "stranger" if !was_online.contains(&d.mac) => guard::alert(
+                    app,
+                    "risk",
+                    "stranger",
+                    (format!("Чужий пристрій знову в мережі: {who}"), format!("Ти позначив {} як чужий, а він підключився до твоєї мережі. Зміни пароль Wi-Fi — і він більше не зайде.", d.mac)),
+                    (format!("A stranger is back on the network: {who}"), format!("You marked {} as not yours, and it joined your network. Change the Wi-Fi password and it will not get in again.", d.mac)),
+                    json!({ "mac": d.mac }),
+                ),
+                // A guest whose days are over, still here: asked once a day.
+                "guest" if d.guest_until > 0 && d.guest_until < now && guard::cooled(&format!("guest:{}", d.mac), 86_400) => guard::alert(
+                    app,
+                    "warn",
+                    "guest-over",
+                    (format!("Гостьовий час скінчився: {who}"), "Пристрій гостя досі в мережі. Продовж його час, познач як свій — або зміни пароль Wi-Fi.".to_string()),
+                    (format!("Guest time is over: {who}"), "The guest's device is still on the network. Extend its time, mark it as yours, or change the Wi-Fi password.".to_string()),
+                    json!({ "mac": d.mac }),
+                ),
+                _ => {}
+            }
+        }
 
         // Names and doors: for new devices, and once a day for the rest that are here.
         let todo: Vec<String> = known.values().filter(|d| !d.this_pc && d.online && now - d.looked > 86_400).map(|d| d.mac.clone()).take(24).collect();
@@ -175,7 +213,7 @@ pub fn scan(app: &AppHandle) {
         for (mac, name, ports) in looked {
             if let Some(d) = known.get_mut(&mac) {
                 if let Some((n, from)) = name {
-                    if d.name_from != "user" {
+                    if d.name_from != "user" && d.name_from != "self-named" {
                         d.name = n;
                         d.name_from = from.to_string();
                     }
@@ -336,11 +374,44 @@ pub fn set(app: &AppHandle, mac: &str, trusted: Option<bool>, watched: Option<bo
     Ok(())
 }
 
+/// Says what a device is to this home: "mine", "family", "guest" (for `days`, 0 = no limit), "stranger",
+/// or "" (not sorted). A stranger is told every time it comes back; a guest when its time is over.
+pub fn set_trust(app: &AppHandle, mac: &str, trust: &str, days: Option<i64>) -> Result<(), String> {
+    if !matches!(trust, "" | "mine" | "family" | "guest" | "stranger") {
+        return Err("bad-request".into());
+    }
+    load(app);
+    let state = app.state::<HomeState>();
+    let copy = {
+        let mut d = state.devices.lock().unwrap();
+        let dev = d.get_mut(mac).ok_or("unknown-device")?;
+        dev.trust = trust.to_string();
+        dev.trusted = matches!(trust, "mine" | "family");
+        dev.guest_until = match (trust, days) {
+            ("guest", Some(n)) if n > 0 => crate::timeline::now() + n * 86_400,
+            _ => 0,
+        };
+        dev.clone()
+    };
+    save(app, &[&copy]);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn home_trust(app: AppHandle, mac: String, trust: String, days: Option<i64>) -> Result<View, String> {
+    set_trust(&app, &mac, &trust, days)?;
+    Ok(view(&app))
+}
+
 /// Names the device at an address (a device without the app naming itself on the PC's page).
 pub fn name_by_ip(app: &AppHandle, ip: &str, name: &str) -> Result<(), String> {
     load(app);
     let mac = app.state::<HomeState>().devices.lock().unwrap().values().find(|d| d.ip == ip && !d.this_pc).map(|d| d.mac.clone()).ok_or("unknown-device")?;
     set(app, &mac, Some(true), None, Some(name.to_string()))?;
+    // Someone at home naming their own device: family, unless already sorted otherwise.
+    if app.state::<HomeState>().devices.lock().unwrap().get(&mac).is_some_and(|d| d.trust.is_empty()) {
+        set_trust(app, &mac, "family", None)?;
+    }
     let state = app.state::<HomeState>();
     let copy = {
         let mut d = state.devices.lock().unwrap();

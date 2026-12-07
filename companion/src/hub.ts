@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { call, loadNodes, saveNodes, type Node } from "./nodes";
+import { call, findAll, loadNodes, saveNodes, type Node } from "./nodes";
+import { add as addMsgs, markRead, messages, type Msg } from "./talk";
 
 /**
  * The home as the phone sees it: every paired PC and server, how each is right now, their alerts, and the
@@ -19,6 +20,9 @@ export interface Alert {
   bodyUk?: string;
   /** Which kind of home event ("spoof", "canary", "forecast"…). */
   event?: string | null;
+  /** A message: who wrote it, and to whom. */
+  from?: string | null;
+  to?: string | null;
 }
 
 export interface Live {
@@ -51,6 +55,9 @@ export interface Device {
   app?: string | null;
   /** This PC's other addresses (a cable and Wi-Fi). */
   also?: string[];
+  /** What it is to this home: "" (not sorted), "mine", "family", "guest", "stranger". */
+  trust?: string;
+  guestUntil?: number;
 }
 
 export interface Forecast {
@@ -83,9 +90,32 @@ interface State {
   homeAlerts: Alert[];
   homeAt: number;
   watch: boolean;
+  /** The other phones paired to the main PC (family members to write to). */
+  phones: string[];
 }
 
-let state: State = { nodes: loadNodes(), live: {}, home: null, homeAlerts: [], homeAt: 0, watch: localStorage.getItem("companion.watch") !== "0" };
+let state: State = { nodes: loadNodes(), live: {}, home: null, homeAlerts: [], homeAt: 0, watch: localStorage.getItem("companion.watch") !== "0", phones: [] };
+
+/** Everything a machine told, into its conversation; messages from people into theirs. */
+function ingest(n: Node, list: Alert[]) {
+  const pcName = n.name;
+  const events: Msg[] = [];
+  for (const a of list) {
+    const id = `a:${n.id}:${a.id}`;
+    if (a.kind === "message") {
+      const from = a.from ?? "";
+      const chat = from && from !== pcName && state.phones.includes(from) ? `phone:${from}` : `${n.kind === "linux" ? "server" : "pc"}:${n.id}`;
+      addMsgs(chat, [{ id, at: a.at, who: "them", text: a.bodyUk || a.body }]);
+    } else {
+      events.push({ id, at: a.at, who: "event", title: a.titleUk || a.title, text: a.bodyUk || a.body, level: a.level });
+    }
+  }
+  const chat = `${n.kind === "linux" ? "server" : "pc"}:${n.id}`;
+  // The first look brings the machine's past: history, not something unread.
+  const first = !messages(chat).length;
+  addMsgs(chat, events);
+  if (first && events.length) markRead(chat);
+}
 const listeners = new Set<() => void>();
 const set = (p: Partial<State>) => {
   state = { ...state, ...p };
@@ -129,20 +159,84 @@ function patch(id: string, p: Partial<Live>) {
   set({ live: { ...state.live, [id]: { ...was, ...p } } });
 }
 
+/**
+ * The connection check, cheap by design: a device on the line is asked every 15 s; one that went quiet is
+ * tried at its other addresses first (a laptop on cable and Wi-Fi has two), then less and less often
+ * (5 s → 2 min), and only after several misses is the network looked through for where it went. Nothing
+ * is asked while the app is in the background (the watch service brings the alerts then).
+ */
+const misses: Record<string, number> = {};
+const due: Record<string, number> = {};
+let lastLook = 0;
+const BACKOFF = [5, 15, 30, 60, 120];
+
+function keepNode(id: string, p: Partial<Node>) {
+  const nodes = state.nodes.map((x) => (x.id === id ? { ...x, ...p } : x));
+  saveNodes(nodes);
+  set({ nodes });
+}
+
 export async function refresh(n: Node) {
-  try {
-    const status = await call<Record<string, any>>(n, "/status");
-    patch(n.id, { status, at: Date.now(), lost: false, forgotten: false });
-    // The name the machine gives itself now (a PC renamed, a server's host name).
-    if (status.name && status.name !== n.name) {
-      const nodes = state.nodes.map((x) => (x.id === n.id ? { ...x, name: status.name } : x));
-      saveNodes(nodes);
-      set({ nodes });
+  const hosts = [n.host, ...(n.hosts ?? []).filter((h) => h !== n.host)];
+  let last = "";
+  for (const host of hosts) {
+    try {
+      const status = await call<Record<string, any>>({ ...n, host }, "/status", {}, host === n.host ? 4000 : 2500);
+      patch(n.id, { status, at: Date.now(), lost: false, forgotten: false });
+      misses[n.id] = 0;
+      due[n.id] = Date.now() + 15_000;
+      // Where it answered, and every address it has now; the name it gives itself now.
+      const addrs: string[] = Array.isArray(status.addresses) ? status.addresses : [];
+      const p: Partial<Node> = {};
+      if (host !== n.host) p.host = host;
+      if (addrs.length && addrs.join() !== (n.hosts ?? []).join()) p.hosts = addrs;
+      if (status.name && status.name !== n.name) p.name = status.name;
+      if (Object.keys(p).length) keepNode(n.id, p);
+      return;
+    } catch (e) {
+      last = String(e);
+      if (last.includes("not-paired")) break;
     }
-  } catch (e) {
-    const s = String(e);
-    patch(n.id, { lost: true, forgotten: s.includes("not-paired") });
   }
+  const m = (misses[n.id] = (misses[n.id] ?? 0) + 1);
+  due[n.id] = Date.now() + BACKOFF[Math.min(m - 1, BACKOFF.length - 1)] * 1000;
+  patch(n.id, { lost: true, forgotten: last.includes("not-paired") });
+  // Several misses: look through the network (at most once in 2 minutes) for where it went.
+  if (m >= 3 && !last.includes("not-paired") && Date.now() - lastLook > 120_000) {
+    lastLook = Date.now();
+    try {
+      const found = (await findAll()).find((f) => f.name === n.name && f.port === n.port);
+      if (found && found.host !== n.host) {
+        keepNode(n.id, { host: found.host });
+        misses[n.id] = 0;
+        void refresh({ ...n, host: found.host });
+      }
+    } catch {
+      /* the next turn tries again */
+    }
+  }
+}
+
+/** "Check now": every device at once, as if all were due, and a look through the network if any is missing. */
+export async function checkNow() {
+  lastLook = 0;
+  await Promise.all(state.nodes.map((n) => refresh(n)));
+  if (state.nodes.some((n) => state.live[n.id]?.lost)) {
+    lastLook = Date.now();
+    try {
+      const all = await findAll();
+      for (const n of state.nodes.filter((x) => state.live[x.id]?.lost)) {
+        const f = all.find((x) => x.name === n.name && x.port === n.port);
+        if (f) {
+          keepNode(n.id, { host: f.host });
+          await refresh({ ...n, host: f.host });
+        }
+      }
+    } catch {
+      /* nothing more to try */
+    }
+  }
+  void refreshHome();
 }
 
 const SEEN = "companion.seen";
@@ -158,7 +252,8 @@ let notifyOk = false;
 async function alerts(n: Node) {
   try {
     const r = await call<{ alerts: Alert[] }>(n, "/alerts", { after: 0 });
-    patch(n.id, { alerts: r.alerts });
+    patch(n.id, { alerts: r.alerts.filter((a) => a.kind !== "message") });
+    ingest(n, r.alerts);
     const s = seen();
     const last = s[n.id];
     const top = Math.max(0, ...r.alerts.map((a) => a.id));
@@ -201,6 +296,14 @@ export async function refreshHome() {
       /* out of reach */
     }
   }
+  if (pc) {
+    try {
+      const r = await call<{ phones: string[] }>(pc, "/phones");
+      set({ phones: r.phones });
+    } catch {
+      /* an older DelphEye: no family chats */
+    }
+  }
   set({ home: home ? { ...home, devices } : devices.length ? ({ devices, nets: [], lastScan: 0, upnp: null, canary: false, canaryPorts: [], signins: false, forecast: [] } as HomeView) : null, homeAlerts, homeAt: Date.now() });
 }
 
@@ -212,14 +315,25 @@ export function start() {
   (async () => {
     notifyOk = (await isPermissionGranted()) || (await requestPermission()) === "granted";
   })().catch(() => {});
-  const all = () => state.nodes.forEach((n) => void refresh(n));
-  const tellings = () => state.nodes.forEach((n) => void alerts(n));
-  all();
+  const tellings = () => !document.hidden && state.nodes.forEach((n) => void alerts(n));
+  state.nodes.forEach((n) => void refresh(n));
   tellings();
   void refreshHome();
-  window.setInterval(all, 8000);
+  // Each device when it is due (see refresh); nothing while the app is in the background.
+  window.setInterval(() => {
+    if (document.hidden) return;
+    const t = Date.now();
+    for (const n of state.nodes) if ((due[n.id] ?? 0) <= t) {
+      due[n.id] = t + 60_000;
+      void refresh(n);
+    }
+  }, 2500);
   window.setInterval(tellings, 20_000);
-  window.setInterval(() => void refreshHome(), 60_000);
+  window.setInterval(() => !document.hidden && void refreshHome(), 60_000);
+  // Back in front: look at once instead of waiting for the next turn.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void checkNow();
+  });
   void syncWatch();
 }
 

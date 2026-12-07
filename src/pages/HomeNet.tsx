@@ -27,6 +27,9 @@ export interface HomeDevice {
   app?: string | null;
   /** This PC's other addresses. */
   also?: string[];
+  /** What it is to this home: "" (not sorted), "mine", "family", "guest", "stranger". */
+  trust?: string;
+  guestUntil?: number;
 }
 
 export interface HomeView {
@@ -81,6 +84,7 @@ export function HomeNet() {
     }
   };
   const mark = async (d: HomeDevice, p: { watched?: boolean; trusted?: boolean; name?: string }) => setView(await invoke<HomeView>("home_set", { mac: d.mac, ...p }));
+  const trust = async (d: HomeDevice, tr: string) => setView(await invoke<HomeView>("home_trust", { mac: d.mac, trust: d.trust === tr ? "" : tr, days: tr === "guest" ? 3 : null }));
   const [text, setText] = useState("");
   const [sent, setSent] = useState<string | null>(null);
   const send = async (d: HomeDevice) => {
@@ -162,6 +166,23 @@ export function HomeNet() {
                         {d.maker ? ` · ${t("home.maker", { maker: d.maker })}` : ""} · {t("home.first", { when: fmt.dateTime(d.firstSeen) })}
                         {d.ports.length ? ` · ${t("home.ports", { ports: d.ports.join(", ") })}` : ""}
                       </p>
+                      {!d.thisPc && !d.gateway && (
+                        <div data-testid="home-trust">
+                          <div className="segmented flex flex-wrap gap-1 rounded-xl bg-raised/60 p-1">
+                            {(["mine", "family", "guest", "stranger"] as const).map((tr) => (
+                              <button
+                                key={tr}
+                                onClick={() => trust(d, tr)}
+                                aria-pressed={d.trust === tr}
+                                className={`flex-1 rounded-lg px-2.5 py-1.5 text-[0.75rem] ${d.trust === tr ? `is-on bg-surface font-medium ${tr === "stranger" ? "text-risk" : tr === "guest" ? "text-warn" : "text-safe"}` : "text-muted hover:text-fg"}`}
+                              >
+                                {t(`home.trust.${tr}`)}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="mt-1 text-[0.6875rem] leading-relaxed text-muted">{d.trust ? t(`home.trust.does.${d.trust}`) : t("home.trust.unsorted")}</p>
+                        </div>
+                      )}
                       {!d.thisPc && (
                         <div className="flex flex-wrap items-center gap-3">
                           <Switch on={d.watched} onChange={() => mark(d, { watched: !d.watched })} label={t("home.watch")} />

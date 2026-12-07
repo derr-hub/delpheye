@@ -2,8 +2,8 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Kind = "device" | "twin" | "heat" | "disk" | "autostart" | "crash" | "threat" | "sensor" | "guard" | "updates";
-export const KINDS: Kind[] = ["device", "twin", "heat", "disk", "autostart", "crash", "threat", "sensor"];
+export type Kind = "device" | "twin" | "heat" | "disk" | "autostart" | "crash" | "threat" | "sensor" | "guard" | "updates" | "home" | "message";
+export const KINDS: Kind[] = ["device", "twin", "heat", "disk", "autostart", "crash", "threat", "sensor", "home"];
 
 export interface Settings {
   enabled: boolean;

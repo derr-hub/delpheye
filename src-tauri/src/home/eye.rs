@@ -107,6 +107,9 @@ fn facts(app: &AppHandle, about: &[&str], q: &str, uk: bool, nodes: Option<&Valu
         f.push(line + ".");
         let online = devices.iter().filter(|d| d.online).count();
         f.push(format!("{} {online} {} {}.", t("У мережі зараз", "On the network now:"), t("пристроїв із", "devices of"), devices.len()));
+        if let Some(r) = devices.iter().find(|d| d.gateway && d.online) {
+            f.push(format!("{} {} ({}).", t("Роутер цього дому (свій, не підозрілий):", "This home's own router (not suspicious):"), if r.name.is_empty() { &r.ip } else { &r.name }, r.ip));
+        }
         let open = once(alerts.iter().filter(|a| a["at"].as_i64().unwrap_or(0) > now - 6 * 3600 && a["level"] != "info").map(|a| pick(a, uk, "title")), 4);
         f.push(if open.is_empty() { t("За останні 6 год тривог не було.", "No alerts in the last 6 hours.") } else { format!("{} {}.", t("Останні тривоги:", "Recent alerts:"), open.join("; ")) });
         if let Some(list) = nodes.and_then(|n| n.as_array()) {
@@ -186,6 +189,18 @@ fn facts(app: &AppHandle, about: &[&str], q: &str, uk: bool, nodes: Option<&Valu
         if !fresh.is_empty() {
             f.push(format!("{} {}.", t("Нові за добу:", "New today:"), fresh.join(", ")));
         }
+        // What the person said about the devices.
+        let named = |tr: &str| devices.iter().filter(|d| d.trust == tr && d.online).map(|d| if d.name.is_empty() { d.ip.clone() } else { d.name.clone() }).collect::<Vec<_>>();
+        for (tr, uk_w, en_w) in [("stranger", "Зараз у мережі ЧУЖІ (так їх позначили):", "STRANGERS on the network now (marked so):"), ("guest", "Гості в мережі:", "Guests on the network:")] {
+            let list = named(tr);
+            if !list.is_empty() {
+                f.push(format!("{} {}.", t(uk_w, en_w), list.join(", ")));
+            }
+        }
+        let unsorted = devices.iter().filter(|d| d.trust.is_empty() && !d.this_pc && !d.gateway).count();
+        if unsorted > 0 {
+            f.push(format!("{} {unsorted}.", t("Пристроїв, про які ще не сказано, свої вони чи ні:", "Devices not yet marked as ours or not:")));
+        }
         let state = app.state::<super::HomeState>();
         match state.upnp.lock().unwrap().as_ref() {
             Some(m) if !m.is_empty() => f.push(format!("{} {}.", t("Відчинених у роутері дверей (UPnP):", "Doors opened in the router (UPnP):"), m.len())),
@@ -247,7 +262,7 @@ pub fn ask(app: &AppHandle, question: &str, nodes: Option<&Value>) -> Answer {
             let _ = crate::eye::local::start(app);
         }
         let system = format!(
-            "You are the Eye of DelphEye, the guardian of a home's computers and network. Answer the question in {} in 2-6 short sentences, plainly, for a non-technical person. Use ONLY these facts gathered just now; never invent numbers, devices or events; if the facts do not cover it, say so. When something needs action, say what to do.\n\nFacts:\n- {}",
+            "You are the Eye of DelphEye, the guardian of a home's computers and network. Answer the question in {} in 2-6 short sentences, plainly, for a non-technical person. Use ONLY these facts gathered just now; never invent numbers, devices or events; if the facts do not cover it, say so. When something needs action, say what to do. Be calm and exact: the home's own router is named in the facts and is not suspicious; a 'new device' alert only means a device was seen for the first time (often a family phone); only alerts marked serious are threats, and 'suspicious start' alerts are about programs on this PC, not the network. Do not turn ordinary things into alarms.\n\nFacts:\n- {}",
             if uk { "Ukrainian" } else { "English" },
             facts.join("\n- ")
         );

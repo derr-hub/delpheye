@@ -293,7 +293,8 @@ pub fn kind_of(name: &str, maker: Option<&str>, ports: &[u16], gateway: bool, ra
     let n = name.to_lowercase();
     let has = |p: u16| ports.contains(&p);
     let says = |words: &[&str]| words.iter().any(|w| n.contains(w));
-    if gateway {
+    // A phone sharing its internet (a hotspot) is the router of that network, but still a phone.
+    if gateway && !says(&["android", "iphone", "ipad", "galaxy", "pixel", "redmi", "xiaomi"]) {
         return "router";
     }
     if has(47811) {
@@ -363,6 +364,10 @@ pub struct Device {
     pub looked: i64,
     /// The paired phone with the DelphEye app at this address, if one is (it can get messages).
     pub app: Option<String>,
+    /// What the person says it is: "" (not sorted yet), "mine", "family", "guest" or "stranger".
+    pub trust: String,
+    /// A guest's time runs out at (Unix seconds; 0 = no limit).
+    pub guest_until: i64,
     /// This PC's other addresses (a cable and Wi-Fi at once).
     pub also: Vec<String>,
 }

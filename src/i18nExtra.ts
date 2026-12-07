@@ -4,6 +4,11 @@
  */
 
 const uk = {
+  watcher: {
+    alert: { home: { title: "{{title}}", text: "{{body}}" }, message: { title: "Повідомлення від {{from}}", text: "{{text}}" } },
+    kind: { home: { title: "Вартовий мережі", text: "Підміна роутера, сканування, роутер чи інтернет зникли, змінені DNS, двері через UPnP, нові пристрої, підбір пароля." } },
+    every: { home: "щохвилини" },
+  },
   home: {
     loading: "Дивлюся, хто в мережі…",
     scan: "Оглянути мережу",
@@ -20,6 +25,19 @@ const uk = {
     ownName: "Своя назва",
     rename: "Назвати",
     withApp: "з DelphEye",
+    trust: {
+      mine: "Моє",
+      family: "Сім'я",
+      guest: "Гість",
+      stranger: "Чуже",
+      unsorted: "Ще не сказано, чиє це. Від цього залежить, що DelphEye робитиме з пристроєм.",
+      does: {
+        mine: "Нічого не тривожить; можна стежити й писати.",
+        family: "Як твоє, але чиєсь інше.",
+        guest: "Дозволено на 3 дні; потім DelphEye скаже, якщо пристрій досі тут.",
+        stranger: "Щоразу, як цей пристрій з'явиться в мережі, — серйозна тривога з порадою змінити пароль Wi-Fi.",
+      },
+    },
     msg: {
       title: "Надіслати повідомлення",
       placeholder: "Напр.: «Це твій телефон?»",
@@ -63,6 +81,9 @@ const uk = {
   },
   whatsnew: {
     items: {
+      trust: { title: "Своє, сім'я, гість, чуже", text: "Кожному пристрою в мережі можна сказати, що він для дому. Від цього залежить, що робить DelphEye: чужий — тривога щоразу, як з'явиться; гість — дозволено на кілька днів; своє — нічого не тривожить. Телефон на початку сам проводить по всіх пристроях: «Це твоє?»" },
+      phoneNew: { title: "Новий застосунок на телефоні", text: "Повністю новий вигляд у дизайні DelphEye, темна й світла теми, власні значки, плавні анімації. «Розмови» як месенджер: Око з історією, кожен ПК і сервер, телефони сім'ї — повідомлення між ними." },
+      netFixes: { title: "Виправлення", text: "«Наглядач» знову відкривається. Кожна мережа вивчається окремо — після роздачі з телефона домашній роутер більше не «новий», а DNS не «змінені». Ноутбук із двома адресами показується одним і на зв'язку." },
       homeNet: { title: "Дім: усі пристрої разом", text: "Новий розділ «Дім»: хто в мережі (з назвами й типами), вартовий мережі — підміна роутера, сканування, падіння роутера чи інтернету, нові двері через UPnP, підбір пароля — і прогноз. Телефон стає центром дому: кілька ПК, сервери на Linux з агентом DelphEye, сповіщення у фоні, повідомлення на телефони й Око, яке відповідає, що було й що буде." },
       liveLine: { title: "Лінія захисту наживо", text: "Карта в «Захисті» тепер показує, що відбувається зараз: етап працює, стоїть, помітив нове, тримає удар, пробитий чи вимкнений. Атаку видно як рух по лінії, а те, що можна посилити, складено окремо й не висить постійно." },
       deepWatch: { title: "Глибше око на захист", text: "DelphEye помічає програму, що масово шифрує чи перейменовує файли, і ставить її на паузу; бачить нові USB-пристрої, перші виходи програм у мережу та підозрілі бібліотеки. Перший раз спокійно вчиться, а не сипле тривогами." },
@@ -361,6 +382,11 @@ const uk = {
 };
 
 const en: typeof uk = {
+  watcher: {
+    alert: { home: { title: "{{title}}", text: "{{body}}" }, message: { title: "Message from {{from}}", text: "{{text}}" } },
+    kind: { home: { title: "Network guard", text: "Someone posing as the router, scans, the router or the internet gone, changed DNS, doors through UPnP, new devices, password guessing." } },
+    every: { home: "every minute" },
+  },
   home: {
     loading: "Looking at who is on the network…",
     scan: "Look around the network",
@@ -377,6 +403,19 @@ const en: typeof uk = {
     ownName: "Own name",
     rename: "Name it",
     withApp: "with DelphEye",
+    trust: {
+      mine: "Mine",
+      family: "Family",
+      guest: "Guest",
+      stranger: "Stranger",
+      unsorted: "Not yet said whose it is. What DelphEye does with the device depends on it.",
+      does: {
+        mine: "Nothing alarms; you can watch it and write to it.",
+        family: "Like yours, but someone else's.",
+        guest: "Allowed for 3 days; then DelphEye tells you if the device is still here.",
+        stranger: "Every time this device joins the network — a serious alert, with advice to change the Wi-Fi password.",
+      },
+    },
     msg: {
       title: "Send a message",
       placeholder: "E.g. “Is this your phone?”",
@@ -420,6 +459,9 @@ const en: typeof uk = {
   },
   whatsnew: {
     items: {
+      trust: { title: "Mine, family, guest, stranger", text: "Every device on the network can be told what it is to the home, and DelphEye acts on it: a stranger is an alert each time it appears; a guest is allowed for a few days; yours alarms nothing. At first the phone walks through every device: “Is this yours?”" },
+      phoneNew: { title: "A new phone app", text: "An all-new look in DelphEye's design, dark and light themes, its own icons, smooth motion. Conversations work like a messenger: the Eye with history, each PC and server, the family's phones — messages between them." },
+      netFixes: { title: "Fixes", text: "The Watcher opens again. Each network is learned on its own — after a phone's hotspot the home router is no longer “new” and the DNS not “changed”. A laptop with two addresses shows once and online." },
       homeNet: { title: "Home: every device together", text: "A new Home section: who is on the network (named, with their kinds), a network guard — someone posing as the router, scans, the router or the internet gone, doors opened through UPnP, password guessing — and a forecast. The phone becomes the home's hub: several PCs, Linux servers with the DelphEye agent, background alerts, messages to phones and the Eye that tells what happened and what is coming." },
       liveLine: { title: "A live line of defense", text: "The map in Protection now shows what is happening right now: each stage works, stands, noticed something new, is holding a hit, is breached or is switched off. An attack shows as motion along the line, and what could be stronger is folded away instead of always on view." },
       deepWatch: { title: "A deeper watch", text: "DelphEye notices a program that encrypts or renames files en masse and pauses it; it sees new USB devices, programs going online for the first time and suspicious libraries. The first time, it learns quietly instead of raising alarms." },

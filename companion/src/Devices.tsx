@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AddNode } from "./AddNode";
-import { removeNode, useHub } from "./hub";
+import { checkNow, removeNode, useHub } from "./hub";
+import { Icon } from "./icons";
 import type { Node } from "./nodes";
 import { Panel } from "./Panel";
 import { ServerPanel } from "./ServerPanel";
@@ -10,13 +11,14 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
   const s = useHub();
   const [adding, setAdding] = useState(s.nodes.length === 0);
   const [forgetting, setForgetting] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   if (open) {
     const l = s.live[open.id];
     return (
       <>
         <button className="ghost back" onClick={() => setOpen(null)}>
-          ← Усі пристрої
+          <Icon name="back" /> Усі пристрої
         </button>
         {l?.forgotten && <p className="error">{open.name} забув цей телефон. Прибери його й під'єднай знову.</p>}
         {open.kind === "linux" ? <ServerPanel node={open} /> : <Panel node={open} />}
@@ -46,8 +48,34 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
     );
   }
 
+  const check = async () => {
+    setChecking(true);
+    try {
+      await checkNow();
+    } finally {
+      setChecking(false);
+    }
+  };
+  const ago = (t?: number) => {
+    if (!t) return "";
+    const s2 = Math.round((Date.now() - t) / 1000);
+    return s2 < 10 ? "щойно" : s2 < 60 ? `${s2} с тому` : `${Math.round(s2 / 60)} хв тому`;
+  };
+
   return (
-    <>
+    <div className="screen">
+      <section className="card">
+        <div className="card-head">
+          <h2>Зв'язок</h2>
+          <button className="icon-btn" onClick={check} disabled={checking} aria-label="Перевірити зв'язок">
+            <Icon name="network" />
+          </button>
+        </div>
+        <p className="muted small">{checking ? "Перевіряю всі пристрої й, якщо треба, шукаю їх у мережі…" : "Перевіряється сам: на зв'язку — раз на 15 с, а того, що замовк, шукаю за іншими адресами й щораз рідше, щоб не тратити батарею. Можна й зараз:"}</p>
+        <button onClick={check} disabled={checking}>
+          {checking ? "Перевіряю…" : "Перевірити зв'язок"}
+        </button>
+      </section>
       {s.nodes.map((n) => {
         const l = s.live[n.id];
         const st = l?.status;
@@ -55,13 +83,16 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
         return (
           <section key={n.id} className={`card node ${!l ? "" : l.lost ? "lost" : "ok"}`} onClick={() => setOpen(n)}>
             <div className="node-head">
-              <span className="icon">{n.kind === "linux" ? "🖥️" : "💻"}</span>
-              <div>
+              <span className={`dev-icon ${l && !l.lost ? "mine" : ""}`}>
+                <Icon name={n.kind === "linux" ? "server" : "pc"} />
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <h2>{n.name}</h2>
                 <p className="muted small">
-                  {n.kind === "linux" ? "сервер" : "ПК"} · {n.host} · {!l ? "…" : l.forgotten ? "забув телефон" : l.lost ? "не на зв'язку" : "на зв'язку"}
+                  {n.kind === "linux" ? "сервер" : "ПК"} · {n.host} · {!l ? "…" : l.forgotten ? "забув телефон" : l.lost ? "не на зв'язку" : `на зв'язку · ${ago(l.at)}`}
                 </p>
               </div>
+              <i className={l && !l.lost ? "dot on" : "dot"} />
             </div>
             {st && !l.lost && (
               <p className="small">
@@ -80,6 +111,6 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
           + Додати ПК чи сервер
         </button>
       )}
-    </>
+    </div>
   );
 }
