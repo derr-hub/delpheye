@@ -107,6 +107,7 @@ fn facts(app: &AppHandle, about: &[&str], q: &str, uk: bool, nodes: Option<&Valu
         f.push(line + ".");
         let online = devices.iter().filter(|d| d.online).count();
         f.push(format!("{} {online} {} {}.", t("У мережі зараз", "On the network now:"), t("пристроїв із", "devices of"), devices.len()));
+        f.extend(super::centre::facts(app, uk));
         if let Some(r) = devices.iter().find(|d| d.gateway && d.online) {
             f.push(format!("{} {} ({}).", t("Роутер цього дому (свій, не підозрілий):", "This home's own router (not suspicious):"), if r.name.is_empty() { &r.ip } else { &r.name }, r.ip));
         }

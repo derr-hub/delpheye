@@ -55,6 +55,15 @@ export const EyeIcons = {
     </>,
     [12, 15.2],
   ),
+  phone: make(
+    "Phone",
+    <>
+      <rect x="6.5" y="2.8" width="11" height="18.4" rx="2.6" />
+      <path d="M10.5 18.2h3" />
+      <path d="M9.2 9.6c1.5-1.8 4.1-1.8 5.6 0-1.5 1.8-4.1 1.8-5.6 0z" />
+    </>,
+    [12, 9.6],
+  ),
   programs: make(
     "Programs",
     <>

@@ -23,6 +23,8 @@ export interface Alert {
   bodyEn?: string;
   /** Which kind of home event ("spoof", "canary", "forecast"…). */
   event?: string | null;
+  /** From a group kept quiet: in the history, without a notification. */
+  quiet?: boolean;
   /** A message: who wrote it, and to whom. */
   from?: string | null;
   to?: string | null;
@@ -89,6 +91,8 @@ export interface HomeView {
   forecast: Forecast[];
   /** The first look; devices seen then were already here. */
   learnedAt?: number;
+  /** The home's groups (kept on the centre; 0.11 and later). */
+  groups?: Group[];
 }
 
 /** Joined the network in the last day (not one of those found on the very first look). */
@@ -105,7 +109,56 @@ interface State {
   phones: string[];
 }
 
-let state: State = { nodes: loadNodes(), live: {}, home: null, homeAlerts: [], homeAt: 0, watch: localStorage.getItem("companion.watch") !== "0", phones: [] };
+/**
+ * The last picture of the home, kept on the phone: away from home (or before the first answer) the app shows
+ * it, marked with when it was taken, instead of an empty screen.
+ */
+const SNAP = "companion.snapshot";
+interface Snapshot {
+  live: Record<string, Live>;
+  home: HomeView | null;
+  homeAlerts: Alert[];
+  homeAt: number;
+  at: number;
+}
+function loadSnapshot(): Snapshot | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SNAP) ?? "null") as Snapshot | null;
+    // Older than a week: no longer a picture of the home.
+    return s && Date.now() - s.at < 7 * 86_400_000 ? s : null;
+  } catch {
+    return null;
+  }
+}
+const snap = loadSnapshot();
+/** When the picture on screen was taken, while it is the kept one (0 once the home answered). */
+export let snapshotAt = snap?.at ?? 0;
+
+let state: State = {
+  nodes: loadNodes(),
+  // The kept picture is shown as last seen: out of touch until the device answers again.
+  live: Object.fromEntries(Object.entries(snap?.live ?? {}).map(([k, v]) => [k, { ...v, lost: true }])),
+  home: snap?.home ?? null,
+  homeAlerts: snap?.homeAlerts ?? [],
+  homeAt: snap?.homeAt ?? 0,
+  watch: localStorage.getItem("companion.watch") !== "0",
+  phones: [],
+};
+
+let saving = 0;
+function keepSnapshot() {
+  window.clearTimeout(saving);
+  saving = window.setTimeout(() => {
+    const live = Object.fromEntries(Object.entries(state.live).filter(([, l]) => l.status && !l.lost));
+    if (!Object.keys(live).length && !state.home) return;
+    const was = loadSnapshot();
+    try {
+      localStorage.setItem(SNAP, JSON.stringify({ live: { ...(was?.live ?? {}), ...live }, home: state.home ?? was?.home ?? null, homeAlerts: state.homeAlerts.slice(0, 40), homeAt: state.homeAt, at: Date.now() }));
+    } catch {
+      /* storage full: the picture is a nicety */
+    }
+  }, 1500);
+}
 
 /** Everything a machine told, into its conversation; messages from people into theirs. */
 function ingest(n: Node, list: Alert[]) {
@@ -130,6 +183,12 @@ function ingest(n: Node, list: Alert[]) {
 const listeners = new Set<() => void>();
 const set = (p: Partial<State>) => {
   state = { ...state, ...p };
+  // A device answered: what is on screen is live now, and the picture is kept for next time.
+  if (p.live && Object.values(state.live).some((l) => l.status && !l.lost)) snapshotAt = 0;
+  if (p.live || p.home) {
+    keepSnapshot();
+    pushWidget();
+  }
   listeners.forEach((l) => l());
 };
 const subscribe = (l: () => void) => {
@@ -143,8 +202,84 @@ export function useHub(): State {
 }
 export const hub = () => state;
 
-/** The PC that answers for the home (the network, the Eye): the first paired PC. */
-export const mainPc = (s: State = state) => s.nodes.find((n) => n.kind === "pc") ?? null;
+/** The PC whose picture of the home the phone shows: the home's centre if it is a PC, else the first PC. */
+export const mainPc = (s: State = state) => {
+  const pcs = s.nodes.filter((n) => n.kind === "pc");
+  return pcs.find((n) => s.live[n.id]?.status?.role?.role === "centre" && s.live[n.id]?.status?.role?.at > 0) ?? pcs[0] ?? null;
+};
+
+// ───────────────────────── the home's centre (0.11) ─────────────────────────
+
+/** A device's place in the home, as it said in its last status: "centre", "member", or unknown (older). */
+export const roleOf = (id: string): "centre" | "member" | null => state.live[id]?.status?.role?.role ?? null;
+
+const CENTRE = "companion.centre";
+/** The centre the phone chose (a node id): a device out of touch at the time is told when it is back. */
+export const chosenCentre = () => localStorage.getItem(CENTRE);
+
+async function tellRole(n: Node, centre: Node) {
+  const role = n.id === centre.id ? "centre" : "member";
+  await call(n, "/role/set", { role, centre: centre.name });
+}
+
+/**
+ * Makes `id` the home's centre: it watches the network for everyone; every other PC and server becomes a member
+ * and leaves the network's alerts to it. Returns the devices that could not be told now (out of touch, or a
+ * version without roles); those out of touch are told as soon as they are back.
+ */
+export async function setCentre(id: string): Promise<{ name: string; why: string }[]> {
+  const centre = state.nodes.find((n) => n.id === id);
+  if (!centre) return [];
+  localStorage.setItem(CENTRE, id);
+  const failed: { name: string; why: string }[] = [];
+  await Promise.all(
+    state.nodes.map(async (n) => {
+      try {
+        await tellRole(n, centre);
+      } catch (e) {
+        failed.push({ name: n.name, why: String(e) });
+      }
+    }),
+  );
+  await Promise.all(state.nodes.map((n) => refresh(n)));
+  void refreshHome();
+  return failed;
+}
+
+/** After a status: a device that missed the phone's choice of centre (it was off) is told now. */
+function catchUp(n: Node, status: Record<string, any>) {
+  const id = chosenCentre();
+  const centre = id ? state.nodes.find((x) => x.id === id) : null;
+  if (!centre || !status.role) return;
+  const want = n.id === centre.id ? "centre" : "member";
+  if (status.role.role !== want || status.role.at === 0) void tellRole(n, centre).catch(() => {});
+}
+
+// ───────────────────────── groups ─────────────────────────
+
+export interface Group {
+  id: string;
+  name: string;
+  macs: string[];
+  quiet: boolean;
+}
+
+/** Saves the home's groups on the main PC (the centre): every phone of the family sees the same. */
+export async function saveGroups(groups: Group[]) {
+  const pc = mainPc();
+  if (!pc) throw new Error("no-pc");
+  const r = await call<{ groups: Group[] }>(pc, "/home/groups", { groups });
+  if (state.home) set({ home: { ...state.home, groups: r.groups } });
+  return r.groups;
+}
+
+/** One step on every device of a group: whose they are, watch them, keep quiet about them. */
+export async function groupAct(id: string, action: "trust" | "watch" | "quiet", extra: Record<string, unknown> = {}) {
+  const pc = mainPc();
+  if (!pc) throw new Error("no-pc");
+  const r = await call<{ groups: Group[]; home: HomeView }>(pc, "/home/group/act", { id, action, ...extra });
+  set({ home: r.home ? { ...r.home, groups: r.groups } : state.home });
+}
 
 export function addNode(n: Node) {
   const nodes = [...state.nodes.filter((x) => x.id !== n.id && !(x.name === n.name && x.port === n.port)), n];
@@ -194,6 +329,7 @@ export async function refresh(n: Node) {
     try {
       const status = await call<Record<string, any>>({ ...n, host }, "/status", {}, host === n.host ? 4000 : 2500);
       patch(n.id, { status, at: Date.now(), lost: false, forgotten: false });
+      catchUp(n, status);
       misses[n.id] = 0;
       due[n.id] = Date.now() + 15_000;
       // Where it answered, and every address it has now; the name it gives itself now.
@@ -273,7 +409,7 @@ async function alerts(n: Node) {
       localStorage.setItem(SEEN, JSON.stringify(s));
       // The background watch tells them itself; without it, the app does while it is open.
       if (last !== undefined && !state.watch && notifyOk) {
-        for (const a of r.alerts.filter((x) => x.id > last).slice(0, 3).reverse()) sendNotification({ title: titleOf(a), body: `${n.name} · ${bodyOf(a)}` });
+        for (const a of r.alerts.filter((x) => x.id > last && !x.quiet).slice(0, 3).reverse()) sendNotification({ title: titleOf(a), body: `${n.name} · ${bodyOf(a)}` });
       }
     }
   } catch {
@@ -310,7 +446,7 @@ export async function refreshHome() {
   if (pc) {
     try {
       const r = await call<{ phones: string[] }>(pc, "/phones");
-      set({ phones: r.phones });
+      set({ phones: Array.isArray(r?.phones) ? r.phones : [] });
     } catch {
       /* an older DelphEye: no family chats */
     }
@@ -353,6 +489,8 @@ export function start() {
   }, 2500);
   window.setInterval(tellings, 20_000);
   window.setInterval(() => !document.hidden && void refreshHome(), 60_000);
+  void refreshPresence();
+  window.setInterval(() => !document.hidden && void refreshPresence(), 60_000);
   // Back in front: look at once instead of waiting for the next turn.
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void checkNow();
@@ -367,10 +505,71 @@ export async function syncWatch(on = state.watch) {
   try {
     // The watch seals its requests to a PC's key itself, with this phone's key (both stay on the phone).
     const me = state.nodes.some((n) => n.key) ? (await myKeys()).private : undefined;
-    await invoke("watch", { nodes: state.nodes.map((n) => ({ id: n.id, name: n.name, host: n.host, port: n.port, token: n.token, key: n.key, me: n.key ? me : undefined })), lang: lang(), on: on && state.nodes.length > 0 });
+    await invoke("watch", { nodes: state.nodes.map((n) => ({ id: n.id, name: n.name, host: n.host, port: n.port, token: n.token, key: n.key, me: n.key ? me : undefined })), lang: lang(), on: on && state.nodes.length > 0, quiet: quietHours() });
   } catch {
     /* not on Android */
   }
+}
+
+// ───────────────────────── quiet hours, presence, widgets ─────────────────────────
+
+const QUIET = "companion.quiet";
+/** Quiet hours, "22:00-07:00": alerts then come without a sound, except threats. Empty: none. */
+export const quietHours = () => localStorage.getItem(QUIET) ?? "22:00-07:00";
+export function setQuietHours(v: string) {
+  localStorage.setItem(QUIET, v);
+  void syncWatch();
+}
+
+const PRESENCE = "companion.presence";
+/** This phone agreed to show the family when it is at home (off until its owner turns it on). */
+export const sharesPresence = () => localStorage.getItem(PRESENCE) === "1";
+export async function setPresence(on: boolean) {
+  localStorage.setItem(PRESENCE, on ? "1" : "0");
+  const pc = mainPc();
+  if (pc) await call(pc, "/presence/set", { on });
+  void refreshPresence();
+}
+
+/** Who is at home now: the family's phones whose owners agreed to show it. */
+export interface Presence {
+  name: string;
+  home: boolean;
+  since: number;
+}
+let presence: Presence[] = [];
+export const presenceList = () => presence;
+export async function refreshPresence() {
+  const pc = mainPc();
+  if (!pc) return;
+  try {
+    const r = await call<{ people: Presence[] }>(pc, "/presence");
+    presence = Array.isArray(r?.people) ? r.people : [];
+    set({});
+  } catch {
+    /* an older PC: no presence */
+  }
+}
+
+/** The picture for the home-screen widgets, while the app is open and sees the home. */
+let widgetAt = 0;
+function pushWidget() {
+  if (Date.now() - widgetAt < 20_000) return;
+  widgetAt = Date.now();
+  const v = verdict(state);
+  const devices = state.nodes.map((n) => {
+    const l = state.live[n.id];
+    const st = l?.status;
+    const power = st?.power as string | undefined;
+    return { name: n.name, kind: n.kind, state: !l ? "lost" : !l.lost ? "active" : power === "asleep" ? "asleep" : power === "off" ? "off" : "lost", cpu: st?.cpu ?? 0, ram: st?.ram ?? 0, ...(st?.cpuTemp ? { temp: st.cpuTemp } : {}) };
+  });
+  const alerts = [...Object.entries(state.live).flatMap(([id, l]) => l.alerts.map((a) => ({ a, node: state.nodes.find((n) => n.id === id)?.name ?? "" }))), ...state.homeAlerts.map((a) => ({ a, node: L("Дім", "Home") }))]
+    .filter(({ a }) => !a.quiet && a.kind !== "message")
+    .sort((x, y) => y.a.at - x.a.at)
+    .slice(0, 3)
+    .map(({ a, node }) => ({ title: titleOf(a), node, at: a.at, level: a.level }));
+  const picture = { at: Date.now(), level: v.level, online: devices.filter((d) => d.state === "active").length, devices, alerts };
+  invoke("widget", { picture }).catch(() => {});
 }
 
 /** A short summary of every node, for the Eye on the main PC. */

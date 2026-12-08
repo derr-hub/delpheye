@@ -50,6 +50,21 @@ fn main() {
     let (wire, status) = ask("/status", json!({}));
     let (s, b) = status.expect("status");
     println!("status over the link: {s}, cpu {} name {}", b["cpu"], b["name"]);
+    // 0.11: the home's centre and groups, over the link.
+    let (_, role) = ask("/role/set", json!({ "role": "member", "centre": "nas-server" }));
+    println!("role/set: {:?}", role.as_ref().map(|(s, b)| (s, b.to_string())));
+    let (_, st) = ask("/status", json!({}));
+    let st = st.expect("status").1;
+    assert_eq!(st["role"]["role"], "member");
+    println!("status says: {}", st["role"]);
+    let (_, g) = ask("/home/groups", json!({ "groups": [{ "id": "", "name": "  Probe group ", "macs": ["aa:bb:cc:dd:ee:ff"], "quiet": true }] }));
+    let g = g.expect("groups").1;
+    assert_eq!(g["groups"][0]["name"], "Probe group");
+    println!("groups: {}", g["groups"]);
+    let (_, q) = ask("/home/group/act", json!({ "id": g["groups"][0]["id"], "action": "quiet", "on": false }));
+    assert_eq!(q.expect("act").1["groups"][0]["quiet"], false);
+    let _ = ask("/home/groups", json!({ "groups": [] }));
+    let _ = ask("/role/set", json!({ "role": "centre", "centre": "" }));
     let (_, again) = post(at, "/v1/link", &wire);
     println!("same request again: {again}");
     assert_eq!(again["error"], "replayed");

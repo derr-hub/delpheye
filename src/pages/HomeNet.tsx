@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { Eye, RefreshCw, Server, ShieldCheck, Smartphone } from "lucide-react";
+import { Crown, Eye, Layers, RefreshCw, Server, ShieldCheck, Smartphone, VolumeX } from "lucide-react";
 import { Button, Switch } from "../components/ui";
 import { go } from "../lib/app";
 import { useFmt } from "../lib/format";
 import type { Pairing } from "../lib/phone";
+import type { HomeRole } from "../bindings/HomeRole";
+import type { HomeGroup } from "../bindings/HomeGroup";
 
 export interface HomeDevice {
   mac: string;
@@ -43,6 +45,9 @@ export interface HomeView {
   signins: boolean;
   forecast: { id: string; level: "info" | "warn" | "risk"; titleUk: string; textUk: string; titleEn: string; textEn: string }[];
   learnedAt: number;
+  /** This PC's place in the home and the home's groups (0.11; older cores send neither). */
+  role?: HomeRole;
+  groups?: HomeGroup[];
 }
 
 const KIND_ICON: Record<string, string> = { router: "📶", pc: "💻", phone: "📱", tv: "📺", printer: "🖨️", camera: "📷", nas: "🗄️", server: "🖥️", iot: "💡", console: "🎮", speaker: "🔊", delpheye: "👁️", agent: "🖥️", unknown: "❔" };
@@ -307,9 +312,36 @@ export function HomeNet() {
           ) : (
             <p className="mt-1 text-[0.75rem] leading-relaxed text-muted">{t("home.phones.none")}</p>
           )}
-          <Button variant="quiet" className="mt-2" onClick={() => go("wifi")}>
+          <Button variant="quiet" className="mt-2" onClick={() => go("phone")}>
             {t("home.phones.add")}
           </Button>
+        </section>
+
+        <section className="rounded-card border border-line bg-surface p-5" data-testid="home-centre">
+          <h2 className="flex items-center gap-2 font-display text-[0.9375rem] font-semibold">
+            <Crown size={16} className="text-accent" />
+            {t("home.centre.title")}
+          </h2>
+          <p className="mt-1 text-[0.75rem] leading-relaxed text-muted">
+            {!view?.role || view.role.at === 0
+              ? t("home.centre.unset")
+              : view.role.role === "centre"
+                ? t("home.centre.isCentre")
+                : t("home.centre.isMember", { centre: view.role.centre })}
+          </p>
+          <p className="mt-1 text-[0.6875rem] leading-relaxed text-muted">{t("home.centre.how")}</p>
+          {(view?.groups?.length ?? 0) > 0 && (
+            <ul className="mt-3 grid gap-1.5">
+              {view!.groups!.map((g) => (
+                <li key={g.id} className="flex items-center gap-2 text-[0.75rem]">
+                  <Layers size={13} className="text-muted" />
+                  <span className="font-medium">{g.name}</span>
+                  <span className="text-muted">· {t("home.centre.devices", { count: g.macs.length })}</span>
+                  {g.quiet && <VolumeX size={12} className="text-muted" aria-label={t("home.centre.quiet")} />}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section className="rounded-card border border-line bg-surface p-5" data-testid="home-agent">

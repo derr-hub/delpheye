@@ -53,6 +53,48 @@
             </intent-filter>
         </receiver>
 
+        <!-- Buttons on notifications ("Mine", "Guest", "Stranger"), answered without opening the app. -->
+        <receiver
+            android:name=".NotifyAction"
+            android:exported="false" />
+        <!-- Home-screen widgets in three sizes. -->
+        <receiver
+            android:name=".HomeWidgetSmall"
+            android:exported="false"
+            android:label="DelphEye · пульс">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.delpheye.companion.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_small_info" />
+        </receiver>
+        <receiver
+            android:name=".HomeWidgetMedium"
+            android:exported="false"
+            android:label="DelphEye · пристрої">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.delpheye.companion.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_medium_info" />
+        </receiver>
+        <receiver
+            android:name=".HomeWidgetLarge"
+            android:exported="false"
+            android:label="DelphEye · усе">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.delpheye.companion.WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_large_info" />
+        </receiver>
+
         <provider
           android:name="androidx.core.content.FileProvider"
           android:authorities="${applicationId}.fileprovider"

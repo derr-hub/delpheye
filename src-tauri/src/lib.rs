@@ -1,3 +1,4 @@
+mod admin;
 mod boot;
 mod cleanup;
 mod companion;
@@ -76,6 +77,10 @@ pub fn run() {
     if security::watchdog::maybe_run() {
         return;
     }
+    // "Always as administrator": this copy hands over to the elevated task and ends.
+    if admin::maybe_hand_off() {
+        return;
+    }
     if let Some(pid) = std::env::args().find_map(|a| a.strip_prefix("--after=").and_then(|p| p.parse::<u32>().ok())) {
         system::wait_for_exit(pid, 8000);
     }
@@ -129,7 +134,7 @@ pub fn run() {
             updates::start_auto(app.handle().clone());
             watcher::tray(app)?;
             // Started with Windows: straight to the tray, no window.
-            if std::env::args().any(|a| a == "--background") {
+            if admin::background() {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.hide();
                 }
@@ -154,6 +159,8 @@ pub fn run() {
             metrics::system_info,
             system::app_status,
             system::relaunch_elevated,
+            admin::admin_status,
+            admin::admin_always_set,
             timeline::timeline_readings,
             timeline::timeline_events,
             timeline::timeline_stats,

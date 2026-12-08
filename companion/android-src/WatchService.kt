@@ -31,6 +31,7 @@ class WatchService : Service() {
         const val CH_WATCH = "watch"
         const val CH_ALERTS = "alerts"
         const val CH_RISK = "risk"
+        const val CH_QUIET = "quiet"
 
         @Volatile
         var running = false
@@ -58,7 +59,7 @@ class WatchService : Service() {
 
     private fun prefs() = getSharedPreferences(PREFS, MODE_PRIVATE)
 
-    private fun uk() = prefs().getString("lang", "uk") != "en"
+    private fun uk() = HomeLink.uk(this)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val count = try { JSONArray(prefs().getString("nodes", "[]")).length() } catch (e: Exception) { 0 }
@@ -106,32 +107,11 @@ class WatchService : Service() {
 
     private fun once() {
         val p = prefs()
-        val nodes = JSONArray(p.getString("nodes", "[]"))
-        for (i in 0 until nodes.length()) {
-            val node = nodes.getJSONObject(i)
-            val host = node.optString("host")
-            if (!HOME.containsMatchIn(host)) continue
+        for (node in HomeLink.nodes(this)) {
             val key = "last:" + node.optString("id")
             val last = p.getLong(key, -1)
             val after = if (last < 0) 0 else last
-            val pcKey = node.optString("key")
-            val me = node.optString("me")
-            val r = if (pcKey.isNotEmpty() && me.isNotEmpty()) {
-                // A PC on the secure link: sealed to its key, opened only if the PC itself answered.
-                try {
-                    val sealed = JSONObject(Link.request(pcKey, me, "/alerts", JSONObject().put("after", after).toString()))
-                    if (sealed.has("error")) continue
-                    val wire = post("http://$host:${node.optInt("port")}/v1/link", sealed.getJSONObject("wire").toString()) ?: continue
-                    val opened = JSONObject(Link.answer(sealed.getLong("id"), wire.toString()))
-                    if (opened.has("error")) continue
-                    opened
-                } catch (e: Throwable) {
-                    continue
-                }
-            } else {
-                val body = JSONObject().put("token", node.optString("token")).put("after", after)
-                post("http://$host:${node.optInt("port")}/alerts", body.toString()) ?: continue
-            }
+            val r = HomeLink.ask(this, node, "/alerts", JSONObject().put("after", after)) ?: continue
             val alerts = r.optJSONArray("alerts") ?: continue
             var max = last
             val fresh = mutableListOf<JSONObject>()
@@ -139,57 +119,48 @@ class WatchService : Service() {
                 val a = alerts.getJSONObject(j)
                 val id = a.optLong("id")
                 if (id > max) max = id
-                // The first look only learns where the list stands.
-                if (last >= 0 && id > last) fresh.add(a)
+                // The first look only learns where the list stands. A group kept quiet on the centre: in the
+                // history, without a notification.
+                if (last >= 0 && id > last && !a.optBoolean("quiet")) fresh.add(a)
             }
             if (max != last) p.edit().putLong(key, max).apply()
-            for (a in fresh.take(4).reversed()) notify(node.optString("name"), a)
-        }
-    }
-
-    private fun post(url: String, body: String): JSONObject? {
-        return try {
-            val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-            @Suppress("DEPRECATION")
-            val wifi = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
-            val u = URL(url)
-            val c = (wifi?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
-            c.connectTimeout = 4000
-            c.readTimeout = 8000
-            c.useCaches = false
-            c.requestMethod = "POST"
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(body.toByteArray()) }
-            if (c.responseCode != 200) {
-                c.disconnect()
-                return null
+            for (a in fresh.take(4).reversed()) {
+                HomeLink.remember(this, node.optString("name"), a)
+                notify(node, a)
             }
-            val text = c.inputStream.bufferedReader().use { it.readText() }
-            c.disconnect()
-            JSONObject(text)
-        } catch (e: Exception) {
-            null
         }
+        // The widgets show the home as it is now.
+        HomeLink.picture(this)
+        HomeWidget.updateAll(this)
     }
 
-    private fun notify(node: String, a: JSONObject) {
+    private fun notify(node: JSONObject, a: JSONObject) {
         val uk = uk()
+        val name = node.optString("name")
         val title = a.optString(if (uk) "titleUk" else "titleEn").ifEmpty { a.optString("title") }
         val text = a.optString(if (uk) "bodyUk" else "bodyEn").ifEmpty { a.optString("body") }
         val risk = a.optString("level") == "risk"
-        val full = if (node.isNotEmpty()) "$node · $text" else text
-        val n = NotificationCompat.Builder(this, if (risk) CH_RISK else CH_ALERTS)
+        // Quiet hours: everything but a threat arrives without a sound.
+        val quiet = !risk && HomeLink.quietNow(this)
+        val full = if (name.isNotEmpty()) "$name · $text" else text
+        val id = ("$name:${a.optLong("id")}").hashCode()
+        val b = NotificationCompat.Builder(this, if (risk) CH_RISK else if (quiet) CH_QUIET else CH_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_eye)
             .setContentTitle(title)
             .setContentText(full)
             .setStyle(NotificationCompat.BigTextStyle().bigText(full))
             .setContentIntent(openApp())
             .setAutoCancel(true)
-            .setPriority(if (risk) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .build()
+            .setPriority(if (risk) NotificationCompat.PRIORITY_HIGH else if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_DEFAULT)
+        // A device on the network: say whose it is right from the notification.
+        val mac = a.optString("mac")
+        if (mac.isNotEmpty() && a.optString("event") in listOf("new-device", "stranger", "guest-over")) {
+            for ((trust, words) in listOf("mine" to (if (uk) "Моє" else "Mine"), "guest" to (if (uk) "Гість" else "Guest"), "stranger" to (if (uk) "Чуже" else "Stranger"))) {
+                b.addAction(0, words, NotifyAction.intent(this, node, mac, trust, id, title))
+            }
+        }
         try {
-            NotificationManagerCompat.from(this).notify(("$node:${a.optLong("id")}").hashCode(), n)
+            NotificationManagerCompat.from(this).notify(id, b.build())
         } catch (e: SecurityException) {
         }
     }
@@ -206,6 +177,7 @@ class WatchService : Service() {
         m.createNotificationChannel(NotificationChannel(CH_WATCH, if (uk) "Нагляд за домом" else "Home watch", NotificationManager.IMPORTANCE_MIN))
         m.createNotificationChannel(NotificationChannel(CH_ALERTS, if (uk) "Події вдома" else "Home events", NotificationManager.IMPORTANCE_DEFAULT))
         m.createNotificationChannel(NotificationChannel(CH_RISK, if (uk) "Загрози" else "Threats", NotificationManager.IMPORTANCE_HIGH))
+        m.createNotificationChannel(NotificationChannel(CH_QUIET, if (uk) "Тихі години" else "Quiet hours", NotificationManager.IMPORTANCE_LOW))
     }
 }
 

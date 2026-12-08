@@ -4,6 +4,7 @@
 //! door opened to the internet, password guessing), the forecast of what is coming, and the Eye's answers
 //! about all of it. The phone sees the same through the paired link.
 
+pub mod centre;
 pub mod eye;
 pub mod forecast;
 pub mod guard;
@@ -335,6 +336,9 @@ pub struct View {
     pub forecast: Vec<forecast::Forecast>,
     /// When the first look was done: devices first seen then were already here, not new.
     pub learned_at: i64,
+    /// This PC's place in the home (centre or member), and the home's groups.
+    pub role: centre::Role,
+    pub groups: Vec<centre::Group>,
 }
 
 pub fn view(app: &AppHandle) -> View {
@@ -350,6 +354,8 @@ pub fn view(app: &AppHandle) -> View {
         signins: crate::system::is_elevated(),
         forecast: forecast::all(app),
         learned_at: kv_get(&app.state::<Journal>(), "home:learned").and_then(|v| v.parse().ok()).unwrap_or(0),
+        role: centre::role(app),
+        groups: centre::groups(app),
     }
 }
 

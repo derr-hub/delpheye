@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Skeleton } from "./Skeleton";
 import { bodyOf, refresh, titleOf, useHub } from "./hub";
 import { call, why, type Node } from "./nodes";
 import { Procs } from "./Procs";
@@ -29,7 +30,7 @@ export function ServerPanel({ node }: { node: Node }) {
     }
   };
 
-  if (!st) return <section className="card"><p className="muted">{l?.lost ? L("Сервер не відповідає. Агент має працювати, а телефон — бути в тій самій мережі.", "The server does not answer. The agent must be running, and the phone on the same network.") : L("Під'єднуюсь до сервера…", "Connecting to the server…")}</p></section>;
+  if (!st) return <section className="card">{l?.lost ? <p className="muted">{L("Сервер не відповідає. Агент має працювати, а телефон — бути в тій самій мережі.", "The server does not answer. The agent must be running, and the phone on the same network.")}</p> : <Skeleton rows={5} />}</section>;
   const disks: { mount: string; used: number; total: number }[] = st.disks ?? [];
   const failed: string[] = st.failed ?? [];
   const groups = grouped(l.alerts ?? []).slice(0, 8);

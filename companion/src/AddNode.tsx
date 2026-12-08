@@ -103,7 +103,7 @@ export function AddNode({ done }: { done?: () => void }) {
       {chosen && (
         <>
           <p className="muted small">
-            {chosen.kind === "pc" ? L("Код — на екрані ПК: DelphEye → Дім → «Телефони» → «Під'єднати телефон».", "The code is on the PC's screen: DelphEye → Home → \u201cPhones\u201d → \u201cConnect a phone\u201d.") : L("Код сервера: виконай на ньому  sudo delpheye-agent code", "The server's code: run on it  sudo delpheye-agent code")}
+            {chosen.kind === "pc" ? L("Код — на екрані ПК: DelphEye → «Телефон» у лівій панелі.", "The code is on the PC's screen: DelphEye → Home → \u201cPhones\u201d → \u201cConnect a phone\u201d.") : L("Код сервера: виконай на ньому  sudo delpheye-agent code", "The server's code: run on it  sudo delpheye-agent code")}
           </p>
           <input placeholder={L("Код (6 цифр)", "Code (6 digits)")} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" />
           <button className="primary" onClick={() => join([chosen.host], chosen.port, code)} disabled={code.length !== 6 || busy}>

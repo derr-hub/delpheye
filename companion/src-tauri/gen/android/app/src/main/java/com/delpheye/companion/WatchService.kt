@@ -140,7 +140,8 @@ class WatchService : Service() {
                 val id = a.optLong("id")
                 if (id > max) max = id
                 // The first look only learns where the list stands.
-                if (last >= 0 && id > last) fresh.add(a)
+                // A group kept quiet on the centre: in the history, without a notification.
+                if (last >= 0 && id > last && !a.optBoolean("quiet")) fresh.add(a)
             }
             if (max != last) p.edit().putLong(key, max).apply()
             for (a in fresh.take(4).reversed()) notify(node.optString("name"), a)

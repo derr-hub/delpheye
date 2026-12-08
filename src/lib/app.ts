@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 
-export type Page = "overview" | "cleanup" | "leftovers" | "startup" | "updates" | "disk" | "monitoring" | "processes" | "network" | "privacy" | "wifi" | "watcher" | "security" | "timeline" | "journal" | "report" | "lab" | "modules" | "programs" | "home";
+export type Page = "overview" | "cleanup" | "leftovers" | "startup" | "updates" | "disk" | "monitoring" | "processes" | "network" | "privacy" | "wifi" | "watcher" | "security" | "timeline" | "journal" | "report" | "lab" | "modules" | "programs" | "home" | "phone";
 
 export interface AppStatus {
   elevated: boolean;

@@ -4,6 +4,7 @@ import { checkNow, removeNode, useHub } from "./hub";
 import { Icon } from "./icons";
 import { fingerprint, type Node } from "./nodes";
 import { Panel } from "./Panel";
+import { HomeMap } from "./HomeMap";
 import { ServerPanel } from "./ServerPanel";
 import { L } from "./lang";
 
@@ -81,6 +82,7 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
 
   return (
     <div className="screen">
+      {s.nodes.length > 0 && <HomeMap />}
       <section className="card">
         <div className="card-head">
           <h2>{L("Зв'язок", "Connection")}</h2>

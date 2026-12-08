@@ -1,15 +1,16 @@
 import { useEffect, useRef, type ComponentType } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, MessageSquareHeart, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Search, ShieldCheck } from "lucide-react";
+import { ChevronDown, MessageSquareHeart, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Search } from "lucide-react";
 import { Wave } from "./Wave";
+import { AdminChip } from "./AdminChip";
 import { EyeIcons, type IconProps } from "./icons";
 import { NavSearch } from "./NavSearch";
 import { ThemeMenu } from "./ThemeMenu";
 import { UpdateChip } from "./UpdateChip";
 import { fromHere } from "../lib/motion";
 import { openFeedback } from "../lib/feedback";
-import { useApp, type Page } from "../lib/app";
+import type { Page } from "../lib/app";
 import { unread, useWatcher } from "../lib/watcher";
 import { useModules } from "../lib/modules";
 import { useMetrics } from "../lib/metrics";
@@ -18,6 +19,7 @@ import { NAV_BOTTOM, NAV_GROUPS, NAV_TOP, groupOf, groupPages, openSearch, setCo
 export const ICONS: Record<Page, ComponentType<IconProps>> = {
   overview: EyeIcons.overview,
   home: EyeIcons.home,
+  phone: EyeIcons.phone,
   cleanup: EyeIcons.cleanup,
   programs: EyeIcons.programs,
   leftovers: EyeIcons.leftovers,
@@ -177,7 +179,6 @@ function Group({ g, page, onChange }: { g: NavGroup; page: Page; onChange: (p: P
 
 export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) => void }) {
   const { t, i18n } = useTranslation();
-  const elevated = useApp((s) => s.status?.elevated);
   const extra = useModules((s) => s.languages);
   const codes = ["uk", "en", ...extra.map((l) => l.lang)];
   const lang = codes.includes(i18n.language) ? i18n.language : i18n.language.startsWith("uk") ? "uk" : "en";
@@ -263,12 +264,7 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
       </motion.ul>
 
       <UpdateChip compact={compact} />
-      {elevated && (
-        <div className={`mb-2 flex items-center gap-2 text-[0.75rem] text-accent ${compact ? "justify-center" : "px-3"}`} data-testid="admin-chip" title={t("app.admin")}>
-          <ShieldCheck size={15} />
-          {!compact && t("app.admin")}
-        </div>
-      )}
+      <AdminChip compact={compact} />
       <div className={`flex items-center gap-1.5 ${compact ? "flex-col" : ""}`}>
         {compact ? (
           // Narrow: one button steps through the languages.

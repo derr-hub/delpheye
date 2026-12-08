@@ -15,7 +15,7 @@ export interface NavGroup {
 
 export const NAV_TOP: Page[] = ["overview"];
 export const NAV_GROUPS: NavGroup[] = [
-  { id: "home", pages: ["home", "network", "wifi"] },
+  { id: "home", pages: ["home", "phone", "network", "wifi"] },
   {
     id: "pc",
     parts: [

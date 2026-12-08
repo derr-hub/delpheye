@@ -5,7 +5,7 @@ import { Chats, useChatList } from "./Chats";
 import { unreadIn, useChats } from "./talk";
 import { Devices } from "./Devices";
 import { Home, type Tab } from "./Home";
-import { start, syncWatch, useHub, verdict } from "./hub";
+import { quietHours, setPresence, setQuietHours, sharesPresence, start, syncWatch, useHub, verdict } from "./hub";
 import { Icon, type IconName } from "./icons";
 import { Measure } from "./Measure";
 import { NetworkView, unsorted } from "./NetworkView";
@@ -25,6 +25,8 @@ function Settings({ close }: { close: () => void }) {
   const s = useHub();
   const [t, setT] = useState<Theme>(theme());
   const [lg, setLg] = useState<LangChoice>(langChoice());
+  const [quiet, setQuiet] = useState(quietHours());
+  const [present, setPresent] = useState(sharesPresence());
   const pick = (x: Theme) => {
     setT(x);
     setTheme(x);
@@ -79,6 +81,43 @@ function Settings({ close }: { close: () => void }) {
           </span>
         </button>
         <p className="muted small">{L("Усе — через домашній Wi-Fi, без сервера посередині. Поза домом сповіщень немає.", "All over the home Wi-Fi, with no server in between. Away from home there are no notifications.")}</p>
+        <p className="group-title">{L("Тихі години", "Quiet hours")}</p>
+        <div className="seg" data-testid="quiet">
+          {(
+            [
+              ["", L("Немає", "None")],
+              ["22:00-07:00", "22–07"],
+              ["23:00-08:00", "23–08"],
+              ["00:00-07:00", "00–07"],
+            ] as [string, string][]
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              className={quiet === v ? "on" : ""}
+              onClick={() => {
+                setQuiet(v);
+                setQuietHours(v);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="muted small">{L("У ці години сповіщення приходять без звуку. Загрози — завжди зі звуком.", "In these hours notifications come without a sound. Threats always ring.")}</p>
+        <p className="group-title">{L("Хто вдома", "Who is home")}</p>
+        <button
+          className={`switch ${present ? "on" : ""}`}
+          onClick={() => {
+            setPresent(!present);
+            void setPresence(!present).catch(() => {});
+          }}
+        >
+          <span>
+            {L("Показувати, що я вдома", "Show that I am home")}
+            <br />
+            <small>{L("Сім'я в застосунку бачитиме, чи цей телефон удома (у домашній мережі). Лише так — ні місця, ні маршрутів. Можна вимкнути будь-коли.", "The family in the app will see whether this phone is home (on the home network). Only that — no places, no routes. Turn it off any time.")}</small>
+          </span>
+        </button>
         <p className="group-title">{L("Про застосунок", "About the app")}</p>
         <p className="muted small">DelphEye Companion · {L("пристроїв", "devices")}: {s.nodes.length} · {L("сімейних телефонів", "family phones")}: {s.phones.length}</p>
         <button onClick={close}>{L("Готово", "Done")}</button>

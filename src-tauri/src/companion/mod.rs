@@ -420,7 +420,7 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
 /// (`secure`) and, for a phone paired before 0.10 and not moved to the link yet, in the open.
 fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, peer: SocketAddr, secure: bool) -> (u16, Value) {
     match route {
-        "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send" if !paired(shared, &body, peer, secure) => (401, json!({ "error": if secure { "not-paired" } else { "use-link" } })),
+        "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send" | "/role/set" | "/home/groups" | "/home/group/act" if !paired(shared, &body, peer, secure) => (401, json!({ "error": if secure { "not-paired" } else { "use-link" } })),
         "/home" => {
             let alerts: Vec<Value> = crate::home::recent(app, 3).into_iter().filter(|a| a["kind"] == "home").take(60).collect();
             (200, json!({ "home": crate::home::view(app), "alerts": alerts }))
@@ -491,6 +491,26 @@ fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, p
             }
         }
         "/status" => (200, status(app)),
+        // The home's centre, as the phone chose it on its Home map.
+        "/role/set" => match crate::home::centre::set_role(app, body["role"].as_str().unwrap_or_default(), body["centre"].as_str().unwrap_or_default()) {
+            Ok(r) => (200, json!({ "role": r })),
+            Err(e) => (400, json!({ "error": e })),
+        },
+        // The home's groups: the whole list when `groups` is given, and one step on a group.
+        "/home/groups" => {
+            let done = match body.get("groups") {
+                Some(g) => serde_json::from_value::<Vec<crate::home::centre::Group>>(g.clone()).map_err(|_| "bad-request".to_string()).and_then(|g| crate::home::centre::set_groups(app, g)),
+                None => Ok(crate::home::centre::groups(app)),
+            };
+            match done {
+                Ok(g) => (200, json!({ "groups": g })),
+                Err(e) => (400, json!({ "error": e })),
+            }
+        }
+        "/home/group/act" => match crate::home::centre::act(app, body["id"].as_str().unwrap_or_default(), body["action"].as_str().unwrap_or_default(), &body) {
+            Ok(g) => (200, json!({ "groups": g, "home": crate::home::view(app) })),
+            Err(e) => (400, json!({ "error": e })),
+        },
         "/alerts" => {
             let after = body["after"].as_i64().unwrap_or(0);
             // A message reaches only the phone it was sent to.
@@ -715,6 +735,7 @@ fn status(app: &AppHandle) -> Value {
         "netTx": glance.net_tx,
         "busy": glance.busy,
         "protection": remote::protection(app),
+        "role": crate::home::centre::role(app),
         "lastAlert": last,
     })
 }

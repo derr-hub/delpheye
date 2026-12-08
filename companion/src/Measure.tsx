@@ -117,7 +117,7 @@ export function Measure() {
           <li>{L("Стань там, де хочеш перевірити зв'язок, — наприклад, у кімнаті, де Wi-Fi слабкий.", "Stand where you want to check the signal — say, in a room where Wi-Fi is weak.")}</li>
           <li>{L("Тримай телефон рівно перед собою, екраном угору, подалі від металу й великої техніки.", "Hold the phone level in front of you, screen up, away from metal and big appliances.")}</li>
           <li>{L("Натисни «Почати» й повільно, за пів хвилини, обернися на місці на повне коло.", "Press \u201cStart\u201d and slowly, over half a minute, turn a full circle on the spot.")}</li>
-          <li>{pc ? L(`Стрілку видно в DelphEye на ${pc.name}: Wi-Fi → Розширений → «Телефон».`, `The arrow shows in DelphEye on ${pc.name}: Wi-Fi → Advanced → \u201cPhone\u201d.`) : L("Під'єднай ПК з DelphEye, щоб побачити стрілку до роутера.", "Connect a PC with DelphEye to see the arrow to the router.")}</li>
+          <li>{pc ? L(`Стрілку видно в DelphEye на ${pc.name}: «Телефон» у лівій панелі.`, `The arrow shows in DelphEye on ${pc.name}: Wi-Fi → Advanced → \u201cPhone\u201d.`) : L("Під'єднай ПК з DelphEye, щоб побачити стрілку до роутера.", "Connect a PC with DelphEye to see the arrow to the router.")}</li>
         </ol>
         <button className="primary" onClick={start}>
           {L("Почати", "Start")}

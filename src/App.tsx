@@ -24,6 +24,7 @@ import { Monitoring } from "./pages/Monitoring";
 import { Processes } from "./pages/Processes";
 import { Network } from "./pages/Network";
 import { Report } from "./pages/Report";
+import { Phone } from "./pages/wifi/Phone";
 import { SlowdownPanel } from "./components/Slowdown";
 import { Feedback } from "./components/Feedback";
 import { Onboarding } from "./components/Onboarding";
@@ -90,6 +91,8 @@ function PageBody({ page }: { page: Page }) {
       return <Programs />;
     case "home":
       return <HomeNet />;
+    case "phone":
+      return <Phone />;
   }
 }
 

@@ -58,6 +58,7 @@ class Catch extends Component<{ children: ReactNode; onError: (e: Error) => void
 const PAGES: [string, () => Promise<Record<string, unknown>>, string][] = [
   ["Overview", () => import("./Overview"), "Overview"],
   ["Home", () => import("./HomeNet"), "HomeNet"],
+  ["Phone", () => import("./wifi/Phone"), "Phone"],
   ["Cleanup", () => import("./Cleanup"), "Cleanup"],
   ["Programs", () => import("./Programs"), "Programs"],
   ["Leftovers", () => import("./Leftovers"), "Leftovers"],

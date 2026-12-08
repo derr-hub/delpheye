@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Skeleton } from "./Skeleton";
 import { call, why, type Node } from "./nodes";
 import { mb } from "./words";
 import { L } from "./lang";
@@ -59,7 +60,7 @@ export function Procs({ node }: { node: Node }) {
       {open && (
         <>
           {!list ? (
-            <p className="muted">{L("Читаю…", "Reading…")}</p>
+            <Skeleton rows={4} />
           ) : (
             <ul className="busy">
               {list.slice(0, 25).map((p) => (

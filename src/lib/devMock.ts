@@ -11,6 +11,7 @@ export function installDevMock() {
   mockIPC(
     (cmd) => {
       if (cmd === "app_status") return { elevated: false, sandbox: true, version: "preview" };
+      if (cmd === "admin_status" || cmd === "admin_always_set") return { elevated: false, always: cmd === "admin_always_set" };
       if (cmd === "journal_list" || cmd === "disk_drives" || cmd === "quarantine_list") return [];
       if (cmd === "cleanup_scan") return { scanId: 1, elevated: false, sandbox: true, durationMs: 0, categories: [] };
       if (cmd === "system_info") {

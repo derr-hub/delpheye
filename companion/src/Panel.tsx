@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Skeleton } from "./Skeleton";
 import { bodyOf, refresh, titleOf, useHub } from "./hub";
 import { call, why, type Node } from "./nodes";
 import { Procs } from "./Procs";
@@ -113,7 +114,7 @@ export function Panel({ node }: { node: Node }) {
     }
   };
 
-  if (!s) return <section className="card"><p className="muted">{lost ? L("Комп'ютер не відповідає. DelphEye має бути запущений, а телефон — у тій самій домашній мережі.", "The computer does not answer. DelphEye must be running, and the phone on the same home network.") : L("Під'єднуюсь до комп'ютера…", "Connecting to the computer…")}</p></section>;
+  if (!s) return <section className="card">{lost ? <p className="muted">{L("Комп'ютер не відповідає. DelphEye має бути запущений, а телефон — у тій самій домашній мережі.", "The computer does not answer. DelphEye must be running, and the phone on the same home network.")}</p> : <Skeleton rows={5} />}</section>;
 
   const p = s.protection;
   const busyNow = (s.busy ?? []).filter((b) => b.cpu >= 1);

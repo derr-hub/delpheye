@@ -40,6 +40,14 @@ class WatchArgs {
     var nodes: String = "[]"
     var lang: String = "uk"
     var on: Boolean = true
+    /** Quiet hours, "22:00-07:00" (empty: none). */
+    var quiet: String = ""
+}
+
+@InvokeArg
+class WidgetArgs {
+    /** The home now, as the app sees it: {level, online, devices:[{name, kind, state, cpu, ram, temp}], alerts}. */
+    var picture: String = "{}"
 }
 
 @InvokeArg
@@ -210,7 +218,8 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     fun watch(invoke: Invoke) {
         val args = invoke.parseArgs(WatchArgs::class.java)
         val ctx = activity.applicationContext
-        ctx.getSharedPreferences(WatchService.PREFS, Context.MODE_PRIVATE).edit().putString("nodes", args.nodes).putString("lang", args.lang).putBoolean("on", args.on).apply()
+        ctx.getSharedPreferences(WatchService.PREFS, Context.MODE_PRIVATE).edit().putString("nodes", args.nodes).putString("lang", args.lang).putBoolean("on", args.on).putString("quiet", args.quiet).apply()
+        HomeWidget.updateAll(ctx)
         try {
             if (args.on) WatchService.start(ctx) else WatchService.stop(ctx)
             val ret = JSObject()
@@ -219,6 +228,18 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (e: Exception) {
             invoke.reject(e.toString())
         }
+    }
+
+    /** The app, while open, keeps the home-screen widgets current with what it sees. */
+    @Command
+    fun widget(invoke: Invoke) {
+        val args = invoke.parseArgs(WidgetArgs::class.java)
+        val ctx = activity.applicationContext
+        val p = HomeLink.prefs(ctx)
+        // The alerts the app knows join those the watch remembered.
+        p.edit().putString("picture", args.picture).apply()
+        HomeWidget.updateAll(ctx)
+        invoke.resolve(JSObject())
     }
 
     @Command

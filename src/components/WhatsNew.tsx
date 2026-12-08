@@ -7,6 +7,12 @@ import { go, useApp, type Page } from "../lib/app";
 
 /** What each release brings, newest first; texts live under whatsnew.<id>. */
 const RELEASES: Record<string, { id: string; icon: LucideIcon; page: Page | null }[]> = {
+  "0.11.0": [
+    { id: "homeCentre", icon: Building2, page: "home" },
+    { id: "homeGroups", icon: LayoutDashboard, page: "home" },
+    { id: "adminAlways", icon: ShieldCheck, page: null },
+    { id: "phonePage", icon: Smartphone, page: "phone" },
+  ],
   "0.10.0": [
     { id: "secureLink", icon: ShieldCheck, page: "home" },
     { id: "newSidebar", icon: LayoutDashboard, page: null },
@@ -28,7 +34,7 @@ const RELEASES: Record<string, { id: string; icon: LucideIcon; page: Page | null
     { id: "topThree", icon: Sparkles, page: "overview" },
     { id: "eyeActs", icon: Eye, page: "overview" },
     { id: "effects", icon: Activity, page: "journal" },
-    { id: "phoneOneQr", icon: Smartphone, page: "wifi" },
+    { id: "phoneOneQr", icon: Smartphone, page: "phone" },
     { id: "oneScheduler", icon: LayoutDashboard, page: "modules" },
   ],
   "0.7.0": [
@@ -82,7 +88,7 @@ const RELEASES: Record<string, { id: string; icon: LucideIcon; page: Page | null
     { id: "single", icon: AppWindow, page: null },
   ],
   "0.4.0": [
-    { id: "phone", icon: Smartphone, page: "wifi" },
+    { id: "phone", icon: Smartphone, page: "phone" },
     { id: "shield", icon: ShieldCheck, page: "security" },
     { id: "overlay", icon: Sparkles, page: "watcher" },
     { id: "health", icon: Activity, page: "monitoring" },

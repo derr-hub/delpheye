@@ -126,6 +126,19 @@ pub(crate) fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
     if !settings.enabled || settings.off.iter().any(|k| k == kind) {
         return;
     }
+    // The home's centre tells about the network; a quiet group's devices go to the history without a word.
+    let mut values = values;
+    let quiet = match crate::home::centre::hush(app, kind, &values) {
+        crate::home::centre::Hush::Defer => {
+            crate::errlog::write("watcher", &format!("alert {kind} left to the home's centre"));
+            return;
+        }
+        crate::home::centre::Hush::Quiet => {
+            values["quiet"] = json!(true);
+            true
+        }
+        crate::home::centre::Hush::Tell => false,
+    };
     // The same alert again within a minute is not shown or stored again: whatever goes wrong upstream, the
     // island and the notifications never turn into a stream.
     {
@@ -149,6 +162,10 @@ pub(crate) fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
             Ok(db.last_insert_rowid())
         })
         .unwrap_or(-1);
+    if quiet {
+        let _ = app.emit("watcher:alert", id);
+        return;
+    }
     // During a game an alert that can wait stays in the history and is told in one line afterwards.
     if crate::gamemode::hold(kind, level) {
         crate::errlog::write("watcher", &format!("alert {kind} held for game mode"));
@@ -181,7 +198,7 @@ pub fn alerts_after(app: &AppHandle, after: i64, limit: u32) -> Vec<Value> {
             // Both languages, so the phone shows its own; and which event, for the Eye and the phone.
             let (title_uk, body_uk) = text::render("uk", &kind, &values);
             let (title_en, body_en) = text::render("en", &kind, &values);
-            json!({ "id": id, "at": at, "kind": kind, "level": level, "title": title, "body": body, "titleUk": title_uk, "bodyUk": body_uk, "titleEn": title_en, "bodyEn": body_en, "event": values["event"], "to": values["to"], "from": values["from"] })
+            json!({ "id": id, "at": at, "kind": kind, "level": level, "title": title, "body": body, "titleUk": title_uk, "bodyUk": body_uk, "titleEn": title_en, "bodyEn": body_en, "event": values["event"], "to": values["to"], "from": values["from"], "quiet": values["quiet"].as_bool().unwrap_or(false) })
         })
         .collect()
 }

@@ -124,6 +124,21 @@ async fn watch_state(app: tauri::AppHandle) -> Result<Value, String> {
     }
 }
 
+/// The home-screen widgets: the app hands them the picture it sees while it is open.
+#[tauri::command]
+async fn widget(app: tauri::AppHandle, picture: Value) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("widget", serde_json::json!({ "picture": picture.to_string() })).map(|_| ()).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, picture);
+        Ok(())
+    }
+}
+
 /// One request to DelphEye on the computer, only to home-network addresses. On Android it goes through
 /// the Wi-Fi plugin, which pins it to the Wi-Fi network; elsewhere (and as a fallback) plain sockets.
 async fn raw(app: &tauri::AppHandle, url: String, body: Option<Value>, timeout: u64) -> Result<Value, String> {
@@ -304,7 +319,7 @@ pub fn run() {
         .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(wifi_plugin())
-        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint])
+        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint, widget])
         .run(tauri::generate_context!())
         .expect("error while running DelphEye Companion");
 }

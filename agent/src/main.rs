@@ -46,6 +46,10 @@ struct Saved {
     boot_id: String,
     alerts: Vec<Value>,
     next_id: i64,
+    /// The home's centre (0.11): "member" leaves the network's alerts to the centre; anything else (and never
+    /// told) watches the network for the home, as before.
+    role: String,
+    centre: String,
 }
 
 fn dir() -> PathBuf {
@@ -136,6 +140,7 @@ impl Agent {
         json!({
             "kind": "linux",
             "name": host_name(),
+            "role": { "role": if s.role == "member" { "member" } else { "centre" }, "centre": s.centre },
             "os": probe::read("/etc/os-release").and_then(|r| probe::os_name(&r)),
             "kernel": probe::read("/proc/sys/kernel/osrelease").map(|k| k.trim().to_string()),
             "version": VERSION,
@@ -274,6 +279,20 @@ fn handle(a: &Agent, mut stream: TcpStream, peer: SocketAddr) {
         }
         ("POST", _) if !paired(a, &body) => respond(&mut stream, 401, &json!({ "error": "not-paired" })),
         ("POST", "/status") => respond(&mut stream, 200, &a.status()),
+        // The phone's Home map chose the home's centre: this server is it, or a member.
+        ("POST", "/role/set") => {
+            let role = body["role"].as_str().unwrap_or_default();
+            if role != "centre" && role != "member" {
+                respond(&mut stream, 400, &json!({ "error": "bad-role" }));
+            } else {
+                let mut s = a.saved.lock().unwrap();
+                s.role = role.to_string();
+                s.centre = body["centre"].as_str().unwrap_or_default().chars().take(60).collect();
+                store(&s);
+                println!("role: {role}");
+                respond(&mut stream, 200, &json!({ "role": { "role": role, "centre": s.centre } }));
+            }
+        }
         ("POST", "/alerts") => {
             let after = body["after"].as_i64().unwrap_or(0);
             let s = a.saved.lock().unwrap();
@@ -431,7 +450,11 @@ fn watch(a: &Agent, l: &mut Look) {
         }
     }
 
-    // The network: the router, the internet, every minute; who is on it, every five.
+    // The network: the router, the internet, every minute; who is on it, every five. A member leaves it to
+    // the home's centre, so the family is told once.
+    if a.saved.lock().unwrap().role == "member" {
+        return;
+    }
     let Some(gw) = probe::read("/proc/net/route").and_then(|r| lan::gateway(&r)) else { return };
     let t = now();
     if lan::answers(gw, &[53, 80, 443]) {

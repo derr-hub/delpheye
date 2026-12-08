@@ -1,8 +1,10 @@
-import { bodyOf, forecastText, forecastTitle, isNew, mainPc, titleOf, useHub, verdict, type Alert } from "./hub";
+import { bodyOf, forecastText, forecastTitle, isNew, mainPc, presenceList, snapshotAt, titleOf, useHub, verdict, type Alert } from "./hub";
+import { Skeleton } from "./Skeleton";
+import { PulseLegend, PulseRing } from "./PulseRing";
 import { Icon } from "./icons";
 import type { Node } from "./nodes";
 import { unsorted } from "./NetworkView";
-import { ago, grouped, times } from "./words";
+import { ago, clock, grouped, times } from "./words";
 import { L } from "./lang";
 
 export type Tab = "home" | "devices" | "network" | "chats";
@@ -35,7 +37,15 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
 
   return (
     <div className="screen">
+      {snapshotAt > 0 && (
+        <p className="state snapshot" data-testid="snapshot">
+          🕓 {L(`Знімок від ${clock(snapshotAt / 1000)}. Пристрої поки не відповідають — може, ти не вдома.`, `A picture from ${clock(snapshotAt / 1000)}. The devices are not answering yet — maybe you are away.`)}
+        </p>
+      )}
       <section className={`card hero ${v.level}`} data-testid="home-verdict">
+        <div className="hero-top">
+          <PulseRing />
+          <div className="hero-words">
         <p className="greet">{greet()}</p>
         <h2>{v.level === "alarm" ? L("Тривога вдома", "Alarm at home") : v.level === "check" ? L("Є що перевірити", "Something to check") : L("Удома спокійно", "All calm at home")}</h2>
         <p className="muted small">
@@ -47,6 +57,21 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
                 : v.risky[0] && titleOf(v.risky[0])
               : L("Жодних загроз і збоїв за останні години.", "No threats or failures in the last hours.")}
         </p>
+          </div>
+        </div>
+        <PulseLegend />
+        {presenceList().length > 0 && (
+          <p className="presence" data-testid="presence">
+            {L("Вдома:", "Home:")}{" "}
+            {presenceList().map((p, i) => (
+              <span key={p.name} className={p.home ? "in" : "out"}>
+                {i ? ", " : ""}
+                {p.name}
+                {p.home ? "" : L(" (не вдома)", " (away)")}
+              </span>
+            ))}
+          </p>
+        )}
         <div className="quick">
           <button onClick={() => chat("eye")}>
             <Icon name="eye" />
@@ -106,8 +131,10 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
             {fresh > 0 ? <span className="warn"> · {L("нових за добу", "new today")}: {fresh}</span> : null}
             {todo > 0 ? <span className="muted"> · {L("не розібрано", "unsorted")}: {todo}</span> : null}
           </p>
+        ) : pc ? (
+          <Skeleton rows={2} />
         ) : (
-          <p className="muted">{pc ? L("Дивлюся, хто в мережі…", "Looking at who is on the network…") : L("Мережу бачить ПК з DelphEye — під'єднай його.", "A PC with DelphEye sees the network — connect it.")}</p>
+          <p className="muted">{L("Мережу бачить ПК з DelphEye — під'єднай його.", "A PC with DelphEye sees the network — connect it.")}</p>
         )}
       </section>
 

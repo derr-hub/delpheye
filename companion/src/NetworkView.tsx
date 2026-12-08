@@ -1,5 +1,7 @@
-import { useMemo, useState } from "react";
-import { isNew, mainPc, refreshHome, useHub, type Device } from "./hub";
+import { useMemo, useRef, useState } from "react";
+import { isNew, mainPc, refreshHome, saveGroups, useHub, type Device } from "./hub";
+import { Groups } from "./Groups";
+import { Skeleton } from "./Skeleton";
 import { Icon, KIND_ICON } from "./icons";
 import { Measure } from "./Measure";
 import { call, why } from "./nodes";
@@ -103,7 +105,62 @@ export function NetworkView() {
   const [said, setSaid] = useState<string | null>(null);
   const [compass, setCompass] = useState(false);
   const [sorting, setSorting] = useState(false);
+  // Gestures on a row: swipe left for whose it is, hold for "into a group".
+  const [swiped, setSwiped] = useState<string | null>(null);
+  const [grouping, setGrouping] = useState<string | null>(null);
+  const [slide, setSlide] = useState<{ mac: string; dx: number } | null>(null);
+  const held = useRef(false);
   const h = s.home;
+
+  const gestures = (d: Device) => {
+    if (d.thisPc || !pc) return {};
+    return {
+      onPointerDown: (e: React.PointerEvent) => {
+        const start = { x: e.clientX, y: e.clientY };
+        held.current = false;
+        let moved = false;
+        const timer = window.setTimeout(() => {
+          if (moved) return;
+          held.current = true;
+          setGrouping(d.mac);
+          navigator.vibrate?.(15);
+        }, 550);
+        const move = (ev: PointerEvent) => {
+          const dx = ev.clientX - start.x;
+          const dy = ev.clientY - start.y;
+          if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+            moved = true;
+            window.clearTimeout(timer);
+          }
+          // A sideways move only: scrolling up and down stays scrolling.
+          if (Math.abs(dx) > Math.abs(dy) && dx < 0) setSlide({ mac: d.mac, dx: Math.max(-110, dx) });
+        };
+        const up = (ev: PointerEvent) => {
+          window.clearTimeout(timer);
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+          window.removeEventListener("pointercancel", up);
+          setSlide(null);
+          if (ev.clientX - start.x < -56 && Math.abs(ev.clientY - start.y) < 40) {
+            held.current = true;
+            setSwiped((m) => (m === d.mac ? null : d.mac));
+          }
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+        window.addEventListener("pointercancel", up);
+      },
+    };
+  };
+  const intoGroup = async (d: Device, id: string | null) => {
+    const list = (h?.groups ?? []).map((g) => ({ ...g, macs: g.macs.filter((m) => m !== d.mac.toUpperCase()).concat(g.id === id ? [d.mac.toUpperCase()] : []) }));
+    try {
+      await saveGroups(list);
+      setGrouping(null);
+    } catch (e) {
+      setSaid(why(e));
+    }
+  };
 
   const mark = async (d: Device, p: Record<string, unknown>) => {
     if (!pc) return;
@@ -162,10 +219,16 @@ export function NetworkView() {
     const fresh = isNew(d, h);
     const guestLeft = d.trust === "guest" && d.guestUntil ? Math.ceil((d.guestUntil - Date.now() / 1000) / 86400) : null;
     return (
-      <li key={d.mac} className={`${d.online ? "" : "off"} ${open ? "picked" : ""}`}>
+      <li key={d.mac} className={`${d.online ? "" : "off"} ${open ? "picked" : ""}`} {...gestures(d)}>
         <button
           className="dev"
+          style={slide?.mac === d.mac ? { transform: `translateX(${slide.dx}px)`, transition: "none" } : undefined}
           onClick={() => {
+            // The end of a swipe or a hold is not a tap.
+            if (held.current) {
+              held.current = false;
+              return;
+            }
             setPicked(open ? null : d.mac);
             setName(d.name);
             setSaid(null);
@@ -186,6 +249,40 @@ export function NetworkView() {
           {d.trust === "stranger" ? <span className="badge risk">{L("чуже", "stranger")}</span> : fresh ? <span className="badge">{L("новий", "new")}</span> : <span />}
           <i className={d.online ? "dot on" : "dot"} />
         </button>
+        {swiped === d.mac && !open && (
+          <div className="swipe-acts" data-testid={`swipe-${d.mac}`}>
+            {trustKinds().map((t) => (
+              <button
+                key={t.id}
+                className={`${t.id} ${d.trust === t.id ? "on" : ""}`}
+                onClick={() => {
+                  setSwiped(null);
+                  void mark(d, { trust: d.trust === t.id ? "" : t.id, days: t.id === "guest" ? 3 : undefined });
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {grouping === d.mac && (
+          <div className="swipe-acts groups" data-testid={`group-pick-${d.mac}`}>
+            {(h?.groups ?? []).length === 0 ? (
+              <small className="muted">{L("Груп ще немає — створи нижче, у «Групах пристроїв».", "No groups yet — make one below, in Device groups.")}</small>
+            ) : (
+              (h?.groups ?? []).map((g) => {
+                const inside = g.macs.includes(d.mac.toUpperCase());
+                return (
+                  <button key={g.id} className={inside ? "on" : ""} onClick={() => void intoGroup(d, inside ? null : g.id)}>
+                    {inside ? "✓ " : ""}
+                    {g.name}
+                  </button>
+                );
+              })
+            )}
+            <button onClick={() => setGrouping(null)}>{L("Закрити", "Close")}</button>
+          </div>
+        )}
         {open && (
           <div className="sheet">
             <p className="muted small">
@@ -267,7 +364,11 @@ export function NetworkView() {
           <span className="muted small">{h ? `${all.filter((d) => d.online).length} ${L("на зв'язку", "online")}` : ""}</span>
         </div>
         {!h ? (
-          <p className="muted">{pc ? L("Дивлюся…", "Looking…") : L("Мережу бачить ПК з DelphEye або сервер з агентом — під'єднай хоча б один.", "A PC with DelphEye or a server with the agent sees the network — connect at least one.")}</p>
+          pc ? (
+            <Skeleton rows={4} avatar />
+          ) : (
+            <p className="muted">{L("Мережу бачить ПК з DelphEye або сервер з агентом — під'єднай хоча б один.", "A PC with DelphEye or a server with the agent sees the network — connect at least one.")}</p>
+          )
         ) : (
           groups
             .filter(([, l]) => l.length)
@@ -279,6 +380,8 @@ export function NetworkView() {
             ))
         )}
       </section>
+
+      <Groups />
 
       {h && pc && (
         <section className="card">

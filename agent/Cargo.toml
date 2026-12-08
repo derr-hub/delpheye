@@ -1,6 +1,6 @@
 [package]
 name = "delpheye-agent"
-version = "0.1.0"
+version = "0.11.0"
 edition = "2024"
 description = "DelphEye agent for Linux servers: the server's state, alerts and a watch over the home network, for the DelphEye phone app"
 publish = false
