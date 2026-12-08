@@ -1,6 +1,6 @@
 //! Talks to a running DelphEye as a phone would, to check the secure link end to end:
 //!
-//!     cargo run --example probe -- 192.168.1.10:47811 123456 [qr-key]
+//!     cargo run --example probe -- 192.168.1.10:47811 123456 [qr-key|-] [agent]
 //!
 //! Learns the PC's key with the code (SPAKE2) and compares it with the QR's, pairs over the link, asks for the
 //! status, plays the same request again (must be refused), and asks in the open with no token (refused).
@@ -35,7 +35,7 @@ fn main() {
     let (st, answer) = post(at, "/v1/pake", &wire);
     let pc = client.finish(&answer).unwrap_or_else(|e| panic!("pake {st}: {e} {answer}"));
     println!("pake: PC key {} ({})", link::b64(&pc), link::fingerprint(&pc));
-    if let Some(qr) = args.get(3) {
+    if let Some(qr) = args.get(3).filter(|q| *q != "-") {
         assert_eq!(&link::b64(&pc), qr, "the key from the code must be the QR's");
         println!("pake: same key as the QR code");
     }
@@ -57,13 +57,16 @@ fn main() {
     let st = st.expect("status").1;
     assert_eq!(st["role"]["role"], "member");
     println!("status says: {}", st["role"]);
-    let (_, g) = ask("/home/groups", json!({ "groups": [{ "id": "", "name": "  Probe group ", "macs": ["aa:bb:cc:dd:ee:ff"], "quiet": true }] }));
-    let g = g.expect("groups").1;
-    assert_eq!(g["groups"][0]["name"], "Probe group");
-    println!("groups: {}", g["groups"]);
-    let (_, q) = ask("/home/group/act", json!({ "id": g["groups"][0]["id"], "action": "quiet", "on": false }));
-    assert_eq!(q.expect("act").1["groups"][0]["quiet"], false);
-    let _ = ask("/home/groups", json!({ "groups": [] }));
+    // Groups live on a PC; a Linux server (".. agent") has none.
+    if args.get(4).map(String::as_str) != Some("agent") {
+        let (_, g) = ask("/home/groups", json!({ "groups": [{ "id": "", "name": "  Probe group ", "macs": ["aa:bb:cc:dd:ee:ff"], "quiet": true }] }));
+        let g = g.expect("groups").1;
+        assert_eq!(g["groups"][0]["name"], "Probe group");
+        println!("groups: {}", g["groups"]);
+        let (_, q) = ask("/home/group/act", json!({ "id": g["groups"][0]["id"], "action": "quiet", "on": false }));
+        assert_eq!(q.expect("act").1["groups"][0]["quiet"], false);
+        let _ = ask("/home/groups", json!({ "groups": [] }));
+    }
     let _ = ask("/role/set", json!({ "role": "centre", "centre": "" }));
     let (_, again) = post(at, "/v1/link", &wire);
     println!("same request again: {again}");

@@ -50,6 +50,14 @@ struct Saved {
     /// told) watches the network for the home, as before.
     role: String,
     centre: String,
+    /// This server's own static key on the secure link (base64 private half), made once.
+    link_key: String,
+    /// Phones paired over the secure link: (their public key, their name).
+    phones: Vec<(String, String)>,
+    /// The home's centre, introduced by the phone: (its public key) — it may read this server's state.
+    centre_key: String,
+    /// When the phone last set the role (0: never told).
+    role_at: i64,
 }
 
 fn dir() -> PathBuf {
@@ -110,6 +118,9 @@ fn uk() -> bool {
 struct Agent {
     saved: Mutex<Saved>,
     wrong: Mutex<u32>,
+    /// Requests over the link seen lately (none may come twice), and code pairings tried with this code.
+    replay: Mutex<link::Replay>,
+    pake_tries: Mutex<u32>,
     cpu: Mutex<(u64, u64, f64)>,
     net: Mutex<(u64, u64, Instant, u64, u64)>,
 }
@@ -140,7 +151,8 @@ impl Agent {
         json!({
             "kind": "linux",
             "name": host_name(),
-            "role": { "role": if s.role == "member" { "member" } else { "centre" }, "centre": s.centre },
+            "role": { "role": if s.role == "member" { "member" } else { "centre" }, "centre": s.centre, "at": s.role_at },
+            "power": "active",
             "os": probe::read("/etc/os-release").and_then(|r| probe::os_name(&r)),
             "kernel": probe::read("/proc/sys/kernel/osrelease").map(|k| k.trim().to_string()),
             "version": VERSION,
@@ -209,9 +221,69 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String, Value)> {
     Some((method, path, serde_json::from_slice(&body).unwrap_or(Value::Null)))
 }
 
+/// A request in the open with the token: only from a phone paired before 0.12, and only while no phone is on
+/// the secure link (once one is, a token that travelled in the open proves nothing).
 fn paired(a: &Agent, body: &Value) -> bool {
     let s = a.saved.lock().unwrap();
-    s.token.is_some() && s.token.as_deref() == body["token"].as_str()
+    s.phones.is_empty() && s.token.is_some() && s.token.as_deref() == body["token"].as_str()
+}
+
+fn keys(a: &Agent) -> link::Keys {
+    link::Keys::from_private(&link::unb64(&a.saved.lock().unwrap().link_key).unwrap_or_default()).unwrap_or_else(|_| link::Keys::new())
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// A request over the secure link: a phone paired over it (everything), a phone pairing (with the code), or
+/// the home's centre reading this server (its state and alerts only).
+fn link_request(a: &Agent, wire: &Value) -> Value {
+    let me = keys(a);
+    let inc = match link::receive(&me, wire, &mut a.replay.lock().unwrap(), now_ms()) {
+        Ok(i) => i,
+        Err(e) if e == "version" => return link::version_error(),
+        Err(e) => return json!({ "error": e }),
+    };
+    let key = link::b64(&inc.peer);
+    let (phone, centre) = {
+        let s = a.saved.lock().unwrap();
+        (s.phones.iter().any(|(k, _)| *k == key), !s.centre_key.is_empty() && s.centre_key == key)
+    };
+    let (status, answer) = if inc.path == "/pair" {
+        let mut s = a.saved.lock().unwrap();
+        let code = inc.body["code"].as_str().unwrap_or_default();
+        if code.is_empty() {
+            (401, json!({ "error": "need-code" }))
+        } else if s.code.is_empty() || code != s.code {
+            let mut w = a.wrong.lock().unwrap();
+            *w += 1;
+            if *w >= 5 {
+                s.code = new_code();
+                store(&s);
+                *w = 0;
+                println!("too many wrong codes; the new pairing code is {}", s.code);
+            }
+            (401, json!({ "error": "wrong-code" }))
+        } else {
+            let device: String = inc.body["device"].as_str().unwrap_or("Android").chars().take(60).collect();
+            s.phones.retain(|(k, d)| *k != key && *d != device);
+            s.phones.push((key.clone(), device.clone()));
+            s.phones.truncate(8);
+            store(&s);
+            *a.wrong.lock().unwrap() = 0;
+            *a.pake_tries.lock().unwrap() = 0;
+            println!("paired over the secure link with {device}");
+            (200, json!({ "name": host_name(), "fingerprint": link::fingerprint(&me.public) }))
+        }
+    } else if phone {
+        api(a, &inc.path, &inc.body)
+    } else if centre && matches!(inc.path.as_str(), "/status" | "/alerts") {
+        api(a, &inc.path, &inc.body)
+    } else {
+        (401, json!({ "error": "not-paired" }))
+    };
+    inc.reply(status, &answer).unwrap_or_else(|e| json!({ "error": e }))
 }
 
 fn act(a: &Agent, body: &Value) -> Result<(), &'static str> {
@@ -251,7 +323,8 @@ fn handle(a: &Agent, mut stream: TcpStream, peer: SocketAddr) {
         return;
     };
     match (method.as_str(), path.as_str()) {
-        ("GET", "/hello") => respond(&mut stream, 200, &json!({ "app": "delpheye-agent", "kind": "linux", "name": host_name(), "version": VERSION })),
+        ("GET", "/hello") => respond(&mut stream, 200, &json!({ "app": "delpheye-agent", "kind": "linux", "name": host_name(), "version": VERSION, "link": link::SPEAKS })),
+        ("POST", "/pair") if !a.saved.lock().unwrap().phones.is_empty() => respond(&mut stream, 400, &json!({ "error": "update-app" })),
         ("POST", "/pair") => {
             let mut s = a.saved.lock().unwrap();
             let code = body["code"].as_str().unwrap_or_default();
@@ -277,33 +350,88 @@ fn handle(a: &Agent, mut stream: TcpStream, peer: SocketAddr) {
                 respond(&mut stream, 401, &json!({ "error": "wrong-code" }));
             }
         }
-        ("POST", _) if !paired(a, &body) => respond(&mut stream, 401, &json!({ "error": "not-paired" })),
-        ("POST", "/status") => respond(&mut stream, 200, &a.status()),
-        // The phone's Home map chose the home's centre: this server is it, or a member.
-        ("POST", "/role/set") => {
-            let role = body["role"].as_str().unwrap_or_default();
-            if role != "centre" && role != "member" {
-                respond(&mut stream, 400, &json!({ "error": "bad-role" }));
-            } else {
+        ("POST", "/v1/link") => {
+            let answer = link_request(a, &body);
+            respond(&mut stream, if answer.get("error").is_some() { 400 } else { 200 }, &answer);
+        }
+        // Pairing with the code alone: SPAKE2 hands the phone this server's key, which only the code opens.
+        ("POST", "/v1/pake") => {
+            let code = a.saved.lock().unwrap().code.clone();
+            let mut tries = a.pake_tries.lock().unwrap();
+            *tries += 1;
+            if *tries > 5 {
                 let mut s = a.saved.lock().unwrap();
-                s.role = role.to_string();
-                s.centre = body["centre"].as_str().unwrap_or_default().chars().take(60).collect();
+                s.code = new_code();
                 store(&s);
-                println!("role: {role}");
-                respond(&mut stream, 200, &json!({ "role": { "role": role, "centre": s.centre } }));
+                *tries = 0;
+                println!("too many pairing tries; the new pairing code is {}", s.code);
+                respond(&mut stream, 401, &json!({ "error": "wrong-code" }));
+            } else {
+                match link::pake_answer(&code, &body, &keys(a).public) {
+                    Ok(v) => respond(&mut stream, 200, &v),
+                    Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
+                }
             }
         }
-        ("POST", "/alerts") => {
+        // A phone paired before 0.12 moves to the secure link once, with its token.
+        ("POST", "/v1/upgrade") => {
+            let mut s = a.saved.lock().unwrap();
+            let key = body["key"].as_str().unwrap_or_default().to_string();
+            if s.token.is_none() || s.token.as_deref() != body["token"].as_str() {
+                respond(&mut stream, 401, &json!({ "error": "not-paired" }));
+            } else if link::unb64(&key).map(|k| k.len() != 32).unwrap_or(true) {
+                respond(&mut stream, 400, &json!({ "error": "bad-key" }));
+            } else {
+                let device = s.device.clone().unwrap_or_else(|| "Android".into());
+                s.phones.retain(|(k, _)| *k != key);
+                s.phones.push((key, device));
+                store(&s);
+                drop(s);
+                println!("a phone moved to the secure link");
+                respond(&mut stream, 200, &json!({ "v": link::VERSION, "key": link::b64(&keys(a).public) }));
+            }
+        }
+        ("POST", p) if p != "/pair" => {
+            let (st, v) = if paired(a, &body) { api(a, p, &body) } else { (401, json!({ "error": if a.saved.lock().unwrap().phones.is_empty() { "not-paired" } else { "use-link" } })) };
+            respond(&mut stream, st, &v);
+        }
+        _ => respond(&mut stream, 404, &json!({ "error": "not-found" })),
+    }
+}
+
+/// What a paired phone may ask (in the open before 0.12, over the secure link since), and the answer.
+fn api(a: &Agent, path: &str, body: &Value) -> (u16, Value) {
+    match path {
+        "/status" => (200, a.status()),
+        // The phone's Home map chose the home's centre: this server is it, or a member.
+        "/role/set" => {
+            let role = body["role"].as_str().unwrap_or_default();
+            if role != "centre" && role != "member" {
+                (400, json!({ "error": "bad-role" }))
+            } else {
+                let me = link::b64(&keys(a).public);
+                let mut s = a.saved.lock().unwrap();
+                s.role = role.to_string();
+                s.role_at = now();
+                s.centre = body["centre"].as_str().unwrap_or_default().chars().take(60).collect();
+                // The phone introduces the home's centre: it may read this server's state and alerts.
+                s.centre_key = body["peers"].as_array().and_then(|l| l.iter().find(|p| p["role"] == "centre")).and_then(|p| p["key"].as_str()).unwrap_or_default().to_string();
+                store(&s);
+                println!("role: {role}");
+                (200, json!({ "role": { "role": role, "centre": s.centre, "at": s.role_at }, "key": me }))
+            }
+        }
+        "/alerts" => {
             let after = body["after"].as_i64().unwrap_or(0);
             let s = a.saved.lock().unwrap();
             let list: Vec<&Value> = s.alerts.iter().filter(|x| x["id"].as_i64().unwrap_or(0) > after).take(20).collect();
-            respond(&mut stream, 200, &json!({ "alerts": list }));
+            (200, json!({ "alerts": list }))
         }
-        ("POST", "/procs") => {
+        "/procs" => {
             let list = probe::run("ps", &["-eo", "pid=,comm=,pcpu=,rss=", "--sort=-pcpu"]).map(|p| probe::procs(&p)).unwrap_or_default();
-            respond(&mut stream, 200, &json!({ "procs": list.into_iter().take(40).map(|p| json!({ "pid": p.pid, "name": p.name, "cpu": p.cpu, "memory": p.memory })).collect::<Vec<_>>() }));
+            (200, json!({ "procs": list.into_iter().take(40).map(|p| json!({ "pid": p.pid, "name": p.name, "cpu": p.cpu, "memory": p.memory })).collect::<Vec<_>>() }))
         }
-        ("POST", "/home") => {
+        "/home" => {
             let s = a.saved.lock().unwrap();
             let table = probe::read("/proc/net/arp").map(|t| lan::arp(&t)).unwrap_or_default();
             let gw = probe::read("/proc/net/route").and_then(|r| lan::gateway(&r));
@@ -311,13 +439,13 @@ fn handle(a: &Agent, mut stream: TcpStream, peer: SocketAddr) {
                 .iter()
                 .map(|n| json!({ "ip": n.ip.to_string(), "mac": n.mac, "gateway": Some(n.ip) == gw, "online": true, "firstSeen": s.first_seen.iter().find(|f| f.0 == n.mac).map(|f| f.1).unwrap_or(0) }))
                 .collect();
-            respond(&mut stream, 200, &json!({ "home": { "devices": devices, "gateway": gw.map(|g| g.to_string()) } }));
+            (200, json!({ "home": { "devices": devices, "gateway": gw.map(|g| g.to_string()) } }))
         }
-        ("POST", "/act") => match act(a, &body) {
-            Ok(()) => respond(&mut stream, 200, &json!({ "status": a.status() })),
-            Err(e) => respond(&mut stream, 400, &json!({ "error": e })),
+        "/act" => match act(a, &body) {
+            Ok(()) => (200, json!({ "status": a.status() })),
+            Err(e) => (400, json!({ "error": e })),
         },
-        _ => respond(&mut stream, 404, &json!({ "error": "not-found" })),
+        _ => (404, json!({ "error": "not-found" })),
     }
 }
 
@@ -545,7 +673,11 @@ fn main() {
     if saved.token.is_none() {
         println!("Pairing code for the DelphEye phone app: {}", saved.code);
     }
-    let agent = Arc::new(Agent { saved: Mutex::new(saved), wrong: Mutex::new(0), cpu: Mutex::new((0, 0, 0.0)), net: Mutex::new((0, 0, Instant::now(), 0, 0)) });
+    if saved.link_key.is_empty() {
+        saved.link_key = link::b64(&link::Keys::new().private);
+        store(&saved);
+    }
+    let agent = Arc::new(Agent { saved: Mutex::new(saved), wrong: Mutex::new(0), replay: Mutex::new(link::Replay::default()), pake_tries: Mutex::new(0), cpu: Mutex::new((0, 0, 0.0)), net: Mutex::new((0, 0, Instant::now(), 0, 0)) });
     {
         let a = agent.clone();
         std::thread::spawn(move || {

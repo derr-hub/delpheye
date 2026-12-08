@@ -254,6 +254,39 @@ pub fn watch_clients(session: &mut Option<(String, String)>) -> Result<Vec<asus:
     Ok(clients)
 }
 
+/// Takes several devices off the router's Wi-Fi (or lets them back) at once, with the saved login — for the
+/// home's groups ("Kids' room off at 22:00"). ASUS only, where it was tried; through the MAC filter, so it
+/// covers Wi-Fi, not a cable.
+pub fn block_macs(macs: &[String], block: bool) -> Result<(), String> {
+    let host = host().ok_or("unreachable")?;
+    let (vendor, _) = vendor_at(&host);
+    if vendor != "asus" {
+        return Err("unsupported".into());
+    }
+    let (user, password) = vault::load(&host).ok_or("no-saved")?;
+    let token = asus::login(&host, &user, &password).map_err(|e| match e {
+        asus::LoginError::Wrong => "wrong".to_string(),
+        _ => "unreachable".to_string(),
+    })?;
+    let keys: String = (0..3).flat_map(|u| [format!("nvram_get(wl{u}_ssid)"), format!("nvram_get(wl{u}_macmode)"), format!("nvram_get(wl{u}_maclist_x)")]).collect::<Vec<_>>().join(";");
+    let mut nv = asus::hook(&host, &token, &keys)?;
+    let mut values: Vec<(String, String)> = Vec::new();
+    for m in macs {
+        // Each device on top of the ones before: the filter list grows (or shrinks) one by one.
+        for (k, v) in asus::mac_filter(&nv, m, block).ok_or("filter-unsafe")? {
+            nv[k.as_str()] = serde_json::Value::String(v.clone());
+            values.retain(|(x, _)| *x != k);
+            values.push((k, v));
+        }
+    }
+    if values.is_empty() {
+        return Ok(());
+    }
+    asus::apply(&host, &token, &values, "restart_wireless")?;
+    crate::errlog::write("router", &format!("{} {} device(s) for a group", if block { "blocked" } else { "let back" }, macs.len()));
+    Ok(())
+}
+
 pub fn has_saved_login() -> bool {
     host().is_some_and(|h| vault::exists(&h))
 }

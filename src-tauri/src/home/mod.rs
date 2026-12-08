@@ -308,6 +308,7 @@ pub fn start(app: &AppHandle) {
     crate::scheduler::add("home.scan", s(45), s(300), false, scan);
     crate::scheduler::add("home.guard", s(70), s(60), false, minute);
     crate::scheduler::add("home.doors", s(120), s(600), false, doors);
+    crate::scheduler::add("home.pause", s(90), s(60), false, centre::keep_pauses);
     crate::scheduler::add("home.forecast", s(300), s(6 * 3600), false, forecast::tell);
 }
 

@@ -1,0 +1,1 @@
+C:\Users\danii\OneDrive\Desktop\OS\ optimization\agent\target\debug\delpheye-agent.exe: C:\Users\danii\OneDrive\Desktop\OS\ optimization\agent\src\lan.rs C:\Users\danii\OneDrive\Desktop\OS\ optimization\agent\src\main.rs C:\Users\danii\OneDrive\Desktop\OS\ optimization\agent\src\probe.rs C:\Users\danii\OneDrive\Desktop\OS\ optimization\link\src\lib.rs

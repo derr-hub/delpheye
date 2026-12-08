@@ -98,6 +98,20 @@ export function Groups() {
                 <button disabled={busy || !members.length} onClick={() => run(() => groupAct(g.id, "watch", { on: true }), L(`Стежу за «${g.name}»: скажу, якщо щось зникне на 3 хв.`, `Watching "${g.name}": I will say if anything is gone for 3 min.`))}>
                   {L("Стежити", "Watch")}
                 </button>
+                <button
+                  className={g.wifiOff ? "on" : ""}
+                  disabled={busy || !members.length}
+                  onClick={() => run(() => groupAct(g.id, "wifi", { on: !!g.wifiOff }), g.wifiOff ? L(`«${g.name}» знову в Wi-Fi.`, `"${g.name}" is back on Wi-Fi.`) : L(`«${g.name}» відключено від Wi-Fi роутера.`, `"${g.name}" is off the router's Wi-Fi.`))}
+                >
+                  {g.wifiOff ? L("Повернути Wi-Fi", "Wi-Fi back") : L("Вимкнути Wi-Fi", "Wi-Fi off")}
+                </button>
+                <button
+                  className={g.pause ? "on" : ""}
+                  disabled={busy || !members.length}
+                  onClick={() => run(() => groupAct(g.id, "pause", g.pause ? {} : { from: "22:00", to: "07:00" }), g.pause ? L("Нічну паузу знято.", "The night pause is off.") : L(`«${g.name}»: без Wi-Fi щодня з 22:00 до 07:00.`, `"${g.name}": no Wi-Fi daily from 22:00 to 07:00.`))}
+                >
+                  {g.pause ? L(`Пауза ${g.pause.from}–${g.pause.to}`, `Pause ${g.pause.from}–${g.pause.to}`) : L("Пауза на ніч", "Night pause")}
+                </button>
                 <button className={g.quiet ? "on" : ""} disabled={busy} onClick={() => run(() => groupAct(g.id, "quiet", { on: !g.quiet }))}>
                   {g.quiet ? L("Тиша: увімк.", "Quiet: on") : L("Тиша", "Quiet")}
                 </button>

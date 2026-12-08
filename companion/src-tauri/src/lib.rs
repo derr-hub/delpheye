@@ -231,6 +231,28 @@ async fn call(app: tauri::AppHandle, url: String, body: Option<Value>, timeout: 
     Ok(body)
 }
 
+/// A request to a device the phone cannot reach itself, through the home's centre: sealed to the device's
+/// own key, carried by the centre (which can neither read nor change it), answered sealed back.
+#[tauri::command]
+async fn call_relay(app: tauri::AppHandle, centre: String, secure: Secure, to: String, path: String, body: Option<Value>, timeout: Option<u64>) -> Result<Value, String> {
+    let timeout = timeout.unwrap_or(6000).clamp(1000, 120_000);
+    let me = link::Keys::from_private(&link::unb64(&secure.me)?)?;
+    let member = link::unb64(&to)?;
+    // The inner request, for the device; the outer one, for the centre, carrying it.
+    let (inner, pending) = link::request(&me, &member, &path, &body.unwrap_or(Value::Null), now_ms())?;
+    let (outer, outer_pending) = link::request(&me, &link::unb64(&secure.pc)?, "/relay", &serde_json::json!({ "to": to, "wire": inner }), now_ms())?;
+    let answer = raw(&app, format!("{centre}/v1/link"), Some(outer), timeout).await?;
+    let (status, carried) = outer_pending.answer(&answer)?;
+    if status >= 400 {
+        return Err(carried["error"].as_str().unwrap_or("failed").to_string());
+    }
+    let (status, body) = pending.answer(&carried["answer"])?;
+    if status >= 400 {
+        return Err(body["error"].as_str().unwrap_or("failed").to_string());
+    }
+    Ok(body)
+}
+
 /// This phone's key pair for the secure link: a new one, or the public half of the kept private one.
 #[tauri::command]
 fn link_keys(private: Option<String>) -> Result<Value, String> {
@@ -319,7 +341,7 @@ pub fn run() {
         .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(wifi_plugin())
-        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint, widget])
+        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint, widget, call_relay])
         .run(tauri::generate_context!())
         .expect("error while running DelphEye Companion");
 }

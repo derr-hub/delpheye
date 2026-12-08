@@ -64,6 +64,63 @@ pub struct Group {
     /// Keep quiet about these devices: their alerts go to the history without a notification.
     #[serde(default)]
     pub quiet: bool,
+    /// Off the router's Wi-Fi now (through the router, with its saved login).
+    #[serde(default)]
+    pub wifi_off: bool,
+    /// Off the Wi-Fi every day between these times ("22:00", "07:00"); None: no schedule.
+    #[serde(default)]
+    pub pause: Option<Pause>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "HomePause", export_to = "../../src/bindings/"))]
+pub struct Pause {
+    pub from: String,
+    pub to: String,
+}
+
+fn minutes(t: &str) -> Option<u32> {
+    let (h, m) = t.split_once(':')?;
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+/// Whether `now` (minutes since midnight) falls in the pause, which may run past midnight.
+fn paused_at(p: &Pause, now: u32) -> bool {
+    match (minutes(&p.from), minutes(&p.to)) {
+        (Some(f), Some(t)) if f <= t => now >= f && now < t,
+        (Some(f), Some(t)) => now >= f || now < t,
+        _ => false,
+    }
+}
+
+/// Once a minute on the centre: a group with a pause goes off the Wi-Fi when it starts and back when it ends.
+pub fn keep_pauses(app: &AppHandle) {
+    let r = role(app);
+    if r.role != "centre" {
+        return;
+    }
+    // SAFETY: GetLocalTime only fills the structure it returns.
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let m = u32::from(t.wHour) * 60 + u32::from(t.wMinute);
+    let mut list = groups(app);
+    let mut changed = false;
+    for g in list.iter_mut() {
+        let Some(p) = &g.pause else { continue };
+        let want = paused_at(p, m);
+        if want != g.wifi_off && !g.macs.is_empty() {
+            match crate::router::block_macs(&g.macs, want) {
+                Ok(()) => {
+                    g.wifi_off = want;
+                    changed = true;
+                }
+                Err(e) => crate::errlog::write("home", &format!("pause for {}: {e}", g.name)),
+            }
+        }
+    }
+    if changed {
+        let _ = set_groups(app, list);
+    }
 }
 
 fn read_groups(j: &Journal) -> Vec<Group> {
@@ -119,6 +176,19 @@ pub fn act(app: &AppHandle, id: &str, action: &str, value: &Value) -> Result<Vec
             for m in &g.macs {
                 super::set_trust(app, m, trust, value["days"].as_i64()).or_else(|e| if e == "unknown-device" { Ok(()) } else { Err(e) })?;
             }
+        }
+        // Off the Wi-Fi now, or back: through the router, with its saved login.
+        "wifi" => {
+            let off = !value["on"].as_bool().unwrap_or(true);
+            crate::router::block_macs(&g.macs, off)?;
+            g.wifi_off = off;
+        }
+        // A daily pause ("22:00" to "07:00"), or none.
+        "pause" => {
+            g.pause = match (value["from"].as_str(), value["to"].as_str()) {
+                (Some(f), Some(t)) if minutes(f).is_some() && minutes(t).is_some() => Some(Pause { from: f.into(), to: t.into() }),
+                _ => None,
+            };
         }
         _ => return Err("unknown-action".into()),
     }
@@ -193,21 +263,33 @@ mod tests {
 
     #[test]
     fn a_quiet_group_keeps_its_devices_out_of_notifications() {
-        let g = vec![Group { id: "a".into(), name: "Cams".into(), macs: vec!["AA:BB:CC:00:11:22".into()], quiet: true }];
+        let g = vec![Group { id: "a".into(), name: "Cams".into(), macs: vec!["AA:BB:CC:00:11:22".into()], quiet: true, wifi_off: false, pause: None }];
         assert!(matches!(hush_for(&role("centre"), &g, "home", &json!({ "event": "watched-down", "mac": "aa:bb:cc:00:11:22" })), Hush::Quiet));
         assert!(matches!(hush_for(&role("centre"), &g, "home", &json!({ "event": "new-device", "mac": "11:11:11:11:11:11" })), Hush::Tell));
     }
 
     #[test]
+    fn a_pause_can_run_past_midnight() {
+        let night = Pause { from: "22:00".into(), to: "07:00".into() };
+        assert!(paused_at(&night, 23 * 60));
+        assert!(paused_at(&night, 6 * 60 + 59));
+        assert!(!paused_at(&night, 7 * 60));
+        assert!(!paused_at(&night, 12 * 60));
+        let day = Pause { from: "09:00".into(), to: "17:30".into() };
+        assert!(paused_at(&day, 12 * 60) && !paused_at(&day, 18 * 60));
+        assert!(!paused_at(&Pause { from: "25:00".into(), to: "07:00".into() }, 23 * 60));
+    }
+
+    #[test]
     fn groups_are_tidied() {
         let t = tidy(vec![
-            Group { id: "".into(), name: "  Kids\n room ".into(), macs: vec!["aa:bb:cc:dd:ee:ff".into()], quiet: false },
-            Group { id: "x".into(), name: "Again".into(), macs: vec!["AA:BB:CC:DD:EE:FF".into(), "11:22:33:44:55:66".into()], quiet: false },
+            Group { id: "".into(), name: "  Kids\n room ".into(), macs: vec!["aa:bb:cc:dd:ee:ff".into()], quiet: false, wifi_off: false, pause: None },
+            Group { id: "x".into(), name: "Again".into(), macs: vec!["AA:BB:CC:DD:EE:FF".into(), "11:22:33:44:55:66".into()], quiet: false, wifi_off: false, pause: None },
         ])
         .unwrap();
         assert_eq!(t[0].name, "Kids room");
         assert!(!t[0].id.is_empty());
         assert_eq!(t[1].macs, vec!["11:22:33:44:55:66".to_string()], "a device sits in one group");
-        assert!(tidy(vec![Group { id: "".into(), name: " ".into(), macs: vec![], quiet: false }]).is_err());
+        assert!(tidy(vec![Group { id: "".into(), name: " ".into(), macs: vec![], quiet: false, wifi_off: false, pause: None }]).is_err());
     }
 }

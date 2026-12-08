@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 mod door;
+pub mod hub;
 mod remote;
 
 pub const DEFAULT_PORT: u16 = 47811;
@@ -127,6 +128,12 @@ struct Phone {
     /// Its static key on the secure link (base64); none for a phone paired by an earlier version.
     #[serde(default)]
     key: Option<String>,
+    /// Its owner agreed to show the family when it is at home.
+    #[serde(default)]
+    presence: bool,
+    /// When it last asked for anything (s): a phone asking from the home network is at home.
+    #[serde(default)]
+    seen: i64,
 }
 
 impl Shared {
@@ -149,7 +156,7 @@ fn kept_phones(v: &Value) -> Vec<Phone> {
     if let Some(list) = v.get("phones").and_then(|p| serde_json::from_value::<Vec<Phone>>(p.clone()).ok()) {
         return list;
     }
-    v["token"].as_str().map(|t| vec![Phone { token: t.to_string(), device: v["device"].as_str().map(str::to_string), at: 0, ip: None, key: None }]).unwrap_or_default()
+    v["token"].as_str().map(|t| vec![Phone { token: t.to_string(), device: v["device"].as_str().map(str::to_string), at: 0, ip: None, key: None, presence: false, seen: 0 }]).unwrap_or_default()
 }
 
 /// The PC's own static key for the secure link: made once, kept in Credential Manager.
@@ -420,7 +427,7 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
 /// (`secure`) and, for a phone paired before 0.10 and not moved to the link yet, in the open.
 fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, peer: SocketAddr, secure: bool) -> (u16, Value) {
     match route {
-        "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send" | "/role/set" | "/home/groups" | "/home/group/act" if !paired(shared, &body, peer, secure) => (401, json!({ "error": if secure { "not-paired" } else { "use-link" } })),
+        "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send" | "/role/set" | "/home/groups" | "/home/group/act" | "/members" | "/events" | "/relay" | "/presence" | "/presence/set" if !paired(shared, &body, peer, secure) => (401, json!({ "error": if secure { "not-paired" } else { "use-link" } })),
         "/home" => {
             let alerts: Vec<Value> = crate::home::recent(app, 3).into_iter().filter(|a| a["kind"] == "home").take(60).collect();
             (200, json!({ "home": crate::home::view(app), "alerts": alerts }))
@@ -493,9 +500,48 @@ fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, p
         "/status" => (200, status(app)),
         // The home's centre, as the phone chose it on its Home map.
         "/role/set" => match crate::home::centre::set_role(app, body["role"].as_str().unwrap_or_default(), body["centre"].as_str().unwrap_or_default()) {
-            Ok(r) => (200, json!({ "role": r })),
+            Ok(r) => {
+                // The phone introduces the home's other devices: their keys and addresses.
+                if let Some(list) = body.get("peers").and_then(|p| serde_json::from_value::<Vec<hub::Peer>>(p.clone()).ok()) {
+                    hub::set_peers(app, &list);
+                }
+                hub::bump();
+                (200, json!({ "role": r, "key": link::b64(&pc_keys().public) }))
+            }
             Err(e) => (400, json!({ "error": e })),
         },
+        // The centre: every member at once; what changed (waiting for it); passing a sealed request on.
+        "/members" => (200, json!({ "members": hub::members(app) })),
+        "/events" => {
+            let wait = Duration::from_secs(body["wait"].as_u64().unwrap_or(25).min(28));
+            (200, hub::events(app, body["after"].as_u64().unwrap_or(0), body["own"].as_i64().unwrap_or(0), wait))
+        }
+        "/relay" => hub::relay(app, body["to"].as_str().unwrap_or_default(), &body["wire"]),
+        // Who is at home: the family's phones whose owners agreed to show it.
+        "/presence/set" => {
+            let t = body["token"].as_str().unwrap_or_default().to_string();
+            let mut s = shared.lock().unwrap();
+            if let Some(p) = s.phones.iter_mut().find(|p| p.token == t) {
+                p.presence = body["on"].as_bool().unwrap_or(false);
+            }
+            keep(&s);
+            (200, json!({}))
+        }
+        "/presence" => {
+            let now = crate::timeline::now();
+            let online: Vec<String> = crate::home::devices(app).into_iter().filter(|d| d.online).map(|d| d.ip).collect();
+            let s = shared.lock().unwrap();
+            let people: Vec<Value> = s
+                .phones
+                .iter()
+                .filter(|p| p.presence)
+                .map(|p| {
+                    let home = now - p.seen < 300 || p.ip.as_ref().is_some_and(|ip| online.contains(ip));
+                    json!({ "name": p.device.clone().unwrap_or_else(|| "Android".into()), "home": home, "since": p.seen })
+                })
+                .collect();
+            (200, json!({ "people": people }))
+        }
         // The home's groups: the whole list when `groups` is given, and one step on a group.
         "/home/groups" => {
             let done = match body.get("groups") {
@@ -574,7 +620,12 @@ fn link_request(app: &AppHandle, shared: &Arc<Mutex<Shared>>, wire: &Value, peer
                 body["token"] = json!(t);
                 api(app, shared, &inc.path.clone(), body, peer, true)
             }
-            None => (401, json!({ "error": "not-paired" })),
+            // Another DelphEye of this home (introduced by the phone): only what a centre and its members
+            // ask of each other.
+            None => match hub::peer_by_key(app, &key) {
+                Some(p) => hub::peer_request(app, &p, &inc.path, &inc.body),
+                None => (401, json!({ "error": "not-paired" })),
+            },
         }
     };
     inc.reply(status, &answer).unwrap_or_else(|e| json!({ "error": e }))
@@ -600,7 +651,7 @@ fn pair(app: &AppHandle, shared: &Arc<Mutex<Shared>>, body: &Value, key: &str, p
     let device: Option<String> = body["device"].as_str().map(|d| d.chars().take(60).collect());
     // The same phone pairing again (by its key or its name) replaces its old entry; at most 8 are kept.
     s.phones.retain(|p| p.key.as_deref() != Some(key) && (p.device.is_none() || p.device != device));
-    s.phones.push(Phone { token: token(), device, at: crate::timeline::now(), ip: Some(peer.ip().to_string()), key: Some(key.to_string()) });
+    s.phones.push(Phone { token: token(), device, at: crate::timeline::now(), ip: Some(peer.ip().to_string()), key: Some(key.to_string()), presence: false, seen: crate::timeline::now() });
     if s.phones.len() > 8 {
         s.phones.remove(0);
     }
@@ -668,6 +719,7 @@ fn paired(shared: &Arc<Mutex<Shared>>, body: &Value, peer: SocketAddr, secure: b
         let t = body["token"].as_str().unwrap_or_default();
         if let Some(p) = s.phones.iter_mut().find(|p| p.token == t) {
             p.ip = Some(peer.ip().to_string());
+            p.seen = crate::timeline::now();
         }
     }
     ok
@@ -736,6 +788,8 @@ fn status(app: &AppHandle) -> Value {
         "busy": glance.busy,
         "protection": remote::protection(app),
         "role": crate::home::centre::role(app),
+        // Answering at all means awake; asleep and off are told by the home's centre.
+        "power": "active",
         "lastAlert": last,
     })
 }
@@ -949,8 +1003,8 @@ mod tests {
     fn a_token_alone_works_only_until_the_phone_moves_to_the_link() {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let peer = SocketAddr::from(([192, 168, 1, 5], 5000));
-        let old = Phone { token: "t-old".into(), device: Some("Old".into()), at: 0, ip: None, key: None };
-        let moved = Phone { token: "t-new".into(), device: Some("New".into()), at: 0, ip: None, key: Some(link::b64(&[7u8; 32])) };
+        let old = Phone { token: "t-old".into(), device: Some("Old".into()), at: 0, ip: None, key: None, presence: false, seen: 0 };
+        let moved = Phone { token: "t-new".into(), device: Some("New".into()), at: 0, ip: None, key: Some(link::b64(&[7u8; 32])), presence: false, seen: 0 };
         shared.lock().unwrap().phones = vec![old, moved];
         assert!(paired(&shared, &json!({ "token": "t-old" }), peer, false), "not moved yet: still answered");
         assert!(!paired(&shared, &json!({ "token": "t-new" }), peer, false), "moved: its token alone is refused");

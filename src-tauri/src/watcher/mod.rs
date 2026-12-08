@@ -162,6 +162,8 @@ pub(crate) fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
             Ok(db.last_insert_rowid())
         })
         .unwrap_or(-1);
+    // Whoever waits on the home's events hears of it at once.
+    crate::companion::hub::bump();
     if quiet {
         let _ = app.emit("watcher:alert", id);
         return;
@@ -198,7 +200,7 @@ pub fn alerts_after(app: &AppHandle, after: i64, limit: u32) -> Vec<Value> {
             // Both languages, so the phone shows its own; and which event, for the Eye and the phone.
             let (title_uk, body_uk) = text::render("uk", &kind, &values);
             let (title_en, body_en) = text::render("en", &kind, &values);
-            json!({ "id": id, "at": at, "kind": kind, "level": level, "title": title, "body": body, "titleUk": title_uk, "bodyUk": body_uk, "titleEn": title_en, "bodyEn": body_en, "event": values["event"], "to": values["to"], "from": values["from"], "quiet": values["quiet"].as_bool().unwrap_or(false) })
+            json!({ "id": id, "at": at, "kind": kind, "level": level, "title": title, "body": body, "titleUk": title_uk, "bodyUk": body_uk, "titleEn": title_en, "bodyEn": body_en, "event": values["event"], "to": values["to"], "from": values["from"], "quiet": values["quiet"].as_bool().unwrap_or(false), "mac": values["mac"] })
         })
         .collect()
 }

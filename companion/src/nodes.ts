@@ -75,13 +75,27 @@ export const setDeviceName = (n: string) => {
  *  key: over the secure link. Otherwise (a Linux server, a PC before 0.10): with the token, in the open. */
 export async function call<T = Record<string, unknown>>(node: Pick<Node, "host" | "port" | "token" | "key">, path: string, body: Record<string, unknown> = {}, timeout?: number): Promise<T> {
   const url = `http://${node.host}:${node.port}${path}`;
-  if (node.key) return invoke<T>("call", { url, body, timeout, secure: { pc: node.key, me: (await myKeys()).private } });
-  return invoke<T>("call", { url, body: { token: node.token, ...body }, timeout });
+  if (!node.key) return invoke<T>("call", { url, body: { token: node.token, ...body }, timeout });
+  const me = (await myKeys()).private;
+  try {
+    return await invoke<T>("call", { url, body, timeout, secure: { pc: node.key, me } });
+  } catch (e) {
+    // Out of the phone's reach, but maybe not of the home's centre: it carries the sealed request.
+    const via = relayVia?.(node);
+    if (!via?.key || !String(e).includes("unreachable")) throw e;
+    return invoke<T>("call_relay", { centre: `http://${via.host}:${via.port}`, secure: { pc: via.key, me }, to: node.key, path, body, timeout });
+  }
 }
+
+/** The home's centre to carry a request to `node` (set by the hub; none without a centre). */
+let relayVia: ((node: Pick<Node, "key">) => Node | null) | null = null;
+export const setRelay = (f: typeof relayVia) => {
+  relayVia = f;
+};
 
 /** A PC paired before 0.10 moves to the secure link once: its token proves who asks, the keys are swapped. */
 export async function upgrade(node: Node): Promise<Node | null> {
-  if (node.key || node.kind !== "pc") return null;
+  if (node.key) return null;
   const h = await hello(node.host, node.port).catch(() => null);
   if (!h?.link?.includes(1)) return null;
   const r = await invoke<{ key: string }>("call", { url: `http://${node.host}:${node.port}/v1/upgrade`, body: { token: node.token, key: (await myKeys()).public } });
@@ -143,7 +157,8 @@ export async function pairNode(hosts: string[], port: number, code: string, key?
       const h = await hello(host, port);
       const kind: Kind = h.app === "delpheye-agent" ? "linux" : "pc";
       const base = { id: `${host}:${port}`, host, port, kind, name: h.name || host };
-      if (kind === "pc" && h.link?.includes(1)) {
+      // A PC of 0.10+ and a server agent of 0.12+ pair over the secure link.
+      if (h.link?.includes(1)) {
         if (!code) throw new Error("need-code");
         const pc = key ?? (await invoke<{ key: string }>("link_pake", { base: `http://${host}:${port}`, code })).key;
         const node: Node = { ...base, token: "", key: pc };
@@ -165,6 +180,9 @@ export async function pairNode(hosts: string[], port: number, code: string, key?
 export function why(e: unknown): string {
   const s = String(e).replace(/^Error: /, "");
   if (s.includes("wrong-code")) return L("Неправильний код.", "Wrong code.");
+  if (s.includes("unsupported")) return L("Твій роутер так не вміє (поки лише ASUS).", "Your router cannot do that (ASUS only for now).");
+  if (s.includes("no-saved")) return L("На центрі не збережено входу в роутер: увійди в роутер у DelphEye на ПК (Wi-Fi → Роутер) і збережи вхід.", "The centre has no saved router login: sign in to the router in DelphEye on the PC (Wi-Fi → Router) and save it.");
+  if (s.includes("filter-unsafe")) return L("У роутері ввімкнено список дозволених пристроїв — DelphEye не змінює, хто взагалі може під'єднатися.", "The router uses an allow-list — DelphEye does not change who may join at all.");
   if (s.includes("not-the-pc")) return L("Відповів не той ПК, з яким під'єднано телефон. Перевір мережу; якщо ПК перевстановлено — під'єднай його знову.", "The answer did not come from the PC this phone is paired with. Check the network; if the PC was reinstalled, connect it again.");
   if (s.includes("update-app")) return L("Онови DelphEye на телефоні: цей ПК під'єднується лише захищено.", "Update DelphEye on the phone: this PC connects only securely.");
   if (s.includes("use-link")) return L("Цей телефон уже перейшов на захищений зв'язок — перезапусти застосунок.", "This phone already moved to the secure link — restart the app.");

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { call, findAll, loadNodes, myKeys, saveNodes, upgrade, type Node } from "./nodes";
+import { call, findAll, loadNodes, myKeys, saveNodes, setRelay, upgrade, type Node } from "./nodes";
 import { add as addMsgs, markRead, messages, type Msg } from "./talk";
 import { L, lang, uk } from "./lang";
 
@@ -217,9 +217,16 @@ const CENTRE = "companion.centre";
 /** The centre the phone chose (a node id): a device out of touch at the time is told when it is back. */
 export const chosenCentre = () => localStorage.getItem(CENTRE);
 
+/** The home's devices as the centre and its members should know each other: names, keys, addresses. */
+const peersFor = (centre: Node) =>
+  state.nodes
+    .filter((x) => x.key)
+    .map((x) => ({ name: x.name, key: x.key, hosts: [...new Set([x.host, ...(x.hosts ?? [])])], port: x.port, kind: x.kind, role: x.id === centre.id ? "centre" : "member" }));
+
 async function tellRole(n: Node, centre: Node) {
   const role = n.id === centre.id ? "centre" : "member";
-  await call(n, "/role/set", { role, centre: centre.name });
+  // The phone introduces them: the centre learns its members, each member its centre.
+  await call(n, "/role/set", { role, centre: centre.name, peers: peersFor(centre).filter((p) => p.key !== n.key) });
 }
 
 /**
@@ -262,6 +269,9 @@ export interface Group {
   name: string;
   macs: string[];
   quiet: boolean;
+  /** Off the router's Wi-Fi now; a daily pause ("22:00"–"07:00"). */
+  wifiOff?: boolean;
+  pause?: { from: string; to: string } | null;
 }
 
 /** Saves the home's groups on the main PC (the centre): every phone of the family sees the same. */
@@ -274,7 +284,7 @@ export async function saveGroups(groups: Group[]) {
 }
 
 /** One step on every device of a group: whose they are, watch them, keep quiet about them. */
-export async function groupAct(id: string, action: "trust" | "watch" | "quiet", extra: Record<string, unknown> = {}) {
+export async function groupAct(id: string, action: "trust" | "watch" | "quiet" | "wifi" | "pause", extra: Record<string, unknown> = {}) {
   const pc = mainPc();
   if (!pc) throw new Error("no-pc");
   const r = await call<{ groups: Group[]; home: HomeView }>(pc, "/home/group/act", { id, action, ...extra });
@@ -298,6 +308,92 @@ export function removeNode(id: string) {
   delete live[id];
   set({ nodes, live, home: mainPc({ ...state, nodes }) ? state.home : null });
   void syncWatch();
+}
+
+/** The centre that can stand for the whole home (0.12): a PC on the link, chosen as centre, that says its power. */
+export function hubCentre(s: State = state): Node | null {
+  return s.nodes.find((n) => n.kind === "pc" && n.key && roleOf(n.id) === "centre" && s.live[n.id]?.status?.role?.at > 0 && s.live[n.id]?.status?.power) ?? null;
+}
+
+// The centre carries requests to devices the phone cannot reach itself.
+setRelay((node) => {
+  const c = hubCentre();
+  return c && c.key !== node.key ? c : null;
+});
+
+/** Alerts that arrived (by events or by asking): into the device's list and conversation, told if new. */
+function takeAlerts(n: Node, list: Alert[], replace = false) {
+  const was = state.live[n.id]?.alerts ?? [];
+  const merged = replace ? list : [...list, ...was.filter((a) => !list.some((b) => b.id === a.id))].sort((x, y) => y.id - x.id).slice(0, 60);
+  patch(n.id, { alerts: merged.filter((a) => a.kind !== "message") });
+  ingest(n, list);
+  const s = seen();
+  const last = s[n.id];
+  const top = Math.max(0, ...list.map((a) => a.id));
+  if (top > (last ?? -1)) {
+    s[n.id] = top;
+    localStorage.setItem(SEEN, JSON.stringify(s));
+    // The background watch tells them itself; without it, the app does while it is open.
+    if (last !== undefined && !state.watch && notifyOk) {
+      for (const a of list.filter((x) => x.id > last && !x.quiet).slice(0, 3).reverse()) sendNotification({ title: titleOf(a), body: `${n.name} · ${bodyOf(a)}` });
+    }
+  }
+}
+
+/** When the centre's events last came: while they flow, the phone does not ask every device itself. */
+let eventsAt = 0;
+const eventsFlow = () => Date.now() - eventsAt < 40_000;
+
+/** What the centre said about every member: state and power, in place of asking each one. */
+function takeMembers(members: { key: string; power: string; status: Record<string, any> | null; seen: number }[]) {
+  for (const m of members) {
+    const n = state.nodes.find((x) => x.key && x.key === m.key);
+    if (!n) continue;
+    if (m.power === "active" && m.status && Object.keys(m.status).length) {
+      patch(n.id, { status: { ...m.status, power: "active" }, at: Date.now(), lost: false, forgotten: false });
+      // Seen through the centre: no need to ask it directly for a while.
+      due[n.id] = Date.now() + 60_000;
+    } else {
+      patch(n.id, { lost: true, status: { ...(state.live[n.id]?.status ?? {}), power: m.power } });
+    }
+  }
+}
+
+/**
+ * The phone waits on the centre for what happens anywhere in the home: the answer comes the moment there is
+ * news, then the phone asks again at once. Nothing is asked while the app is in the background.
+ */
+let eventsOn = false;
+async function eventsLoop() {
+  if (eventsOn) return;
+  eventsOn = true;
+  let seq = 0;
+  let own = -1;
+  for (;;) {
+    const c = hubCentre();
+    if (!c || document.hidden) {
+      await new Promise((r) => setTimeout(r, 5000));
+      continue;
+    }
+    try {
+      const r = await call<{ seq: number; members: any[]; memberAlerts: (Alert & { nodeKey: string })[]; alerts: Alert[] }>(c, "/events", { after: seq, own: Math.max(0, own), wait: seq ? 25 : 0 }, 32_000);
+      eventsAt = Date.now();
+      seq = r.seq;
+      takeMembers(r.members ?? []);
+      if (r.alerts?.length) {
+        takeAlerts(c, r.alerts);
+        own = Math.max(own, ...r.alerts.map((a) => a.id));
+      }
+      const byNode = new Map<string, Alert[]>();
+      for (const a of r.memberAlerts ?? []) byNode.set(a.nodeKey, [...(byNode.get(a.nodeKey) ?? []), a]);
+      for (const [key, list] of byNode) {
+        const n = state.nodes.find((x) => x.key === key);
+        if (n) takeAlerts(n, list);
+      }
+    } catch {
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
 }
 
 function patch(id: string, p: Partial<Live>) {
@@ -399,19 +495,7 @@ let notifyOk = false;
 async function alerts(n: Node) {
   try {
     const r = await call<{ alerts: Alert[] }>(n, "/alerts", { after: 0 });
-    patch(n.id, { alerts: r.alerts.filter((a) => a.kind !== "message") });
-    ingest(n, r.alerts);
-    const s = seen();
-    const last = s[n.id];
-    const top = Math.max(0, ...r.alerts.map((a) => a.id));
-    if (top > (last ?? -1)) {
-      s[n.id] = top;
-      localStorage.setItem(SEEN, JSON.stringify(s));
-      // The background watch tells them itself; without it, the app does while it is open.
-      if (last !== undefined && !state.watch && notifyOk) {
-        for (const a of r.alerts.filter((x) => x.id > last && !x.quiet).slice(0, 3).reverse()) sendNotification({ title: titleOf(a), body: `${n.name} · ${bodyOf(a)}` });
-      }
-    }
+    takeAlerts(n, r.alerts, true);
   } catch {
     /* the status says it is out of reach */
   }
@@ -474,7 +558,9 @@ export function start() {
       }
     }
   })();
-  const tellings = () => !document.hidden && state.nodes.forEach((n) => void alerts(n));
+  // Alerts: from the centre's events while they flow; else each device is asked itself.
+  const tellings = () => !document.hidden && state.nodes.forEach((n) => (!eventsFlow() || !n.key ? void alerts(n) : undefined));
+  void eventsLoop();
   state.nodes.forEach((n) => void refresh(n));
   tellings();
   void refreshHome();

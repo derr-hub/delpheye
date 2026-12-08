@@ -19,7 +19,7 @@ function Secured({ node }: { node: Node }) {
       🔒 {L("Захищений зв'язок (Noise, протокол v1). Ключ ПК:", "Secure link (Noise, protocol v1). PC key:")} <b>{fp ?? "…"}</b>
     </p>
   ) : (
-    <p className="muted small warn">{node.kind === "linux" ? L("Сервер поки що на звичайному зв'язку (з токеном).", "The server is on the plain link for now (with a token).") : L("Звичайний зв'язок: онови DelphEye на ПК до 0.10, і телефон перейде на захищений сам.", "Plain link: update DelphEye on the PC to 0.10 and the phone moves to the secure link by itself.")}</p>
+    <p className="muted small warn">{node.kind === "linux" ? L("Сервер на звичайному зв'язку: онови агента на ньому до 0.12, і телефон перейде на захищений сам.", "The server is on the plain link: update its agent to 0.12 and the phone moves to the secure link by itself.") : L("Звичайний зв'язок: онови DelphEye на ПК до 0.10, і телефон перейде на захищений сам.", "Plain link: update DelphEye on the PC to 0.10 and the phone moves to the secure link by itself.")}</p>
   );
 }
 

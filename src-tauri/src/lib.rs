@@ -149,6 +149,7 @@ pub fn run() {
             timeline::start(app.handle().clone());
             gamemode::start(app.handle().clone());
             companion::start(app.handle());
+            companion::hub::start(app.handle());
             home::start(app.handle());
             games::start(app.handle().clone());
             // Last: the jobs above are on it now.
@@ -357,6 +358,8 @@ pub fn run() {
         .expect("error while running tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // The home's centre hears that this PC is going off (shut down, or DelphEye closed).
+                companion::hub::tell_power(app, "off");
                 if let Ok(dir) = app.path().app_local_data_dir() {
                     security::watchdog::clean_exit(&dir);
                 }
