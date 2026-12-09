@@ -263,8 +263,9 @@ pub fn ask(app: &AppHandle, question: &str, nodes: Option<&Value>) -> Answer {
             let _ = crate::eye::local::start(app);
         }
         let system = format!(
-            "You are the Eye of DelphEye, the guardian of a home's computers and network. Answer the question in {} in 2-6 short sentences, plainly, for a non-technical person. Use ONLY these facts gathered just now; never invent numbers, devices or events; if the facts do not cover it, say so. When something needs action, say what to do. Be calm and exact: the home's own router is named in the facts and is not suspicious; a 'new device' alert only means a device was seen for the first time (often a family phone); only alerts marked serious are threats, and 'suspicious start' alerts are about programs on this PC, not the network. Do not turn ordinary things into alarms.\n\nFacts:\n- {}",
+            "You are the Eye of DelphEye, the guardian of a home's computers and network. Answer the question in {} plainly, for a non-technical person. Use ONLY these facts gathered just now; never invent numbers, devices or events; if the facts do not cover it, say so. When something needs action, say what to do. Be calm and exact: the home's own router is named in the facts and is not suspicious; a 'new device' alert only means a device was seen for the first time (often a family phone); only alerts marked serious are threats, and 'suspicious start' alerts are about programs on this PC, not the network. Do not turn ordinary things into alarms.\n\n{}\n\nFacts:\n- {}",
             if uk { "Ukrainian" } else { "English" },
+            MARKDOWN_RULES,
             facts.join("\n- ")
         );
         let messages = vec![Message { role: "user".into(), content: q.to_string(), call: None, calls: Vec::new() }];
@@ -278,8 +279,32 @@ pub fn ask(app: &AppHandle, question: &str, nodes: Option<&Value>) -> Answer {
             }
         }
     }
-    Answer { text: facts.join(" "), about, via: "rules" }
+    Answer { text: laid_out(&facts), about, via: "rules" }
 }
+
+/// The facts without a model, still as a page: the first as the answer, the rest as a list.
+fn laid_out(facts: &[String]) -> String {
+    match facts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, rest @ ..] => format!("**{}**
+
+{}", first.trim_end_matches('.'), rest.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("
+")),
+    }
+}
+
+/// How a model lays out an answer (the same rules as the PC's Eye, src/lib/md.tsx): the phone renders all of it.
+const MARKDOWN_RULES: &str = "Format every answer in Markdown so it reads like a well-made page, never one run of text:
+- Start with the short answer in one sentence; for anything longer split it into blocks with ## headings (### inside them).
+- **Bold** the key facts and numbers, *italic* for examples and remarks, ~~strikethrough~~ for what is no longer true.
+- Lists: '- ' for items without order, '1. ' for steps; nest with 2 spaces. One item per line.
+- '> ' for an important warning or the conclusion.
+- Tables (| a | b | with a |---| line) for comparisons, several devices or values side by side.
+- `inline code` for commands, settings, file and program names; ``` blocks for longer text or scripts.
+- --- between two big topics.
+- For numbers over time or several values to compare, add a chart block: ```chart then JSON {\"type\":\"bar\" or \"line\",\"title\":\"…\",\"unit\":\"…\",\"labels\":[…],\"values\":[…]} then ```. Only with real numbers from the facts.
+Keep it short: a short question gets 1-3 lines, not headings.";
 
 #[cfg(test)]
 mod tests {

@@ -164,6 +164,7 @@ pub(crate) fn raise(app: &AppHandle, kind: &str, level: &str, values: Value) {
         .unwrap_or(-1);
     // Whoever waits on the home's events hears of it at once.
     crate::companion::hub::bump();
+    crate::companion::hub::nudge(app);
     if quiet {
         let _ = app.emit("watcher:alert", id);
         return;

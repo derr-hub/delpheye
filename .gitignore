@@ -41,3 +41,6 @@ src-tauri/.cargo/config.toml
 companion/src-tauri/target/
 companion/dist/
 companion/src-tauri/gen/android/app/src/main/jniLibs/
+
+# The Linux agent's build output.
+agent/target/

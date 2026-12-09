@@ -29,6 +29,11 @@ function fakeAnswer(url: string, body: any): unknown {
   const name = at.startsWith("10.0.0.2") ? "Home-PC" : at.startsWith("10.0.0.3") ? "Laptop" : "nas-server";
   const view = () => ({ devices: fake.devices, nets: [], lastScan: Date.now() / 1000, upnp: null, canary: true, canaryPorts: [23], signins: true, forecast: [], learnedAt: 0, role: fake.roles[at], groups: fake.groups });
   switch (path) {
+    case "/ask":
+      return {
+        via: "model",
+        text: "**Удома все спокійно** — 3 пристрої на зв'язку, загроз немає.\n\n## Пристрої\n| Пристрій | Стан | Навантаження |\n|---|---|--:|\n| Home-PC | працює | 14% |\n| Laptop | спить | — |\n| nas-server | працює | 3% |\n\n## Що було вночі\n- О 02:14 з'явився **новий пристрій** — схоже, телефон гостя\n- Диск `C:` заповнений на *71%*\n  - за тиждень +2 ГБ\n\n```chart\n{\"type\":\"bar\",\"title\":\"Навантаження ЦП\",\"unit\":\"%\",\"labels\":[\"Home-PC\",\"nas-server\"],\"values\":[14,3]}\n```\n\n> Нічого робити не треба. Якщо пристрій о 02:14 не ваш — відкрий «Пристрої».",
+      };
     case "/hello":
       return { app: at.endsWith("47812") ? "delpheye-agent" : "delpheye", name, link: [1] };
     case "/status":

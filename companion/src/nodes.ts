@@ -78,6 +78,19 @@ export const setDeviceName = (n: string) => {
   deviceName = n.slice(0, 60);
 };
 
+/** What this phone tells its PCs about itself with each request: the app's version and its battery (1.0.1). */
+const about: { phoneApp?: string; phoneBattery?: number } = {};
+void (async () => {
+  about.phoneApp = await import("@tauri-apps/api/app").then((m) => m.getVersion()).catch(() => undefined);
+  const nav = navigator as Navigator & { getBattery?: () => Promise<{ level: number; addEventListener: (e: string, f: () => void) => void }> };
+  const b = await nav.getBattery?.().catch(() => undefined);
+  if (b) {
+    const read = () => (about.phoneBattery = Math.round(b.level * 100));
+    read();
+    b.addEventListener("levelchange", read);
+  }
+})();
+
 /** One request to a node, over the home network only (the core refuses anything else). To a PC with its
  *  key: over the secure link. Otherwise (a Linux server, a PC before 0.10): with the token, in the open. */
 export async function call<T = Record<string, unknown>>(node: Pick<Node, "host" | "port" | "token" | "key">, path: string, body: Record<string, unknown> = {}, timeout?: number): Promise<T> {
@@ -85,7 +98,7 @@ export async function call<T = Record<string, unknown>>(node: Pick<Node, "host" 
   if (!node.key) return invoke<T>("call", { url, body: { token: node.token, ...body }, timeout });
   const me = (await myKeys()).private;
   try {
-    return await invoke<T>("call", { url, body, timeout, secure: { pc: node.key, me } });
+    return await invoke<T>("call", { url, body: { ...about, ...body }, timeout, secure: { pc: node.key, me } });
   } catch (e) {
     // Out of the phone's reach, but maybe not of the home's centre: it carries the sealed request.
     const via = relayVia?.(node);

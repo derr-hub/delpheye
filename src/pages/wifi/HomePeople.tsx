@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
 import QRCode from "qrcode";
-import { BellRing, Lock, MessageSquare, Send, Smartphone, UserPlus } from "lucide-react";
+import { BatteryMedium, BellRing, Fingerprint, Lock, MessageSquare, Send, Smartphone, Trash2, UserPlus } from "lucide-react";
 import { Button } from "../../components/ui";
 
 type Role = "admin" | "family" | "child" | "guest";
@@ -12,6 +12,11 @@ interface Person {
   seen: number;
   secure: boolean;
   presence: boolean;
+  paired?: number;
+  ip?: string | null;
+  app?: string | null;
+  battery?: number | null;
+  fingerprint?: string | null;
 }
 
 function useWords() {
@@ -34,6 +39,11 @@ export function HomePeople() {
   const [name, setName] = useState("");
   const [qr, setQr] = useState<string | null>(null);
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [forgetting, setForgetting] = useState<string | null>(null);
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    void import("@tauri-apps/api/app").then((m) => m.getVersion()).then(setVersion).catch(() => {});
+  }, []);
 
   const load = () => invoke<Person[]>("companion_people").then(setList).catch(() => setList([]));
   useEffect(() => {
@@ -69,6 +79,27 @@ export function HomePeople() {
                 </div>
                 <div className="text-[0.75rem] text-muted">{ago(p.seen)}</div>
               </div>
+              {/* What the phone told about itself, beside the role and actions. */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.6875rem] text-muted">
+                {p.battery != null && (
+                  <span className="flex items-center gap-1" title={w("Батарея", "Battery")}>
+                    <BatteryMedium size={13} className={p.battery <= 15 ? "text-risk" : ""} /> {p.battery}%
+                  </span>
+                )}
+                {p.app && (
+                  <span className={version && p.app !== version ? "text-warn" : ""} title={w("Версія застосунку", "App version")}>
+                    v{p.app}
+                    {version && p.app !== version ? w(" · варто оновити", " · update it") : ""}
+                  </span>
+                )}
+                {p.fingerprint && (
+                  <span className="num flex items-center gap-1" title={w("Відбиток ключа — такий самий має бути в застосунку", "Key fingerprint — the app shows the same")}>
+                    <Fingerprint size={13} /> {p.fingerprint}
+                  </span>
+                )}
+                {p.ip && <span className="num">{p.ip}</span>}
+                {!!p.paired && <span>{w("з ", "since ")}{new Date(p.paired * 1000).toLocaleDateString()}</span>}
+              </div>
               <select
                 value={p.role}
                 onChange={(e) =>
@@ -99,7 +130,33 @@ export function HomePeople() {
               >
                 {w("Знайти", "Find")}
               </Button>
+              <Button variant="quiet" icon={<Trash2 size={13} />} onClick={() => setForgetting(forgetting === p.device ? null : p.device)} aria-label={w("Забути телефон", "Forget the phone")}>
+                {w("Забути", "Forget")}
+              </Button>
             </div>
+            {forgetting === p.device && (
+              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-risk/40 bg-risk/5 px-3 py-2 text-[0.75rem]">
+                <span className="min-w-0 flex-1">{w(`Забути ${p.device}? Він більше не бачитиме дім, доки його не запросять знову.`, `Forget ${p.device}? It no longer sees the home until invited again.`)}</span>
+                <Button variant="quiet" onClick={() => setForgetting(null)}>{w("Скасувати", "Cancel")}</Button>
+                <Button
+                  variant="danger"
+                  onClick={() =>
+                    (p.role === "admin" && (list ?? []).filter((x) => x.role === "admin").length <= 1
+                      ? Promise.reject("last-admin")
+                      : invoke("companion_forget_phone", { device: p.device })
+                    )
+                      .then(() => {
+                        setForgetting(null);
+                        setSaid({ text: w(`${p.device} забуто.`, `${p.device} forgotten.`) });
+                        void load();
+                      })
+                      .catch(fail)
+                  }
+                >
+                  {w("Так, забути", "Yes, forget")}
+                </Button>
+              </div>
+            )}
             {writing === p.device && (
               <div className="mt-3 flex gap-2">
                 <input value={text} onChange={(e) => setText(e.target.value)} placeholder={w("Повідомлення на телефон…", "A message to the phone…")} className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-[0.8125rem]" />

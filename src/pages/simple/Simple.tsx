@@ -10,7 +10,8 @@ import { loadDrives, useDisk } from "../../lib/disk";
 import { clean, scan, selectedBytes, useCleanup } from "../../lib/cleanup";
 import { disableRecommended, load as loadStartup, recommended, useStartup } from "../../lib/startup";
 import { checkUpdates, installUpdates, useUpdates } from "../../lib/updates";
-import { loadModules, setModule, useModules } from "../../lib/modules";
+import { loadModules, useModules } from "../../lib/modules";
+import { invoke } from "@tauri-apps/api/core";
 import { scan as scanSecurity, shieldScore, useSecurity } from "../../lib/security";
 
 /**
@@ -275,31 +276,38 @@ export function Care() {
 
 export function SimpleModules() {
   const w = useWords();
-  const items = useModules((s) => s.items).filter((m) => m.kind === "function");
+  const { t } = useTranslation();
+  const items = (useModules((s) => s.items) ?? []).filter((m) => m.kind === "function");
+  const [pauses, setPauses] = useState<Record<string, number>>({});
   useEffect(() => {
     void loadModules();
+    invoke<{ key: string; until: number }[]>("shield_pauses").then((l) => setPauses(Object.fromEntries((l ?? []).map((x) => [x.key, x.until])))).catch(() => {});
   }, []);
+  /** The built-in modules are one system and stay on; a shield can only be paused (on the full page). */
+  const SHIELD: Record<string, string> = { ransom: "shield_ransom", usb: "shield_usb", netwatch: "shield_net", persist: "shield_persist", lolbin: "shield_lolbin", guard: "guard_auto" };
+  const key = (id: string) => (id === "timeline" ? "timemachine" : id);
+  const paused = items.filter((m) => SHIELD[m.id] && pauses[SHIELD[m.id]] !== undefined);
   return (
     <div className="grid gap-4">
-      <Verdict tone="ok" title={w(`Модулів: ${items.length}`, `Modules: ${items.length}`)} text={w("Додаткові можливості DelphEye. Увімкни потрібні — решта не заважає.", "Extra things DelphEye can do. Turn on the ones you need — the rest stay out of the way.")} />
+      <Verdict
+        tone={paused.length ? "warn" : "ok"}
+        title={paused.length ? w(`На паузі: ${paused.length}`, `Paused: ${paused.length}`) : w(`Працюють усі ${items.length} модулів`, `All ${items.length} modules working`)}
+        text={w("Модулі DelphEye працюють разом, як одна система: кожен слухає своє й передає іншим. Захисні можна поставити на паузу в повному вигляді.", "DelphEye's modules work together as one system: each listens to its own part and passes it on. Protective ones can be paused in the full view.")}
+      />
       <ul className="grid gap-2">
-        {items.map((m) => (
-          <li key={m.id} className="flex items-center gap-4 rounded-[16px] bg-surface/70 px-5 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[0.875rem] font-medium">{m.name}</div>
-              <div className="truncate text-[0.75rem] text-muted">{m.author}</div>
-            </div>
-            <button
-              role="switch"
-              aria-checked={m.on}
-              aria-label={m.name}
-              onClick={() => void setModule(m.id, !m.on)}
-              className={`relative h-6 w-11 rounded-full transition-colors ${m.on ? "bg-accent" : "bg-raised"}`}
-            >
-              <span className={`absolute top-1 h-4 w-4 rounded-full bg-bg transition-all ${m.on ? "left-6" : "left-1"}`} />
-            </button>
-          </li>
-        ))}
+        {items.map((m) => {
+          const p = SHIELD[m.id] && pauses[SHIELD[m.id]] !== undefined;
+          return (
+            <li key={m.id} className="flex items-center gap-4 rounded-[16px] bg-surface/70 px-5 py-3">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${p ? "bg-warn" : "bg-safe"}`} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[0.875rem] font-medium">{t(`security.map.module.${key(m.id)}`)}</div>
+                <div className="text-[0.75rem] leading-snug text-muted">{t(`security.modules.m.${key(m.id)}.does`)}</div>
+              </div>
+              <span className={`shrink-0 text-[0.75rem] ${p ? "text-warn" : "text-safe"}`}>{p ? w("на паузі", "paused") : w("працює", "working")}</span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

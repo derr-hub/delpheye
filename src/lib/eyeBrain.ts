@@ -1,3 +1,4 @@
+import { MARKDOWN_RULES } from "./md";
 import { invoke } from "@tauri-apps/api/core";
 import i18n from "../i18n";
 import { crashStory, heatStory, summary, when, type Story } from "./past";
@@ -117,6 +118,7 @@ function language(text: string): string {
   return i18n.language.startsWith("ru") ? "Russian" : "Ukrainian";
 }
 
+
 function system(ctx: Context | null, notes: Note[], question = "") {
   const s = useEye.getState().settings;
   return [
@@ -124,7 +126,8 @@ function system(ctx: Context | null, notes: Note[], question = "") {
     "You can read the system with tools and propose changes; anything that changes the computer must go through a propose_* tool, never claim you did it yourself.",
     "Never invent paths: find them with find_places or take them from the context below.",
     "For anything about disks and space, cleanup, leftovers, startup, updates, processes, network, Wi-Fi, camera and microphone, protection, health, game sessions or what DelphEye changed, call look_section first and answer from what it returns.",
-    "Style: plain, friendly text like a person talking — usually 1 to 3 short sentences. Use a list only for 3 or more items, one item per line starting with '- '. Never use ** bold, # headings or code blocks; no JSON field names, no raw true/false, no percent signs without saying of what.",
+    "Style: plain and friendly, like a person who knows the computer well. No JSON field names, no raw true/false, no percent signs without saying of what.",
+    MARKDOWN_RULES,
     "The person already sees found folders and plans as cards above your answer: never copy full paths from them; name a folder by its last part (\"the Community folder\") and answer what was asked — e.g. what is inside (call list_folder for it before answering), which one matters.",
     "Your tools are yours alone: never name them or tell the person to use them; if you need one, call it.",
     "You are also the voice of the computer's time machine: for anything about the past (it was hot, a game crashed, what happened yesterday) call past_heat, past_crash or past_summary and answer from what they return; never guess causes.",

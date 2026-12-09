@@ -9,27 +9,12 @@ import { LiveEye, useEyeData } from "./LiveEye";
 import { Button, Switch } from "./ui";
 import { openEye, openPath, patch, saveSettings, useEye, type Card, type Provider, type Tone } from "../lib/eye";
 import { ask, confirm, memory, undo, type Note } from "../lib/eyeBrain";
+import { Markdown } from "../lib/md";
 
 const TONE: Record<Tone, string> = { ok: "var(--color-safe)", warn: "var(--color-warn)", bad: "var(--color-risk)", info: "var(--color-accent)" };
 const PROVIDERS: Provider[] = ["claude", "gpt", "gemini", "deepseek"];
 const CHIPS = ["slow", "mods", "folders", "desktop", "run", "memory"];
 
-/** **bold** and `code` inside one line of a model's answer. */
-function inline(s: string) {
-  return s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) =>
-    p.startsWith("**") && p.endsWith("**") ? (
-      <strong key={i} className="font-semibold">
-        {p.slice(2, -2)}
-      </strong>
-    ) : p.startsWith("`") && p.endsWith("`") ? (
-      <code key={i} className="num rounded bg-raised px-1 text-[0.75rem]">
-        {p.slice(1, -1)}
-      </code>
-    ) : (
-      p
-    ),
-  );
-}
 
 /**
  * Answers as text a person reads: paragraphs, "- " and "1. " lists, bold. Language models write Markdown, often
@@ -73,50 +58,14 @@ export function shortPaths(s: string): string {
 }
 
 function Rich({ text }: { text: string }) {
-  // A numbered list squeezed into one line ("…: 1. … 2. … 3. …") opens up into lines too.
-  const numbered = /(?:^|\s)1\.\s/.test(text) && (text.match(/(?:^|\s)\d{1,2}\.\s/g) ?? []).length >= 2;
+  // A numbered list squeezed into one line ("…: 1. … 2. … 3. …") opens up into lines first.
+  const numbered = !text.includes("\n") && /(?:^|\s)1\.\s/.test(text) && (text.match(/(?:^|\s)\d{1,2}\.\s/g) ?? []).length >= 2;
   // Full Windows paths are already in the cards above; in the text a folder is named by its last part.
   const tidy = shortPaths(numbered ? text.replace(/\s(\d{1,2})\.\s(?=\S)/g, "\n$1. ") : text);
-  // A bulleted list squeezed into one line ("…: - «A» — … - «B» — …") opens up too: once a list starts after a
-  // colon, every " - " after the end of an item starts the next one.
+  // A bulleted list squeezed into one line ("…: - «A» — … - «B» — …") opens up too.
   const squeezed = /:\s+-\s+\S/.test(tidy) && !tidy.includes("\n- ");
-  const lines = tidy
-    .replace(/\r/g, "")
-    .replace(/:\s+-\s+(?=\*\*|\S)/g, ":\n- ")
-    .replace(squeezed ? /([.)»!?;])\s+-\s+(?=\S)/g : /(\.)\s+-\s+(?=\*\*)/g, "$1\n- ")
-    .split("\n")
-    .map((l) => l.trim());
-  const blocks: { list: boolean; items: string[] }[] = [];
-  for (const l of lines) {
-    if (!l) {
-      blocks.push({ list: false, items: [] });
-      continue;
-    }
-    const item = l.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
-    const last = blocks[blocks.length - 1];
-    if (item) {
-      if (last?.list) last.items.push(item[1]);
-      else blocks.push({ list: true, items: [item[1]] });
-    } else if (last && !last.list && last.items.length) last.items.push(l);
-    else blocks.push({ list: false, items: [l.replace(/^#+\s*/, "")] });
-  }
-  return (
-    <div className="grid gap-1.5 break-words text-[0.8125rem] leading-relaxed">
-      {blocks
-        .filter((b) => b.items.length)
-        .map((b, i) =>
-          b.list ? (
-            <ul key={i} className="grid list-disc gap-0.5 pl-4 marker:text-muted">
-              {b.items.map((x, k) => (
-                <li key={k}>{inline(x)}</li>
-              ))}
-            </ul>
-          ) : (
-            <p key={i}>{inline(b.items.join(" "))}</p>
-          ),
-        )}
-    </div>
-  );
+  const open = squeezed ? tidy.replace(/:\s+-\s+(?=\*\*|\S)/g, ":\n- ").replace(/([.)»!?;])\s+-\s+(?=\S)/g, "$1\n- ") : tidy;
+  return <Markdown text={open} className="text-[0.8125rem]" />;
 }
 
 function CardView({ id, card }: { id: number; card: Card }) {
@@ -128,7 +77,7 @@ function CardView({ id, card }: { id: number; card: Card }) {
     return (
       <div className={shell} style={{ boxShadow: `inset 3px 0 0 ${TONE[card.tone]}` }}>
         {card.title && <div className="mb-1 text-[0.6875rem] text-muted">{card.title}</div>}
-        {card.sentence.length > 160 || /\n|\*\*|\s-\s\*\*/.test(card.sentence) ? <Rich text={card.sentence} /> : <p className="break-words text-[0.875rem] font-medium leading-snug">{shortPaths(card.sentence)}</p>}
+        {card.sentence.length > 160 || /\n|\*\*|`|\s-\s\*\*/.test(card.sentence) ? <Rich text={card.sentence} /> : <p className="break-words text-[0.875rem] font-medium leading-snug">{shortPaths(card.sentence)}</p>}
         {!!card.todo?.length && (
           <ul className="mt-2 grid gap-1 text-[0.75rem] leading-relaxed text-muted">
             {card.todo.map((x) => (

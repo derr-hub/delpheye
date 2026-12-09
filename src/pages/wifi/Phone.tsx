@@ -309,46 +309,56 @@ export function Phone() {
   return (
     <div className="grid gap-4" data-testid="phone-page">
       <HomePeople />
-      <div className="grid gap-4 lg:grid-cols-[auto_1fr]">
-        <div className="rounded-card border border-line bg-surface p-5">
-          <div className="flex items-center gap-3">
-            <span className={`flex h-12 w-12 items-center justify-center rounded-xl ${tone === "safe" ? "bg-safe/15 text-safe" : tone === "accent" ? "bg-accent/15 text-accent" : "bg-warn/15 text-warn"}`}>
-              <Smartphone size={22} />
-            </span>
-            <div>
-              <div className="font-display text-[1.0625rem] font-semibold">{pairing.device ?? t("phone.phone")}</div>
-              <div className={`text-[0.75rem] ${tone === "safe" ? "text-safe" : tone === "accent" ? "text-accent" : "text-warn"}`} data-testid="phone-state" data-state={state}>
-                {state === "live" ? t("phone.live") : state === "idle" ? t("phone.idle") : t("phone.waiting")}
+      {/* Measuring Wi-Fi with the phone (compass, steps, signal): a tool for the Wi-Fi map, folded here. */}
+      <details className="group rounded-card border border-line bg-surface" open={state === "live" || undefined}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4 text-[0.875rem] font-semibold">
+          <Compass size={16} className="text-accent" />
+          {t("phone.measure")}
+          <span className="ml-auto text-[0.75rem] font-normal text-muted">{state === "live" ? t("phone.live") : t("phone.measureHint")}</span>
+        </summary>
+        <div className="grid gap-4 px-5 pb-5">
+          <div className="grid gap-4 lg:grid-cols-[auto_1fr]">
+            <div className="rounded-card border border-line bg-surface p-5">
+              <div className="flex items-center gap-3">
+                <span className={`flex h-12 w-12 items-center justify-center rounded-xl ${tone === "safe" ? "bg-safe/15 text-safe" : tone === "accent" ? "bg-accent/15 text-accent" : "bg-warn/15 text-warn"}`}>
+                  <Smartphone size={22} />
+                </span>
+                <div>
+                  <div className="font-display text-[1.0625rem] font-semibold">{pairing.device ?? t("phone.phone")}</div>
+                  <div className={`text-[0.75rem] ${tone === "safe" ? "text-safe" : tone === "accent" ? "text-accent" : "text-warn"}`} data-testid="phone-state" data-state={state}>
+                    {state === "live" ? t("phone.live") : state === "idle" ? t("phone.idle") : t("phone.waiting")}
+                  </div>
+                </div>
+              </div>
+              {state === "idle" && <p className="mt-3 max-w-[16rem] text-[0.75rem] leading-relaxed text-muted">{t("phone.idleHow")}</p>}
+              <Button variant="quiet" className="mt-4 w-full" icon={<Unplug size={14} />} onClick={stopPairing}>
+                {t("phone.stop")}
+              </Button>
+            </div>
+            <div className="rounded-card border border-line bg-surface p-5 text-[0.8125rem] leading-relaxed">
+              <div className="grid grid-cols-3 gap-3 text-center">
+                {(
+                  [
+                    [Compass, frame?.heading !== null && frame?.heading !== undefined ? `${Math.round(frame.heading)}°` : "—", t("phone.heading")],
+                    [Footprints, frame ? String(frame.steps) : "—", t("phone.steps")],
+                    [Wifi, frame?.linkRssi !== null && frame?.linkRssi !== undefined ? `${frame.linkRssi} dBm` : "—", t("phone.signal")],
+                  ] as const
+                ).map(([Icon, v, l]) => (
+                  <div key={l} className="rounded-xl bg-raised/50 p-3">
+                    <Icon size={16} className="mx-auto text-accent" />
+                    <div className="num mt-1 font-display text-[1.25rem] font-semibold">{v}</div>
+                    <div className="text-[0.6875rem] text-muted">{l}</div>
+                  </div>
+                ))}
+                <p className="col-span-3 text-left text-[0.75rem] text-muted">
+                  {t("phone.heard", { count: frame?.scan.length ?? 0, age: frame?.scanAt ? Math.max(0, Math.round((Date.now() - frame.scanAt) / 1000)) : "—" })}
+                </p>
               </div>
             </div>
           </div>
-          {state === "idle" && <p className="mt-3 max-w-[16rem] text-[0.75rem] leading-relaxed text-muted">{t("phone.idleHow")}</p>}
-          <Button variant="quiet" className="mt-4 w-full" icon={<Unplug size={14} />} onClick={stopPairing}>
-            {t("phone.stop")}
-          </Button>
+          <LiveCompass />
         </div>
-        <div className="rounded-card border border-line bg-surface p-5 text-[0.8125rem] leading-relaxed">
-          <div className="grid grid-cols-3 gap-3 text-center">
-            {(
-              [
-                [Compass, frame?.heading !== null && frame?.heading !== undefined ? `${Math.round(frame.heading)}°` : "—", t("phone.heading")],
-                [Footprints, frame ? String(frame.steps) : "—", t("phone.steps")],
-                [Wifi, frame?.linkRssi !== null && frame?.linkRssi !== undefined ? `${frame.linkRssi} dBm` : "—", t("phone.signal")],
-              ] as const
-            ).map(([Icon, v, l]) => (
-              <div key={l} className="rounded-xl bg-raised/50 p-3">
-                <Icon size={16} className="mx-auto text-accent" />
-                <div className="num mt-1 font-display text-[1.25rem] font-semibold">{v}</div>
-                <div className="text-[0.6875rem] text-muted">{l}</div>
-              </div>
-            ))}
-            <p className="col-span-3 text-left text-[0.75rem] text-muted">
-              {t("phone.heard", { count: frame?.scan.length ?? 0, age: frame?.scanAt ? Math.max(0, Math.round((Date.now() - frame.scanAt) / 1000)) : "—" })}
-            </p>
-          </div>
-        </div>
-      </div>
-      <LiveCompass />
+      </details>
       {state === "waiting" &&
         (checking ? (
           <PhoneCheck />

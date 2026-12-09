@@ -1,3 +1,4 @@
+import { Markdown } from "./md";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { add, clear, markRead, messages, mid, now, replace, unreadIn, useChats, type Chat, type Msg } from "./talk";
 import { mainPc, nodesForEye, useHub } from "./hub";
@@ -148,7 +149,7 @@ function Conversation({ chat, back }: { chat: Chat; back: () => void }) {
               <div className={`bubble ${m.who === "me" ? "out" : m.who === "event" ? `event ${m.level ?? ""}` : "in"}`}>
                 {m.title && <b>{m.title}</b>}
                 {m.title && <br />}
-                {m.text}
+                {chat.kind === "eye" && m.who === "them" ? <Markdown text={m.text} /> : m.text}
                 <span className="t">
                   {m.plain ? L("з фактів · ", "from facts · ") : ""}
                   {m.failed ? L("не надіслано · ", "not sent · ") : ""}

@@ -7,6 +7,11 @@ import { go, useApp, type Page } from "../lib/app";
 
 /** What each release brings, newest first; texts live under whatsnew.<id>. */
 const RELEASES: Record<string, { id: string; icon: LucideIcon; page: Page | null }[]> = {
+  "1.0.1": [
+    { id: "eyeMarkdown", icon: Eye, page: null },
+    { id: "fastHome", icon: Zap, page: "home" },
+    { id: "phoneCards", icon: Smartphone, page: "phone" },
+  ],
   "1.0.0": [
     { id: "simpleMode", icon: LayoutDashboard, page: "overview" },
     { id: "roles", icon: Smartphone, page: "phone" },

@@ -13,7 +13,9 @@ export function installDevMock() {
       if (cmd === "app_status") return { elevated: false, sandbox: true, version: "preview" };
       if (cmd === "admin_status" || cmd === "admin_always_set") return { elevated: false, always: cmd === "admin_always_set" };
       if (cmd === "companion_invite") return { pages: ["http://192.168.1.10:47811/get?i=preview&k=preview"], link: "delpheye://pair?i=preview", invite: { until: 0 } };
-      if (cmd === "companion_people") return [{ device: "samsung SM-S928B", role: "admin", seen: Math.floor(Date.now() / 1000) - 120, secure: true, presence: false }, { device: "Mum", role: "family", seen: 0, secure: true, presence: false }];
+      if (cmd === "companion_people") return [{ device: "samsung SM-S928B", role: "admin", seen: Math.floor(Date.now() / 1000) - 120, secure: true, presence: false, paired: 1764000000, ip: "192.168.1.23", app: "1.0.0", battery: 64, fingerprint: "AB12-CD34-EF56" }, { device: "Mum", role: "family", seen: 0, secure: true, presence: false }];
+      if (cmd === "modules_list") return ["reflex", "guard", "watchdog", "timeline", "watcher", "eye", "updates", "ransom", "usb", "netwatch", "persist", "lolbin"].map((id) => ({ id, kind: "function", builtin: true, on: true, name: "", version: "1.0.0", author: "DelphEye", listens: [], actions: [], rights: [], lang: "", short: "", base: "" }));
+      if (cmd === "shield_pauses") return [{ key: "shield_usb", until: Math.floor(Date.now() / 1000) + 3600 }];
       if (cmd === "home_set_role") return { role: "centre", centre: "DEV-PREVIEW", at: 1 };
       if (cmd === "journal_list" || cmd === "disk_drives" || cmd === "quarantine_list") return [];
       if (cmd === "cleanup_scan") return { scanId: 1, elevated: false, sandbox: true, durationMs: 0, categories: [] };

@@ -137,6 +137,12 @@ pub fn peer_request(app: &AppHandle, p: &Peer, path: &str, body: &Value) -> (u16
             crate::errlog::write("home", &format!("{} says: {state}", p.name));
             (200, json!({}))
         }
+        // A member has news (a new alert, a changed state): read it now, not at the next turn.
+        ("member", "/member/nudge") if is_centre(app) => {
+            let (app, p) = (app.clone(), p.clone());
+            std::thread::spawn(move || read_one(&app, &p));
+            (200, json!({}))
+        }
         _ => (403, json!({ "error": "not-allowed" })),
     }
 }
@@ -196,75 +202,84 @@ fn note_power(key: &str, state: &str) {
     bump();
 }
 
-/// A turn of the centre: each member's state and new alerts. Runs every 15 s on the centre.
+/// A turn of the centre: each member's state and new alerts, all members at once (a sleeping one no longer
+/// holds up the rest). Runs every 15 s on the centre, and at once for a member that nudges it.
 pub fn read_members(app: &AppHandle) {
     if !is_centre(app) {
         return;
     }
+    let list: Vec<Peer> = peers(app).into_iter().filter(|p| p.role == "member").collect();
+    std::thread::scope(|s| {
+        for p in &list {
+            s.spawn(move || read_one(app, p));
+        }
+    });
+}
+
+/// Reads one member: its status and new alerts. Tells the phones when something changed.
+fn read_one(_app: &AppHandle, p: &Peer) {
     let now = crate::timeline::now();
-    for p in peers(app).into_iter().filter(|p| p.role == "member") {
-        let last = with_hub(|h| h.members.get(&p.key).map(|m| m.last_alert).unwrap_or(-1));
-        let status = ask_peer(&p, "/status", &json!({}), Duration::from_secs(4));
-        let mut changed = false;
-        match status {
-            Ok(st) => {
-                let alerts = ask_peer(&p, "/alerts", &json!({ "after": last.max(0) }), Duration::from_secs(4)).ok();
-                with_hub(|h| {
-                    let m = h.members.entry(p.key.clone()).or_insert_with(|| fresh(&p.key));
-                    changed |= m.power != "active";
-                    m.name = p.name.clone();
-                    m.key = p.key.clone();
-                    m.kind = p.kind.clone();
-                    m.power = "active".into();
-                    m.seen = now;
-                    m.status = st;
-                    m.said = None;
-                    let mut fresh = Vec::new();
-                    if let Some(list) = alerts.and_then(|a| a["alerts"].as_array().cloned()) {
-                        // The first look only learns where the list stands.
-                        let first = m.last_alert < 0;
-                        let mut top = m.last_alert.max(0);
-                        for a in list {
-                            let id = a["id"].as_i64().unwrap_or(0);
-                            if id > top {
-                                if !first {
-                                    let mut a = a.clone();
-                                    a["node"] = json!(p.name);
-                                    a["nodeKey"] = json!(p.key);
-                                    fresh.push(a);
-                                }
-                                top = id;
-                            }
-                        }
-                        m.last_alert = top;
-                    }
-                    if !fresh.is_empty() {
-                        changed = true;
-                        h.alerts.extend(fresh);
-                        let n = h.alerts.len();
-                        if n > 200 {
-                            h.alerts.drain(..n - 200);
-                        }
-                    }
-                });
-            }
-            Err(_) => with_hub(|h| {
+    let last = with_hub(|h| h.members.get(&p.key).map(|m| m.last_alert).unwrap_or(-1));
+    let status = ask_peer(&p, "/status", &json!({}), Duration::from_secs(4));
+    let mut changed = false;
+    match status {
+        Ok(st) => {
+            let alerts = ask_peer(&p, "/alerts", &json!({ "after": last.max(0) }), Duration::from_secs(4)).ok();
+            with_hub(|h| {
                 let m = h.members.entry(p.key.clone()).or_insert_with(|| fresh(&p.key));
+                changed |= m.power != "active";
                 m.name = p.name.clone();
                 m.key = p.key.clone();
                 m.kind = p.kind.clone();
-                // Said it would sleep or shut down: that is what it is. Else simply not answering.
-                let power = match &m.said {
-                    Some((s, _)) if s == "asleep" || s == "off" => s.clone(),
-                    _ => "lost".into(),
-                };
-                changed |= m.power != power;
-                m.power = power;
-            }),
+                m.power = "active".into();
+                m.seen = now;
+                m.status = st;
+                m.said = None;
+                let mut fresh = Vec::new();
+                if let Some(list) = alerts.and_then(|a| a["alerts"].as_array().cloned()) {
+                    // The first look only learns where the list stands.
+                    let first = m.last_alert < 0;
+                    let mut top = m.last_alert.max(0);
+                    for a in list {
+                        let id = a["id"].as_i64().unwrap_or(0);
+                        if id > top {
+                            if !first {
+                                let mut a = a.clone();
+                                a["node"] = json!(p.name);
+                                a["nodeKey"] = json!(p.key);
+                                fresh.push(a);
+                            }
+                            top = id;
+                        }
+                    }
+                    m.last_alert = top;
+                }
+                if !fresh.is_empty() {
+                    changed = true;
+                    h.alerts.extend(fresh);
+                    let n = h.alerts.len();
+                    if n > 200 {
+                        h.alerts.drain(..n - 200);
+                    }
+                }
+            });
         }
-        if changed {
-            bump();
-        }
+        Err(_) => with_hub(|h| {
+            let m = h.members.entry(p.key.clone()).or_insert_with(|| fresh(&p.key));
+            m.name = p.name.clone();
+            m.key = p.key.clone();
+            m.kind = p.kind.clone();
+            // Said it would sleep or shut down: that is what it is. Else simply not answering.
+            let power = match &m.said {
+                Some((s, _)) if s == "asleep" || s == "off" => s.clone(),
+                _ => "lost".into(),
+            };
+            changed |= m.power != power;
+            m.power = power;
+        }),
+    }
+    if changed {
+        bump();
     }
 }
 
@@ -327,6 +342,29 @@ pub fn tell_power(app: &AppHandle, state: &str) {
     }
 }
 
+/// A member's news (a new alert): the centre is nudged to read it now. Several in a second make one nudge.
+pub fn nudge(app: &AppHandle) {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    {
+        let mut l = LAST.lock().unwrap();
+        if l.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+            return;
+        }
+        *l = Some(std::time::Instant::now());
+    }
+    if crate::home::centre::role(app).role != "member" {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // Let the alert land in the list first.
+        std::thread::sleep(Duration::from_millis(300));
+        if let Some(c) = the_centre(&app) {
+            let _ = ask_peer(&c, "/member/nudge", &json!({}), Duration::from_millis(2500));
+        }
+    });
+}
+
 /// Windows tells this callback a moment before the PC sleeps and right after it wakes.
 unsafe extern "system" fn on_power(_context: *const core::ffi::c_void, kind: u32, _setting: *const core::ffi::c_void) -> u32 {
     const SUSPEND: u32 = 4;
@@ -366,7 +404,7 @@ pub fn start(app: &AppHandle) {
     // SAFETY: the parameters live for the life of the process; the handle is kept by Windows until exit.
     let r = unsafe { PowerRegisterSuspendResumeNotification(DEVICE_NOTIFY_CALLBACK, windows::Win32::Foundation::HANDLE(params as *mut _), &mut handle) };
     crate::errlog::write("home", &format!("sleep and wake notices: {}", r.0 == 0));
-    crate::scheduler::add("home.members", Duration::from_secs(20), Duration::from_secs(15), false, read_members);
+    crate::scheduler::add("home.members", Duration::from_secs(3), Duration::from_secs(15), false, read_members);
     // A member just started: tell the centre it is awake.
     let app = app.clone();
     std::thread::spawn(move || {

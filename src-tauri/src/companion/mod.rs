@@ -140,6 +140,11 @@ struct Phone {
     /// Its role in the home (1.0): admin, family, child, guest. Phones paired before 1.0 are admins.
     #[serde(default = "admin_role")]
     role: String,
+    /// What the phone says about itself with each request (1.0.1): its app version and battery.
+    #[serde(default)]
+    app: Option<String>,
+    #[serde(default)]
+    battery: Option<u8>,
 }
 
 fn admin_role() -> String {
@@ -166,7 +171,7 @@ fn kept_phones(v: &Value) -> Vec<Phone> {
     if let Some(list) = v.get("phones").and_then(|p| serde_json::from_value::<Vec<Phone>>(p.clone()).ok()) {
         return list;
     }
-    v["token"].as_str().map(|t| vec![Phone { token: t.to_string(), device: v["device"].as_str().map(str::to_string), at: 0, ip: None, key: None, presence: false, seen: 0, role: admin_role() }]).unwrap_or_default()
+    v["token"].as_str().map(|t| vec![Phone { token: t.to_string(), device: v["device"].as_str().map(str::to_string), at: 0, ip: None, key: None, presence: false, seen: 0, role: admin_role(), app: None, battery: None }]).unwrap_or_default()
 }
 
 /// The PC's own static key for the secure link: made once, kept in Credential Manager.
@@ -652,7 +657,10 @@ fn people(shared: &Arc<Mutex<Shared>>) -> Vec<Value> {
     let s = shared.lock().unwrap();
     s.phones
         .iter()
-        .map(|p| json!({ "device": p.device.clone().unwrap_or_else(|| "Android".into()), "role": p.role, "seen": p.seen, "secure": p.key.is_some(), "presence": p.presence }))
+        .map(|p| {
+            let fingerprint = p.key.as_deref().and_then(|k| link::unb64(k).ok()).map(|k| link::fingerprint(&k));
+            json!({ "device": p.device.clone().unwrap_or_else(|| "Android".into()), "role": p.role, "seen": p.seen, "secure": p.key.is_some(), "presence": p.presence, "paired": p.at, "ip": p.ip, "app": p.app, "battery": p.battery, "fingerprint": fingerprint })
+        })
         .collect()
 }
 
@@ -758,7 +766,7 @@ fn pair(app: &AppHandle, shared: &Arc<Mutex<Shared>>, body: &Value, key: &str, p
     let role = invited.as_ref().map(|i| i.role.clone()).unwrap_or_else(|| if s.phones.iter().any(|p| p.role == "admin") { "family".into() } else { "admin".into() });
     // The same phone pairing again (by its key or its name) replaces its old entry; at most 8 are kept.
     s.phones.retain(|p| p.key.as_deref() != Some(key) && (p.device.is_none() || p.device != device));
-    s.phones.push(Phone { token: token(), device, at: crate::timeline::now(), ip: Some(peer.ip().to_string()), key: Some(key.to_string()), presence: false, seen: crate::timeline::now(), role: role.clone() });
+    s.phones.push(Phone { token: token(), device, at: crate::timeline::now(), ip: Some(peer.ip().to_string()), key: Some(key.to_string()), presence: false, seen: crate::timeline::now(), role: role.clone(), app: None, battery: None });
     if s.phones.len() > 8 {
         s.phones.remove(0);
     }
@@ -827,6 +835,12 @@ fn paired(shared: &Arc<Mutex<Shared>>, body: &Value, peer: SocketAddr, secure: b
         if let Some(p) = s.phones.iter_mut().find(|p| p.token == t) {
             p.ip = Some(peer.ip().to_string());
             p.seen = crate::timeline::now();
+            if let Some(v) = body["phoneApp"].as_str().filter(|v| v.len() <= 20 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')) {
+                p.app = Some(v.to_string());
+            }
+            if let Some(b) = body["phoneBattery"].as_u64().filter(|b| *b <= 100) {
+                p.battery = Some(b as u8);
+            }
         }
     }
     ok
@@ -1160,8 +1174,8 @@ mod tests {
     fn a_token_alone_works_only_until_the_phone_moves_to_the_link() {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let peer = SocketAddr::from(([192, 168, 1, 5], 5000));
-        let old = Phone { token: "t-old".into(), device: Some("Old".into()), at: 0, ip: None, key: None, presence: false, seen: 0, role: "admin".into() };
-        let moved = Phone { token: "t-new".into(), device: Some("New".into()), at: 0, ip: None, key: Some(link::b64(&[7u8; 32])), presence: false, seen: 0, role: "admin".into() };
+        let old = Phone { token: "t-old".into(), device: Some("Old".into()), at: 0, ip: None, key: None, presence: false, seen: 0, role: "admin".into(), app: None, battery: None };
+        let moved = Phone { token: "t-new".into(), device: Some("New".into()), at: 0, ip: None, key: Some(link::b64(&[7u8; 32])), presence: false, seen: 0, role: "admin".into(), app: None, battery: None };
         shared.lock().unwrap().phones = vec![old, moved];
         assert!(paired(&shared, &json!({ "token": "t-old" }), peer, false), "not moved yet: still answered");
         assert!(!paired(&shared, &json!({ "token": "t-new" }), peer, false), "moved: its token alone is refused");
