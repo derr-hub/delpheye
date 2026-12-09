@@ -16,6 +16,7 @@ import { HelpCard } from "../components/HelpCard";
 import { checkSlowdown } from "../components/Slowdown";
 import { Snail } from "lucide-react";
 import { useSecurity } from "../lib/security";
+import { PausedBar } from "../components/PausedBar";
 
 const LEVEL_KEY: Record<HealthLevel, string> = {
   good: "overview.healthGood",
@@ -234,6 +235,7 @@ export function Overview() {
       variants={{ show: { transition: { staggerChildren: 0.05 } } }}
       className="grid grid-cols-12 gap-4"
     >
+      <PausedBar />
       <TopThree />
       {/* Health */}
       <Card className="leaf col-span-12 flex flex-col gap-4 lg:col-span-5" attention={level !== "good"}>

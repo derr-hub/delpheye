@@ -282,7 +282,7 @@ fn on(app: &AppHandle) -> bool {
 }
 
 pub fn auto(app: &AppHandle) -> bool {
-    crate::watcher::kv_get(&app.state::<Journal>(), "guard_auto").as_deref() != Some("0")
+    crate::watcher::kv_get(&app.state::<Journal>(), "guard_auto").as_deref() != Some("0") && !crate::settings::paused("guard_auto")
 }
 
 /// Tells the person, in their language: island or notification, and the watcher's history.
@@ -510,6 +510,11 @@ pub fn start(app: AppHandle) {
                         tell(&app, if severity == Severity::High { "risk" } else { "warn" },
                             (format!("Підозрілий запуск: {name}"), format!("{}. Якщо це не ти — відкрий «Захист».", short(&cmd, 90))),
                             (format!("Suspicious start: {name}"), format!("{}. If it was not you — open Protection.", short(&cmd, 90))));
+                    } else if severity == Severity::Medium && crate::settings::on(&app.state::<Journal>(), "shield_lolbin") && told.insert(format!("lol|{name}|{reason}")) {
+                        // The script and system-tool watch (1.0): a medium start is only told, once per program and way.
+                        tell(&app, "warn",
+                            (format!("Незвичний запуск: {name}"), format!("Системний інструмент чи скрипт запущено так, як іноді роблять атаки ({}). Якщо це не ти — глянь «Захист».", short(&cmd, 80))),
+                            (format!("Unusual start: {name}"), format!("A system tool or script started the way attacks sometimes do ({}). If it was not you — check Protection.", short(&cmd, 80))));
                     }
                 }
                 pids = current;

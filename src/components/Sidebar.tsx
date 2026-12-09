@@ -1,9 +1,11 @@
 import { useEffect, useRef, type ComponentType } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, MessageSquareHeart, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Search } from "lucide-react";
+import { ChevronDown, Layers, MessageSquareHeart, Sparkle, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Search } from "lucide-react";
 import { Wave } from "./Wave";
 import { AdminChip } from "./AdminChip";
+import { LangMenu } from "./LangMenu";
+import { setMode, useMode } from "../lib/mode";
 import { EyeIcons, type IconProps } from "./icons";
 import { NavSearch } from "./NavSearch";
 import { ThemeMenu } from "./ThemeMenu";
@@ -12,9 +14,8 @@ import { fromHere } from "../lib/motion";
 import { openFeedback } from "../lib/feedback";
 import type { Page } from "../lib/app";
 import { unread, useWatcher } from "../lib/watcher";
-import { useModules } from "../lib/modules";
 import { useMetrics } from "../lib/metrics";
-import { NAV_BOTTOM, NAV_GROUPS, NAV_TOP, groupOf, groupPages, openSearch, setCompact, toggleFold, togglePin, useNav, type NavGroup } from "../lib/nav";
+import { groupOf, navFor, groupPages, openSearch, setCompact, toggleFold, togglePin, useNav, type NavGroup } from "../lib/nav";
 
 export const ICONS: Record<Page, ComponentType<IconProps>> = {
   overview: EyeIcons.overview,
@@ -38,6 +39,7 @@ export const ICONS: Record<Page, ComponentType<IconProps>> = {
   modules: EyeIcons.modules,
   lab: EyeIcons.lab,
   report: EyeIcons.journal,
+  care: EyeIcons.cleanup,
 };
 
 /** The computer's own name, as Windows calls it: the group of everything about this PC carries it. */
@@ -106,7 +108,7 @@ function Heading({ id, label, sub, holdsActive }: { id: string; label: string; s
   const { t } = useTranslation();
   const compact = useNav((s) => s.compact);
   const folded = useNav((s) => s.folded.includes(id));
-  if (compact) return <li data-wave={`g:${id}`} data-station className={`mx-auto my-1 h-px shrink-0 ${sub ? "w-3" : "w-6"} bg-line`} aria-hidden />;
+  if (compact) return <li data-wave={`g:${id}`} data-station className={`sep mx-auto my-1 h-px shrink-0 ${sub ? "w-3" : "w-6"} bg-line`} aria-hidden />;
   return (
     <li data-wave={`g:${id}`} data-station className="shrink-0">
       <button
@@ -178,11 +180,10 @@ function Group({ g, page, onChange }: { g: NavGroup; page: Page; onChange: (p: P
 }
 
 export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) => void }) {
-  const { t, i18n } = useTranslation();
-  const extra = useModules((s) => s.languages);
-  const codes = ["uk", "en", ...extra.map((l) => l.lang)];
-  const lang = codes.includes(i18n.language) ? i18n.language : i18n.language.startsWith("uk") ? "uk" : "en";
+  const { t } = useTranslation();
   const { compact, pins, folded } = useNav();
+  const { mode, locked } = useMode();
+  const nav = navFor(mode);
   const list = useRef<HTMLUListElement>(null);
 
   // Ctrl+K (or Cmd+K) finds any section by name, from anywhere in DelphEye.
@@ -239,7 +240,7 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
       </div>
 
       {/* The list scrolls in a low window, so the language and theme below always stay reachable. */}
-      <motion.ul ref={list} layoutScroll className="relative -mr-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden pl-3.5 pr-2">
+      <motion.ul ref={list} layoutScroll className="nav-list relative -mr-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overflow-x-hidden pl-3.5 pr-2">
         <Wave list={list} active={waveActive} fallback={fallback} />
         {pins.length > 0 && (
           <>
@@ -250,46 +251,55 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
             <li className="mx-3 my-1 h-px bg-line/70" aria-hidden />
           </>
         )}
-        {NAV_TOP.map((p) => (
+        {nav.top.map((p) => (
           <Item key={p} page={p} active={p === page} wave={p} onChange={onChange} />
         ))}
-        {NAV_GROUPS.map((grp) => (
+        {nav.groups.map((grp) => (
           <Group key={grp.id} g={grp} page={page} onChange={onChange} />
         ))}
         <li className="mt-auto min-h-3" aria-hidden />
         <li className="mx-3 mb-1 h-px bg-line/70" aria-hidden />
-        {NAV_BOTTOM.map((p) => (
+        {nav.bottom.map((p) => (
           <Item key={p} page={p} active={p === page} wave={p} onChange={onChange} />
         ))}
       </motion.ul>
 
+      {/* The panel's foot, set apart from the sections: version, administrator, language, look, feedback. */}
+      <div className="mb-2 mt-2 h-px shrink-0 bg-line/70" aria-hidden />
       <UpdateChip compact={compact} />
-      <AdminChip compact={compact} />
-      <div className={`flex items-center gap-1.5 ${compact ? "flex-col" : ""}`}>
+      {/* Simple or Full: the whole panel and every page follow it. */}
+      <div className={`mb-2 ${compact ? "flex justify-center" : ""}`} data-testid="mode-switch">
         {compact ? (
-          // Narrow: one button steps through the languages.
           <button
-            onClick={() => i18n.changeLanguage(codes[(codes.indexOf(lang) + 1) % codes.length])}
-            data-testid="lang-next"
-            className="h-8 w-8 rounded-lg border border-line text-[0.6875rem] text-muted transition-colors hover:bg-raised hover:text-fg"
+            onClick={() => setMode(mode === "simple" ? "full" : "simple")}
+            disabled={locked}
+            title={t(mode === "simple" ? "mode.simple" : "mode.full")}
+            aria-label={t(mode === "simple" ? "mode.simple" : "mode.full")}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-line text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-50"
           >
-            {lang === "uk" ? "Укр" : lang === "en" ? "Eng" : extra.find((l) => l.lang === lang)?.short ?? lang}
+            {mode === "simple" ? <Sparkle size={14} /> : <Layers size={14} />}
           </button>
         ) : (
-          <div className="flex flex-1 segmented rounded-lg p-0.5 text-[0.75rem]">
-            {codes.map((code) => (
+          <div className="segmented flex rounded-lg p-0.5 text-[0.75rem]" title={locked ? t("mode.locked") : undefined}>
+            {(["simple", "full"] as const).map((m) => (
               <button
-                key={code}
-                onClick={() => i18n.changeLanguage(code)}
-                data-testid={`lang-${code}`}
-                className={`relative h-7 flex-1 rounded-md transition-colors duration-150 ${lang === code ? "text-fg" : "text-muted hover:text-fg"}`}
+                key={m}
+                onClick={() => setMode(m)}
+                disabled={locked && m === "full"}
+                data-testid={`mode-${m}`}
+                className={`relative h-7 flex-1 rounded-md transition-colors duration-150 disabled:opacity-50 ${mode === m ? "text-fg" : "text-muted hover:text-fg"}`}
               >
-                {lang === code && <motion.span layoutId="lang-active" className="absolute inset-0 rounded-md bg-raised" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
-                <span className="relative">{code === "uk" ? "Укр" : code === "en" ? "Eng" : extra.find((l) => l.lang === code)?.short ?? code}</span>
+                {mode === m && <motion.span layoutId="mode-active" className="absolute inset-0 rounded-md bg-raised" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+                <span className="relative">{t(`mode.${m}`)}</span>
               </button>
             ))}
           </div>
         )}
+      </div>
+      <AdminChip compact={compact} />
+      <div className={`flex items-center gap-1.5 ${compact ? "flex-col" : ""}`}>
+        <LangMenu compact={compact} />
+        <span className="flex-1" />
         <ThemeMenu />
         <button
           onClick={openFeedback}

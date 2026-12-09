@@ -537,7 +537,10 @@ export function Pro() {
     // A session DelphEye already has (e.g. after the page reloaded) is reused, not logged into again.
     if (!overview)
       findRouter().then(() => {
-        if (useRouter.getState().found?.connected) refreshRouter();
+        const { found, signedOut } = useRouter.getState();
+        if (found?.connected) refreshRouter();
+        // With a saved login, the pro view signs in by itself (1.0) — unless signed out by hand just now.
+        else if (found?.saved && !signedOut) void connectRouter(null, null, true);
       });
   }, [overview]);
   return overview ? <Dashboard /> : <Connect />;

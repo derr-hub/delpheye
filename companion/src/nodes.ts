@@ -21,12 +21,19 @@ export interface Node {
 
 /** This phone's own key pair on the secure link: made once, kept in the app's private storage. */
 const ME = "companion.linkKey";
-let mine: { private: string; public: string } | null = null;
-export async function myKeys(): Promise<{ private: string; public: string }> {
-  if (mine) return mine;
-  const kept = localStorage.getItem(ME);
-  mine = await invoke<{ private: string; public: string }>("link_keys", { private: kept });
-  if (!kept) localStorage.setItem(ME, mine.private);
+// One promise for everyone: at the first start several requests ask at once, and each must get the same key
+// (before 0.12.1 each made its own — the PC was told one, the phone kept another).
+let mine: Promise<{ private: string; public: string }> | null = null;
+export function myKeys(): Promise<{ private: string; public: string }> {
+  mine ??= (async () => {
+    const kept = localStorage.getItem(ME);
+    const k = await invoke<{ private: string; public: string }>("link_keys", { private: kept });
+    if (!kept) localStorage.setItem(ME, k.private);
+    return k;
+  })().catch((e) => {
+    mine = null;
+    throw e;
+  });
   return mine;
 }
 
@@ -150,7 +157,7 @@ export async function findAll(): Promise<Found[]> {
  * Pairs with a PC or a server by its code. A PC of 0.10 and later pairs over the secure link: its key comes
  * from its QR code (`key`) or, with the code alone, through SPAKE2 — which only the right code opens.
  */
-export async function pairNode(hosts: string[], port: number, code: string, key?: string): Promise<Node> {
+export async function pairNode(hosts: string[], port: number, code: string, key?: string, invite?: string): Promise<Node> {
   let last = "unreachable";
   for (const host of hosts) {
     try {
@@ -159,10 +166,11 @@ export async function pairNode(hosts: string[], port: number, code: string, key?
       const base = { id: `${host}:${port}`, host, port, kind, name: h.name || host };
       // A PC of 0.10+ and a server agent of 0.12+ pair over the secure link.
       if (h.link?.includes(1)) {
-        if (!code) throw new Error("need-code");
+        // An invite carries the PC's key itself (from its QR); a code alone brings it through SPAKE2.
+        if (!code && !(invite && key)) throw new Error("need-code");
         const pc = key ?? (await invoke<{ key: string }>("link_pake", { base: `http://${host}:${port}`, code })).key;
         const node: Node = { ...base, token: "", key: pc };
-        await call(node, "/pair", { code, device: deviceName });
+        await call(node, "/pair", invite ? { invite, device: deviceName } : { code, device: deviceName });
         return node;
       }
       const r = await invoke<{ token: string }>("call", { url: `http://${host}:${port}/pair`, body: { code, device: deviceName } });
@@ -180,6 +188,9 @@ export async function pairNode(hosts: string[], port: number, code: string, key?
 export function why(e: unknown): string {
   const s = String(e).replace(/^Error: /, "");
   if (s.includes("wrong-code")) return L("Неправильний код.", "Wrong code.");
+  if (s.includes("bad-invite")) return L("Запрошення вже використане або застаріле (діє 24 год). Попроси нове.", "The invite is used up or expired (it lasts 24 h). Ask for a new one.");
+  if (s.includes("not-allowed")) return L("Твоя роль у домі цього не дозволяє — попроси адміністратора.", "Your role in the home does not allow this — ask the admin.");
+  if (s.includes("last-admin")) return L("Це останній адміністратор дому — спершу признач іншого.", "This is the home's last admin — make someone else admin first.");
   if (s.includes("unsupported")) return L("Твій роутер так не вміє (поки лише ASUS).", "Your router cannot do that (ASUS only for now).");
   if (s.includes("no-saved")) return L("На центрі не збережено входу в роутер: увійди в роутер у DelphEye на ПК (Wi-Fi → Роутер) і збережи вхід.", "The centre has no saved router login: sign in to the router in DelphEye on the PC (Wi-Fi → Router) and save it.");
   if (s.includes("filter-unsafe")) return L("У роутері ввімкнено список дозволених пристроїв — DelphEye не змінює, хто взагалі може під'єднатися.", "The router uses an allow-list — DelphEye does not change who may join at all.");

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { AddNode } from "./AddNode";
-import { checkNow, removeNode, useHub } from "./hub";
+import { can, checkNow, removeNode, useHub } from "./hub";
 import { Icon } from "./icons";
 import { fingerprint, type Node } from "./nodes";
 import { Panel } from "./Panel";
 import { HomeMap } from "./HomeMap";
+import { People } from "./People";
 import { ServerPanel } from "./ServerPanel";
 import { L } from "./lang";
 
@@ -37,7 +38,23 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
         <button className="ghost back" onClick={() => setOpen(null)}>
           <Icon name="back" /> {L("Усі пристрої", "All devices")}
         </button>
-        {l?.forgotten && <p className="error">{L(`${open.name} забув цей телефон. Прибери його й під'єднай знову.`, `${open.name} forgot this phone. Remove it and connect again.`)}</p>}
+        {l?.forgotten && (
+          <div className="confirm" data-testid="forgotten">
+            <p className="error">{L(`${open.name} не впізнає цей телефон. Під'єднай його знову — код чи QR на ПК, у розділі «Телефон».`, `${open.name} does not recognise this phone. Connect it again — the code or QR is on the PC, in the Phone section.`)}</p>
+            <div className="actions">
+              <button
+                className="primary"
+                onClick={() => {
+                  removeNode(open.id);
+                  setOpen(null);
+                  setAdding(true);
+                }}
+              >
+                {L("Під'єднати знову", "Connect again")}
+              </button>
+            </div>
+          </div>
+        )}
         {open.kind === "linux" ? <ServerPanel node={open} /> : <Panel node={open} />}
         <Secured node={open} />
         {forgetting ? (
@@ -82,7 +99,8 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
 
   return (
     <div className="screen">
-      {s.nodes.length > 0 && <HomeMap />}
+      {s.nodes.length > 0 && can.control(s.role) && <HomeMap />}
+      {s.nodes.length > 0 && s.role === "admin" && <People />}
       <section className="card">
         <div className="card-head">
           <h2>{L("Зв'язок", "Connection")}</h2>

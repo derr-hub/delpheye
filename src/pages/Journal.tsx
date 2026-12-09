@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSimple } from "../lib/mode";
 import { Effects } from "./journal/Effects";
 import { Events } from "./journal/Events";
 import { AnimatePresence, motion } from "motion/react";
@@ -159,7 +160,10 @@ export function Journal() {
   const { t, i18n } = useTranslation();
   const fmt = useFmt();
   const [entries, setEntries] = useState<Entry[] | null>(null);
-  const [view, setView] = useState<"done" | "events">("done");
+  const [picked, setView] = useState<"done" | "events">("done");
+  // Simple mode: only what DelphEye changed and how to put it back; the system's event stream is in full.
+  const simple = useSimple("journal");
+  const view = simple ? "done" : picked;
 
   useEffect(() => {
     invoke<Entry[]>("journal_list", { limit: 200 })
@@ -172,7 +176,7 @@ export function Journal() {
 
   if (!entries) return null;
   // Two views of one history: what DelphEye did (and undo), and everything that happened, from every source.
-  const tabs = (
+  const tabs = simple ? null : (
     <div className="mb-4 flex gap-1.5" data-testid="journal-views">
       {(["done", "events"] as const).map((v) => (
         <button key={v} onClick={() => setView(v)} aria-pressed={view === v} className={`rounded-lg px-3 py-1.5 text-[0.8125rem] ${view === v ? "bg-raised font-medium text-fg" : "text-muted hover:text-fg"}`} data-testid={`journal-view-${v}`}>

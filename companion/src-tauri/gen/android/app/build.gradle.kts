@@ -14,7 +14,23 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// The permanent release key lives outside the repository (~/.delpheye/android-signing.properties).
+val signing = Properties().apply {
+    val f = File(System.getProperty("user.home"), ".delpheye/android-signing.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
 android {
+    signingConfigs {
+        if (signing.getProperty("storeFile") != null) {
+            create("delpheye") {
+                storeFile = file(signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("keyPassword")
+            }
+        }
+    }
     compileSdk = 37
     namespace = "com.delpheye.companion"
     defaultConfig {
@@ -41,8 +57,13 @@ android {
             }
         }
         getByName("release") {
+            signingConfigs.findByName("delpheye")?.let { signingConfig = it }
+            // No shrinking: the Kotlin plugins and JNI classes are found by name.
             optimization {
-               enable = true
+               enable = false
+            }
+            packaging {
+                jniLibs.useLegacyPackaging = true
             }
             proguardFiles(
                 *fileTree(".") {

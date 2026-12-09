@@ -11,7 +11,10 @@
   --color-fg: #e8edf3;
   --color-muted: #94a0b0;
   --color-accent: #64b9f5;
-  --color-intellect: #7c8fff;
+  /* The second brand colour (1.0): violet for the Eye, the home's centre, hints and what is new. The two
+     meet only where something should glow: the drop of light, What's New, the pulse. */
+  --color-brand2: #8a7cff;
+  --color-intellect: #8a7cff;
   --color-safe: #4bc7b0;
   --color-warn: #f1b45b;
   --color-risk: #e0707a;
@@ -47,6 +50,8 @@ html.light {
   --color-warn: #9a6b00;
   --color-risk: #c42b45;
   --color-risk-hover: #a8233a;
+  --color-brand2: #5b4fd6;
+  --color-intellect: #5b4fd6;
 }
 
 html,
@@ -100,8 +105,13 @@ body {
 
 /* Mica (Windows 11): the window backdrop shows through the title bar and navigation; pages
    sit on a translucent layer above it, the way WinUI apps are built. */
+/* Depth: the page is not one flat grey — a faint blue light from above, a faint violet one from below,
+   so cards lift off it without needing borders. */
 .content-layer {
-  background: var(--color-bg);
+  background:
+    radial-gradient(1100px 520px at 85% -12%, rgb(100 185 245 / 0.07), transparent 70%),
+    radial-gradient(900px 520px at -10% 112%, rgb(138 124 255 / 0.06), transparent 70%),
+    var(--color-bg);
 }
 html.mica,
 html.mica body {
@@ -120,7 +130,10 @@ html.light.mica .content-layer {
   box-shadow: inset 1px 1px 0 rgb(0 0 0 / 0.05);
 }
 html.light .content-layer {
-  background: #f2f2f5;
+  background:
+    radial-gradient(1100px 520px at 85% -12%, rgb(0 103 192 / 0.05), transparent 70%),
+    radial-gradient(900px 520px at -10% 112%, rgb(91 79 214 / 0.05), transparent 70%),
+    #f2f2f5;
 }
 /* Cards: a hairline edge, a lit top and a shadow you feel more than see. */
 /* Cards have volume: light falls from above (a brighter top, a lit edge), the bottom sits in a soft shadow
@@ -193,6 +206,11 @@ html.light .reveal::before {
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
+}
+/* A field that is itself the whole box (the Ctrl+K search): its box shows the focus, not a second ring. */
+.no-ring:focus,
+.no-ring:focus-visible {
+  outline: none;
 }
 
 /* ───────── Motion: only opacity and the individual translate/scale properties, which the GPU
@@ -583,4 +601,51 @@ html.light .shield-stage {
 .line-dashed { background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 10px); opacity: 0.8; }
 @media (prefers-reduced-motion: reduce) {
   .line-beat, .line-ripple, .line-incoming { animation: none; }
+}
+
+/* ───────── The side panel's line: one thin line and a point on every row, a ring where a group begins.
+   They belong to the rows, so when a group folds they move with them — no lag, no overlap. ───────── */
+.nav-list {
+  background-image: linear-gradient(to bottom, transparent, var(--color-line-strong) 28px, var(--color-line-strong) calc(100% - 28px), transparent);
+  background-size: 1px 100%;
+  background-repeat: no-repeat;
+  background-position: 7.5px 0;
+  background-attachment: local;
+}
+.nav-list [data-wave] {
+  position: relative;
+}
+.nav-list [data-wave]::before {
+  content: "";
+  position: absolute;
+  left: -7.6px;
+  top: 50%;
+  width: 3.2px;
+  height: 3.2px;
+  margin-top: -1.6px;
+  border-radius: 50%;
+  background: var(--color-line-strong);
+  pointer-events: none;
+}
+.nav-list [data-station]::before {
+  left: -9px;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  background: var(--color-bg);
+  border: 1.2px solid var(--color-line-strong);
+}
+.nav-list .sep::before {
+  display: none;
+}
+
+/* The two brand colours meeting: only where something should glow. */
+.brand-glow {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--color-accent) 22%, transparent), color-mix(in srgb, var(--color-brand2) 22%, transparent));
+}
+.brand-text {
+  background: linear-gradient(90deg, var(--color-accent), var(--color-brand2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }

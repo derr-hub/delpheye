@@ -58,6 +58,16 @@ pub fn command_risk(command: &str) -> Option<(Severity, &'static str)> {
     if (has(&["cmd /c", "cmd.exe /c"]) || powershell) && web {
         return Some((Severity::Medium, "shell-download"));
     }
+    // Windows' own tools that run code handed to them (living off the land), from where software is not kept.
+    if has(&["wmic"]) && has(&["process call create"]) {
+        return Some((Severity::Medium, "wmic-create"));
+    }
+    if has(&["msbuild", "installutil", "cmstp", "regasm", "regsvcs", "msxsl"]) && in_risky_folder(&c) {
+        return Some((Severity::Medium, "lolbin-run"));
+    }
+    if has(&["wscript", "cscript", "mshta"]) && has(&[".js", ".jse", ".vbs", ".vbe", ".hta", ".wsf"]) && has(&[r"\desktop\"]) {
+        return Some((Severity::Medium, "script-from-desktop"));
+    }
     None
 }
 
@@ -136,7 +146,11 @@ mod tests {
             ("powershell -NoProfile -ExecutionPolicy Bypass -File C:\\x.ps1", Some("ps-hidden-bypass")),
             ("wscript.exe C:\\Users\\me\\AppData\\Local\\Temp\\run.vbs", Some("script-from-temp")),
             ("cmd /c curl https://x/a -o a.exe", Some("shell-download")),
+            ("wmic process call create \"calc.exe\"", Some("wmic-create")),
+            ("C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\MSBuild.exe C:\\Users\\me\\AppData\\Local\\Temp\\x.csproj", Some("lolbin-run")),
+            ("wscript.exe C:\\Users\\me\\Desktop\\invoice.js", Some("script-from-desktop")),
             // Ordinary software.
+            ("C:\\Program Files\\Microsoft Visual Studio\\MSBuild\\Current\\Bin\\MSBuild.exe D:\\code\\app.sln", None),
             ("\"C:\\Program Files (x86)\\Steam\\steam.exe\" -silent", None),
             ("C:\\Windows\\System32\\rundll32.exe C:\\Windows\\System32\\shell32.dll,Control_RunDLL", None),
             ("powershell.exe -File C:\\Program Files\\Vendor\\maintenance.ps1", None),

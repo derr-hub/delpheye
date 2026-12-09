@@ -95,6 +95,12 @@ const uk = {
   },
   whatsnew: {
     items: {
+      simpleMode: { title: "Простий і повний режим", text: "DelphEye тепер має два вигляди. Простий — для щоденного: Огляд, Дім, Телефон, простий Wi-Fi, стан ПК, процеси, диск, «Догляд» в одну кнопку, Захист, Камера й мікрофон, Журнал і Модулі — коротко, словами «усе гаразд» чи «варто глянути». Повний — усе, як було, з усіма інструментами. Перемикач — унизу бічної панелі; на будь-якій простій сторінці можна натиснути «Показати все», а пошук Ctrl+K знаходить і приховані розділи." },
+      roles: { title: "Ролі в домі й запрошення", text: "Кожен телефон тепер має роль: адміністратор, родина, дитина чи гість — і бачить лише своє. ПК перевіряє роль за ключем телефона, а не за його словами. Останнього адміністратора не можна понизити; загублений адмін відновлюється з екрана ПК. Запросити людину — QR-код із наперед вибраною роллю: він дає застосунок і одразу приєднує до дому, без 6-значного коду. На сторінці «Телефон» на ПК — люди з ролями, «Написати» й «Знайти телефон» (дзвонить навіть на беззвучному)." },
+      wizard: { title: "Майстер першого запуску", text: "Нова установка починається з кількох кроків: режим, центр дому, телефон за QR-кодом, роутер і родина. Wi-Fi Pro сам входить у роутер зі збереженим логіном, доки не натиснеш «Вийти»." },
+      protect100: { title: "Пауза замість вимкнення і два нові модулі", text: "Щити захисту більше не вимикаються назавжди: їх ставлять на паузу на годину або до перезапуску — далі вони повертаються самі. Пауза видна на Огляді й на телефоні, а з телефона її ставить лише адміністратор. Нові модулі: нагляд за закріпленням (нові заплановані завдання, служби, WMI-підписки) і нагляд за скриптами та вбудованими інструментами Windows (PowerShell, mshta, wmic, MSBuild тощо)." },
+      look100: { title: "Глибший вигляд", text: "Другий фірмовий колір — фіолетовий для Ока, дому й нового, — і глибший фон. Меню теми й мови більше не обрізаються, рядок версії має своє місце, крапки бічної панелі їдуть плавно, у пошуку немає подвійної рамки, а «Що нового» гортається й згортає старі версії." },
+      fixes100: { title: "Телефон: виправлення і новий підпис", text: "Телефон більше не «забуває» ПК (гонка ключів), кнопка «Назад» Android веде назад, а не закриває застосунок, нижнє меню — кругле і без перельоту, кнопки керування — плитки, центр дому можна витягти з центру карти. Застосунок тепер підписаний постійним ключем: один раз його треба видалити й поставити наново, далі оновлення ставитимуться поверх." },
       hubCentre: { title: "Телефон говорить із центром", text: "Телефон тепер питає лише центр дому: той сам збирає стан усіх ПК і серверів і повідомляє про подію тієї ж миті, а не при наступній перевірці — швидше й легше для батареї. Керування не обмежене: команда запечатується ключем саме потрібного ПК, і центр лише передає її, не маючи змоги прочитати чи підробити. ПК, що засинає або вимикається, сам каже про це центру — видно «спить» чи «вимкнений», а не просто «не відповідає». Агент на Linux-сервері тепер теж на захищеному зв'язку." },
       phoneWidgets: { title: "Віджети й пульс дому", text: "Три віджети на головний екран Android: пульс дому, пристрої зі станом і навантаженням, і великий — з останніми подіями й кнопками. На головній застосунку — кільце «пульс дому», на «Карті дому» — живі лінії зв'язку. Застосунок пам'ятає останній стан і показує його поза домом." },
       phoneDaily: { title: "Щоденне на телефоні", text: "Новий пристрій у мережі — відповідай прямо зі сповіщення: «Моє», «Гість», «Чуже». Тихі години: уночі без звуку, крім загроз. «Хто вдома» — лише за згодою власника телефона. Жести: свайп по пристрою — чиє це, довге натискання — у групу." },
@@ -220,7 +226,16 @@ const uk = {
     declined: "Windows не дав дозволу (вікно підтвердження закрито).",
     failed: "Не вдалося змінити — спробуй ще раз.",
   },
+  mode: {
+    simple: "Простий",
+    full: "Повний",
+    locked: "Адміністратор дому залишив цьому ПК простий режим",
+    showAll: "Показати все",
+    showSimple: "Простіше",
+  },
   nav: {
+    care: "Догляд",
+    language: "Мова",
     programs: "Програми",
     home: "Дім",
     phone: "Телефон",
@@ -337,7 +352,8 @@ const uk = {
     },
   },
   security: {
-    map: { module: { ransom: "Щит від шифрувальників", usb: "USB-пристрої", netwatch: "Мережевий щит" } },
+    map: { module: { ransom: "Щит від шифрувальників", usb: "USB-пристрої", netwatch: "Мережевий щит", persist: "Закріплення", lolbin: "Скрипти й системні інструменти" } },
+    pause: { pause: "Пауза", hour: "На 1 годину", toRestart: "До перезапуску", until: "На паузі до {{when}}", restart: "перезапуску", resume: "Відновити", turnOn: "Увімкнути", paused: "На паузі: {{list}}" },
     modules: {
       on: "Увімкнено",
       ransomDetail: "Стежить за папками: {{n}}",
@@ -349,6 +365,8 @@ const uk = {
         ransom: { listens: "Зміни файлів у Робочому столі, Документах, Зображеннях, Музиці, Відео й Завантаженнях", does: "Якщо файли масово стають «шумом» чи отримують нове розширення — призупиняє того, хто це робить, і каже тобі", needs: "Нічого" },
         usb: { listens: "Під'єднання USB-пристроїв", does: "Повідомляє про новий пристрій; про клавіатуру чи мережеву карту — наполегливо, бо такі можуть «друкувати» команди", needs: "Нічого" },
         netwatch: { listens: "Нові з'єднання програм з інтернетом і завантаження бібліотек", does: "Помічає програму, що вперше вийшла в інтернет чи запущена з Temp/Завантажень, і бібліотеки з дивних місць", needs: "Для миттєвих подій і бібліотек — права адміністратора" },
+        persist: { listens: "Заплановані завдання, служби й WMI-підписки — те, що повертає програму після перезапуску", does: "Каже про кожне нове; схоже на атаку — як ризик, звичайний оновлювач — тихою приміткою", needs: "Нічого; WMI — через помічника" },
+        lolbin: { listens: "Запуски PowerShell, mshta, rundll32, certutil, wmic, MSBuild, wscript та інших вбудованих інструментів", does: "Небезпечні запуски Вартовий зупиняє сам; підозрілі, але не явні — тут показуються попередженням", needs: "Для миттєвих подій — права адміністратора" },
       },
     },
     line: {
@@ -526,6 +544,12 @@ const en: typeof uk = {
   },
   whatsnew: {
     items: {
+      simpleMode: { title: "Simple and full mode", text: "DelphEye now has two looks. Simple is for every day: Overview, Home, Phone, simple Wi-Fi, PC state, processes, disk, one-button Care, Protection, Camera & mic, Journal and Modules — short, in words like all good or worth a look. Full is everything as before, with every tool. The switch sits at the bottom of the sidebar; any simple page has Show everything, and Ctrl+K search finds the hidden sections too." },
+      roles: { title: "Roles in the home and invites", text: "Every phone now has a role — admin, family, child or guest — and sees only its own. The PC checks the role by the phone's key, not by its word. The last admin cannot be demoted; a lost admin is restored from the PC's screen. To invite someone, a QR code with the role chosen beforehand: it gives the app and joins the home at once, no 6-digit code. The PC's Phone page shows people with roles, Write and Find phone (it rings even on silent)." },
+      wizard: { title: "First-run wizard", text: "A new install starts with a few steps: the mode, the home's centre, the phone by QR code, the router and the family. Wi-Fi Pro signs in to the router with the saved login by itself until you press Sign out." },
+      protect100: { title: "Pause instead of off, and two new modules", text: "Protection shields are no longer switched off for good: they are paused for an hour or until restart, then come back by themselves. A pause shows on the Overview and on the phone, and only an admin can set it from the phone. New modules: the persistence watch (new scheduled tasks, services, WMI subscriptions) and the script and built-in tools watch (PowerShell, mshta, wmic, MSBuild and more)." },
+      look100: { title: "A deeper look", text: "A second brand colour — violet for the Eye, the home and what is new — and deeper backgrounds. The theme and language menus are no longer clipped, the version line has its own room, the sidebar dots glide smoothly, search has no double ring, and What's new scrolls and folds older versions." },
+      fixes100: { title: "Phone: fixes and a new signature", text: "The phone no longer forgets the PC (a key race), Android's Back goes back instead of closing the app, the bottom menu is round with no overshoot, control buttons are tiles, and the home's centre can be dragged out of the map's centre. The app is now signed with a permanent key: remove and install it once more, and later updates install over it." },
       hubCentre: { title: "The phone talks to the centre", text: "The phone now asks only the home's centre: it gathers every PC's and server's state and tells about an event the moment it happens, not on the next check — faster and lighter on the battery. Control is not limited: a command is sealed to the very PC it is for, and the centre only carries it, unable to read or forge it. A PC going to sleep or shutting down tells the centre — you see asleep or off, not just not answering. The Linux server agent is on the secure link too." },
       phoneWidgets: { title: "Widgets and the home's pulse", text: "Three Android home-screen widgets: the home's pulse, devices with their state and load, and a large one with the latest events and buttons. The app's home shows a pulse ring, the Home map live connection lines. The app remembers the last state and shows it away from home." },
       phoneDaily: { title: "Everyday on the phone", text: "A new device on the network — answer right from the notification: Mine, Guest, Stranger. Quiet hours: silent at night, except threats. Who is home — only with the phone owner's consent. Gestures: swipe a device for whose it is, hold it to put it in a group." },
@@ -651,7 +675,16 @@ const en: typeof uk = {
     declined: "Windows did not allow it (the confirmation was closed).",
     failed: "Could not change it — try again.",
   },
+  mode: {
+    simple: "Simple",
+    full: "Full",
+    locked: "The home's administrator kept this PC in simple mode",
+    showAll: "Show everything",
+    showSimple: "Simpler",
+  },
   nav: {
+    care: "Care",
+    language: "Language",
     programs: "Programs",
     home: "Home",
     phone: "Phone",
@@ -768,7 +801,8 @@ const en: typeof uk = {
     },
   },
   security: {
-    map: { module: { ransom: "Ransomware shield", usb: "USB devices", netwatch: "Network shield" } },
+    map: { module: { ransom: "Ransomware shield", usb: "USB devices", netwatch: "Network shield", persist: "Persistence", lolbin: "Scripts and system tools" } },
+    pause: { pause: "Pause", hour: "For 1 hour", toRestart: "Until restart", until: "Paused until {{when}}", restart: "restart", resume: "Resume", turnOn: "Turn on", paused: "Paused: {{list}}" },
     modules: {
       on: "On",
       ransomDetail: "Watches folders: {{n}}",
@@ -780,6 +814,8 @@ const en: typeof uk = {
         ransom: { listens: "File changes in Desktop, Documents, Pictures, Music, Videos and Downloads", does: "If files turn into “noise” en masse or get a new extension, pauses whoever does it and tells you", needs: "Nothing" },
         usb: { listens: "USB devices being plugged in", does: "Tells about a new device; insists for a keyboard or network adapter, which can “type” commands", needs: "Nothing" },
         netwatch: { listens: "Programs' new internet connections and library loads", does: "Notices a program going online for the first time or started from Temp/Downloads, and libraries from odd places", needs: "For instant events and libraries — administrator rights" },
+        persist: { listens: "Scheduled tasks, services and WMI subscriptions — what brings a program back after a restart", does: "Tells about each new one; an attack's shape as a risk, an ordinary updater as a quiet note", needs: "Nothing; WMI through the helper" },
+        lolbin: { listens: "Starts of PowerShell, mshta, rundll32, certutil, wmic, MSBuild, wscript and other built-in tools", does: "The Guard stops dangerous starts itself; suspicious but unclear ones show here as a warning", needs: "For instant events — administrator rights" },
       },
     },
     line: {

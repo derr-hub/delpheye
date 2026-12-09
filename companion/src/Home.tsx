@@ -1,4 +1,4 @@
-import { bodyOf, forecastText, forecastTitle, isNew, mainPc, presenceList, snapshotAt, titleOf, useHub, verdict, type Alert } from "./hub";
+import { bodyOf, chosenCentre, forecastText, forecastTitle, hubCentre, isNew, mainPc, presenceList, snapshotAt, titleOf, useHub, verdict, type Alert } from "./hub";
 import { Skeleton } from "./Skeleton";
 import { PulseLegend, PulseRing } from "./PulseRing";
 import { Icon } from "./icons";
@@ -41,6 +41,18 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
         <p className="state snapshot" data-testid="snapshot">
           🕓 {L(`Знімок від ${clock(snapshotAt / 1000)}. Пристрої поки не відповідають — може, ти не вдома.`, `A picture from ${clock(snapshotAt / 1000)}. The devices are not answering yet — maybe you are away.`)}
         </p>
+      )}
+      {s.role === "admin" && s.nodes.length > 0 && !chosenCentre() && !hubCentre() && (
+        <section className="card setup" data-testid="setup-card">
+          <h2>{L("Налаштуй дім", "Set up the home")}</h2>
+          <p className="muted small">{L("Два кроки, і дім працює як одне ціле: вибери центр і запроси сім'ю.", "Two steps and the home works as one: choose the centre and invite the family.")}</p>
+          <div className="actions">
+            <button className="primary" onClick={() => go("devices")}>
+              {L("Вибрати центр", "Choose the centre")}
+            </button>
+            <button onClick={() => go("devices")}>{L("Запросити сім'ю", "Invite the family")}</button>
+          </div>
+        </section>
       )}
       <section className={`card hero ${v.level}`} data-testid="home-verdict">
         <div className="hero-top">

@@ -16,6 +16,7 @@ pub mod finding;
 pub mod guard;
 pub mod nerve;
 pub mod netwatch;
+pub mod persist;
 pub mod ransom;
 pub mod usb;
 pub mod watchdog;
@@ -45,13 +46,13 @@ use finding::Finding;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Runs the sensor helper's `--security` mode for the facts only WMI has.
-fn helper_facts() -> hardening::Facts {
+pub(crate) fn helper_facts() -> hardening::Facts {
     let Some(helper) = crate::monitor::sidecar::helper_path() else { return hardening::Facts::default() };
     let output = Command::new(helper).arg("--security").creation_flags(CREATE_NO_WINDOW).output();
     output.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default()
 }
 
-fn task_xml(windows: &Path) -> String {
+pub(crate) fn task_xml(windows: &Path) -> String {
     let output = Command::new(windows.join(r"System32\schtasks.exe")).args(["/query", "/xml", "ONE"]).creation_flags(CREATE_NO_WINDOW).output();
     output.map(|o| crate::startup::decode(&o.stdout)).unwrap_or_default()
 }

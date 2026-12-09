@@ -69,7 +69,7 @@ export async function checkUpdates() {
   startEvents();
   useUpdates.setState({ phase: "loading", error: null });
   try {
-    const list = await invoke<Package[]>("updates_list");
+    const list = (await invoke<Package[] | null>("updates_list")) ?? [];
     useUpdates.setState({ phase: "list", list, checkedAt: Date.now(), rows: {} });
   } catch (e) {
     useUpdates.setState({ phase: "idle", error: String(e) });

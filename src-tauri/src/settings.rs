@@ -31,6 +31,8 @@ pub const KNOWN: &[Known] = &[
     Known { key: "shield_ransom", kind: "bool", default: "1", choices: &[] },
     Known { key: "shield_usb", kind: "bool", default: "1", choices: &[] },
     Known { key: "shield_net", kind: "bool", default: "1", choices: &[] },
+    Known { key: "shield_persist", kind: "bool", default: "1", choices: &[] },
+    Known { key: "shield_lolbin", kind: "bool", default: "1", choices: &[] },
     Known { key: "home_canary", kind: "bool", default: "1", choices: &[] },
     Known { key: "eye_brain", kind: "text", default: "", choices: &[] },
 ];
@@ -86,9 +88,69 @@ pub fn get(j: &Journal, key: &str) -> String {
     read(j, key).unwrap_or_else(|| known(key).map(|k| k.default.to_string()).unwrap_or_default())
 }
 
-/// A switch: on unless set to "0".
+/// A switch: on unless set to "0" or paused for now.
 pub fn on(j: &Journal, key: &str) -> bool {
-    get(j, key) != "0"
+    get(j, key) != "0" && !paused(key)
+}
+
+/// Defenders that may be paused (1.0): a pause ends by itself, so protection is never left off by mistake.
+pub const PAUSABLE: &[&str] = &["guard_auto", "shield_ransom", "shield_usb", "shield_net", "shield_persist", "shield_lolbin"];
+
+/// Paused defenders: until a time (s), or 0 = until the app restarts. Kept in memory only, so a restart
+/// always brings every defender back.
+static PAUSES: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
+
+/// Whether the defender is paused right now (an expired pause is dropped).
+pub fn paused(key: &str) -> bool {
+    let mut g = PAUSES.lock().unwrap();
+    let Some(m) = g.as_mut() else { return false };
+    let now = crate::timeline::now();
+    m.retain(|_, until| *until == 0 || *until > now);
+    m.contains_key(key)
+}
+
+/// The pauses now: (key, until; 0 = until restart).
+pub fn pauses() -> Vec<(String, i64)> {
+    PAUSABLE.iter().filter(|k| paused(k)).map(|k| (k.to_string(), PAUSES.lock().unwrap().as_ref().and_then(|m| m.get(*k).copied()).unwrap_or(0))).collect()
+}
+
+/// Pauses a defender for `minutes` (None = until restart), or resumes it (`minutes` = Some(0)).
+pub fn pause(key: &str, minutes: Option<i64>) -> Result<(), String> {
+    if !PAUSABLE.contains(&key) {
+        return Err("not-pausable".into());
+    }
+    let mut g = PAUSES.lock().unwrap();
+    let m = g.get_or_insert_with(HashMap::new);
+    match minutes {
+        Some(0) => {
+            m.remove(key);
+        }
+        Some(n) => {
+            m.insert(key.to_string(), crate::timeline::now() + n.clamp(1, 24 * 60) * 60);
+        }
+        None => {
+            m.insert(key.to_string(), 0);
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct Pause {
+    pub key: String,
+    /// Until (s); 0 = until the app restarts.
+    pub until: i64,
+}
+
+#[tauri::command]
+pub fn shield_pauses() -> Vec<Pause> {
+    pauses().into_iter().map(|(key, until)| Pause { key, until }).collect()
+}
+
+/// Pauses (minutes > 0), pauses until restart (None) or resumes (0) a defender.
+#[tauri::command]
+pub fn shield_pause(key: String, minutes: Option<i64>) -> Result<(), String> {
+    pause(&key, minutes)
 }
 
 #[derive(Serialize)]
@@ -127,6 +189,18 @@ mod tests {
         let b = known("guard_auto").unwrap();
         assert!(valid(b, "0") && valid(b, "1") && !valid(b, "yes"));
         assert!(known("nonsense").is_none());
+    }
+
+    #[test]
+    fn pauses_end() {
+        assert!(pause("gamemode", None).is_err());
+        pause("shield_usb", Some(60)).unwrap();
+        assert!(paused("shield_usb"));
+        pause("shield_usb", Some(0)).unwrap();
+        assert!(!paused("shield_usb"));
+        pause("shield_net", None).unwrap();
+        assert!(pauses().iter().any(|(k, u)| k == "shield_net" && *u == 0));
+        pause("shield_net", Some(0)).unwrap();
     }
 
     #[test]

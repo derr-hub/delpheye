@@ -43,6 +43,13 @@ pub fn role(app: &AppHandle) -> Role {
 }
 
 pub fn set_role(app: &AppHandle, role: &str, centre: &str) -> Result<Role, String> {
+    // "none": the home has no chosen centre any more — every device is its own again, as before 0.11.
+    if role == "none" {
+        let r = Role { role: "centre".into(), centre: String::new(), at: 0 };
+        kv_set_raw(&app.state::<Journal>(), "home:role", &serde_json::to_string(&r).unwrap_or_default());
+        crate::errlog::write("home", "role: no chosen centre");
+        return Ok(r);
+    }
     if !matches!(role, "centre" | "member") {
         return Err("bad-role".into());
     }

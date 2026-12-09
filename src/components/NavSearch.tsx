@@ -89,7 +89,7 @@ export function NavSearch({ onChange }: { onChange: (p: Page) => void }) {
                   } else if (e.key === "Enter") go(found[at]);
                 }}
                 placeholder={t("nav.search.placeholder")}
-                className="h-12 min-w-0 flex-1 bg-transparent text-[0.9375rem] outline-none placeholder:text-muted"
+                className="no-ring h-12 min-w-0 flex-1 border-0 bg-transparent text-[0.9375rem] shadow-none outline-none ring-0 placeholder:text-muted focus:outline-none focus-visible:outline-none"
                 data-testid="nav-search-input"
               />
               <kbd className="rounded border border-line px-1.5 text-[0.625rem] text-muted">Esc</kbd>

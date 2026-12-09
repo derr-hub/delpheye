@@ -48,17 +48,20 @@ const HITS: &[&str] = &["autostart", "pause", "restarted", "proxy", "block", "ra
 /// The protection in one line: which defenders are switched off, and the attack met in the last 10 minutes.
 pub fn protection(app: &AppHandle) -> Value {
     let j = app.state::<Journal>();
-    let off: Vec<&str> = [("guard_auto", "guard"), ("shield_ransom", "ransom"), ("shield_usb", "usb"), ("shield_net", "net")]
+    let off: Vec<&str> = [("guard_auto", "guard"), ("shield_ransom", "ransom"), ("shield_usb", "usb"), ("shield_net", "net"), ("shield_persist", "persist"), ("shield_lolbin", "lolbin")]
         .into_iter()
-        .filter(|(k, _)| !crate::settings::on(&j, k))
+        .filter(|(k, _)| crate::settings::get(&j, k) == "0")
         .map(|(_, n)| n)
         .collect();
+    let names = |k: &str| match k { "guard_auto" => "guard", "shield_ransom" => "ransom", "shield_usb" => "usb", "shield_persist" => "persist", "shield_lolbin" => "lolbin", _ => "net" };
+    let paused: Vec<Value> = crate::settings::pauses().into_iter().map(|(k, until)| json!({ "name": names(&k), "until": until })).collect();
     let list = j.list(100).unwrap_or_default();
     let undone: HashSet<i64> = list.iter().filter(|e| e.kind == "guard" && e.details["action"] == "undo").filter_map(|e| e.details["of"].as_i64()).collect();
     let now = crate::timeline::now();
     let hit = list.iter().find(|e| e.kind == "guard" && now - e.at < 600 && !undone.contains(&e.id) && e.details["action"].as_str().is_some_and(|a| HITS.contains(&a)));
     json!({
         "off": off,
+        "paused": paused,
         "hit": hit.map(|e| json!({ "at": e.at, "action": e.details["action"], "name": e.details["name"], "paused": e.details["paused"] })),
     })
 }

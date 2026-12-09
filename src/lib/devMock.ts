@@ -12,6 +12,9 @@ export function installDevMock() {
     (cmd) => {
       if (cmd === "app_status") return { elevated: false, sandbox: true, version: "preview" };
       if (cmd === "admin_status" || cmd === "admin_always_set") return { elevated: false, always: cmd === "admin_always_set" };
+      if (cmd === "companion_invite") return { pages: ["http://192.168.1.10:47811/get?i=preview&k=preview"], link: "delpheye://pair?i=preview", invite: { until: 0 } };
+      if (cmd === "companion_people") return [{ device: "samsung SM-S928B", role: "admin", seen: Math.floor(Date.now() / 1000) - 120, secure: true, presence: false }, { device: "Mum", role: "family", seen: 0, secure: true, presence: false }];
+      if (cmd === "home_set_role") return { role: "centre", centre: "DEV-PREVIEW", at: 1 };
       if (cmd === "journal_list" || cmd === "disk_drives" || cmd === "quarantine_list") return [];
       if (cmd === "cleanup_scan") return { scanId: 1, elevated: false, sandbox: true, durationMs: 0, categories: [] };
       if (cmd === "system_info") {

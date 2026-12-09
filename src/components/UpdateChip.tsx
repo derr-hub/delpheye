@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpCircle, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowUpCircle, Check, Loader2, RefreshCw } from "lucide-react";
 import { useApp } from "../lib/app";
 import { checkForUpdate, installUpdate, later, notesFor, useUpdate } from "../lib/update";
 import { Button, Modal } from "./ui";
@@ -36,7 +36,9 @@ export function UpdateChip({ compact = false }: { compact?: boolean }) {
             {!compact && <span className="min-w-0 flex-1 truncate">{t("update.available", { version: next })}</span>}
           </motion.button>
         ) : compact ? null : (
-          <div key="version" className="mb-2 flex items-center">
+          // The version and its state in one calm line of its own: the words live in the tooltip, a small sign
+          // says it at a glance (latest, look again, could not, looking), so nothing is cut.
+          <div key="version" className="mb-2 flex items-center gap-1 px-2">
           <motion.button
             key="version"
             initial={{ opacity: 0 }}
@@ -44,15 +46,22 @@ export function UpdateChip({ compact = false }: { compact?: boolean }) {
             exit={{ opacity: 0 }}
             onClick={() => checkForUpdate(false)}
             disabled={phase === "checking"}
-            title={error ?? undefined}
+            title={`${t(`update.${phase === "idle" ? "check" : phase === "none" ? "latest" : phase === "error" ? "failed" : "checking"}`)}${error ? ` — ${error}` : ""}`}
             data-testid="update-check"
-            className="flex min-w-0 items-center gap-1.5 pl-3 text-left text-[0.6875rem] text-muted/80 hover:text-fg"
+            className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[0.6875rem] text-muted transition-colors hover:bg-surface hover:text-fg"
           >
-            {phase === "checking" && <Loader2 size={11} className="animate-spin" />}
             <span className="num">v{version ?? "…"}</span>
-            <span className="truncate">· {t(`update.${phase === "idle" ? "check" : phase === "none" ? "latest" : phase === "error" ? "failed" : "checking"}`)}</span>
+            {phase === "checking" ? (
+              <Loader2 size={11} className="animate-spin" />
+            ) : phase === "none" ? (
+              <Check size={11} className="text-safe" />
+            ) : phase === "error" ? (
+              <AlertCircle size={11} className="text-warn" />
+            ) : (
+              <RefreshCw size={11} />
+            )}
           </motion.button>
-          <button onClick={() => window.dispatchEvent(new Event("delpheye:changelog"))} title={t("whatsnew.logHint")} className="ml-auto shrink-0 px-2 text-[0.6875rem] text-muted/80 hover:text-fg" data-testid="changelog">
+          <button onClick={() => window.dispatchEvent(new Event("delpheye:changelog"))} title={t("whatsnew.logHint")} className="ml-auto shrink-0 rounded-md px-1.5 py-1 text-[0.6875rem] text-muted transition-colors hover:bg-surface hover:text-fg" data-testid="changelog">
             {t("whatsnew.log")}
           </button>
           </div>

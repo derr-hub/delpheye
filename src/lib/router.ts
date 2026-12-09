@@ -69,6 +69,8 @@ export interface RouterEvent {
 }
 
 interface RouterStore {
+  /** Signed out by hand this session: no signing in again by itself until asked. */
+  signedOut: boolean;
   found: Found | null;
   overview: Overview | null;
   busy: boolean;
@@ -166,6 +168,7 @@ const save = (key: string, value: unknown) => {
 };
 
 export const useRouter = create<RouterStore>(() => ({
+  signedOut: false,
   found: null,
   overview: null,
   busy: false,
@@ -237,7 +240,7 @@ export async function refreshRouter() {
 
 export async function disconnectRouter(forget: boolean) {
   await invoke("router_disconnect", { forget }).catch(console.error);
-  useRouter.setState({ overview: null });
+  useRouter.setState({ overview: null, signedOut: true });
   findRouter();
 }
 

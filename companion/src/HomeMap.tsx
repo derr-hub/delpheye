@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { roleOf, setCentre, useHub } from "./hub";
+import { clearCentre, roleOf, setCentre, useHub } from "./hub";
 import { Icon } from "./icons";
 import { L } from "./lang";
 import { why, type Node } from "./nodes";
@@ -14,6 +14,7 @@ export function HomeMap() {
   const stage = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number; over: boolean } | null>(null);
   const [asking, setAsking] = useState<Node | null>(null);
+  const [clearing, setClearing] = useState(false);
   const [picked, setPicked] = useState<Node | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -48,7 +49,10 @@ export function HomeMap() {
       setDrag(null);
       const moved = Math.hypot(ev.clientX - start.x, ev.clientY - start.y);
       if (moved < 8) setPicked((p) => (p?.id === n.id ? null : n));
-      else if (inMiddle(ev.clientX, ev.clientY)) setAsking(n);
+      // The centre dragged out of the middle: the home is left without a chosen centre (asked first).
+      else if (n.id === centre?.id) {
+        if (!inMiddle(ev.clientX, ev.clientY)) setClearing(true);
+      } else if (inMiddle(ev.clientX, ev.clientY)) setAsking(n);
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
@@ -78,8 +82,7 @@ export function HomeMap() {
         key={n.id}
         className={`map-node ${middle ? "middle" : ""} ${l && !l.lost ? "on" : "off"} ${d ? "dragging" : ""} ${picked?.id === n.id ? "picked" : ""}`}
         style={{ ...style, transform: `translate(-50%, -50%) translate(${d?.dx ?? 0}px, ${d?.dy ?? 0}px) scale(${d ? 1.08 : 1})` }}
-        onPointerDown={middle ? undefined : down(n)}
-        onClick={middle ? () => setPicked((p) => (p?.id === n.id ? null : n)) : undefined}
+        onPointerDown={down(n)}
         data-testid={`map-${n.id}`}
       >
         <span className="map-icon">
@@ -97,7 +100,7 @@ export function HomeMap() {
         <h2>{L("Карта дому", "Home map")}</h2>
         <Icon name="compass" />
       </div>
-      <p className="muted small">{L("Перетягни пристрій у центр — він стежитиме за мережею за весь дім. Решта стануть учасниками й не повторюватимуть тих самих тривог.", "Drag a device into the middle — it will watch the network for the whole home. The rest become members and stop repeating the same alerts.")}</p>
+      <p className="muted small">{L("Перетягни пристрій у центр — він стежитиме за мережею за весь дім. Інший на його місце — так само; центр, витягнутий назовні, знімається.", "Drag a device into the middle — it will watch the network for the whole home. Drag another in to replace it; drag the centre out to clear it.")}</p>
       <div className="map-stage" ref={stage}>
         {/* Live lines from the centre: flowing while a device is in touch, red and broken when it went quiet,
             dim and dotted while it sleeps. */}
@@ -169,6 +172,33 @@ export function HomeMap() {
               {busy ? L("Кажу пристроям…", "Telling the devices…") : L("Так, зробити", "Yes, do it")}
             </button>
             <button onClick={() => setAsking(null)} disabled={busy}>
+              {L("Ні", "No")}
+            </button>
+          </div>
+        </div>
+      )}
+      {clearing && centre && (
+        <div className="confirm" data-testid="map-clear">
+          <p>
+            <b>{L(`Зняти ${centre.name} з центру?`, `Take ${centre.name} out of the centre?`)}</b>
+          </p>
+          <p className="muted small">{L("Кожен пристрій знову стежитиме за мережею сам, і тривоги про мережу можуть повторюватися з кількох ПК. Щоб поставити інший центр, просто перетягни його в середину.", "Each device watches the network on its own again, and network alerts may repeat from several PCs. To put another centre, just drag it into the middle.")}</p>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                const failed = await clearCentre();
+                setBusy(false);
+                setClearing(false);
+                setPicked(null);
+                setSaid(failed.length ? { text: L(`Центр знято. Не вдалося сказати: ${failed.map((f) => f.name).join(", ")}`, `The centre is cleared. Could not tell: ${failed.map((f) => f.name).join(", ")}`), bad: true } : { text: L("Центр знято: кожен пристрій сам собі.", "The centre is cleared: each device on its own.") });
+              }}
+            >
+              {L("Так, зняти", "Yes, clear it")}
+            </button>
+            <button onClick={() => setClearing(false)} disabled={busy}>
               {L("Ні", "No")}
             </button>
           </div>

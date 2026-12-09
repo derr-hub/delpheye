@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Loader2, MapPin, Radar, Router, Sparkles, WifiOff } from "lucide-react";
 import { Button } from "../components/ui";
 import { setMode, startWifi, stopWifi, useWifi } from "../lib/wifi";
+import { useSimple } from "../lib/mode";
 import { Simple } from "./wifi/Simple";
 import { Advanced } from "./wifi/Advanced";
 import { Pro } from "./wifi/Pro";
@@ -37,7 +38,10 @@ function Blocked({ state }: { state: "off" | "none" | "denied" | "error" }) {
 export function Wifi() {
   const { t } = useTranslation();
   const snap = useWifi((s) => s.snap);
-  const mode = useWifi((s) => s.mode);
+  // In the app's simple mode Wi-Fi shows its own simple view, without the switch to the others.
+  const appSimple = useSimple("wifi");
+  const chosen = useWifi((s) => s.mode);
+  const mode = appSimple ? "simple" : chosen;
   const scanning = useWifi((s) => s.scanning);
 
   useEffect(() => {
@@ -66,7 +70,7 @@ export function Wifi() {
   return (
     <div className="pb-6">
       <div className="mb-4 flex items-center gap-3">
-        <div className="flex rounded-lg border border-line bg-surface p-0.5" role="tablist">
+        <div className={`rounded-lg border border-line bg-surface p-0.5 ${appSimple ? "hidden" : "flex"}`} role="tablist">
           {(
             [
               ["simple", Sparkles],

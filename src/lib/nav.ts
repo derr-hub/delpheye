@@ -27,10 +27,23 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 export const NAV_BOTTOM: Page[] = ["journal", "modules", "lab"];
 
+/** Simple mode (1.0): fewer sections, each in its simple form. Care is one page that puts things in order. */
+export const SIMPLE_TOP: Page[] = ["overview"];
+export const SIMPLE_GROUPS: NavGroup[] = [
+  { id: "home", pages: ["home", "phone", "wifi"] },
+  { id: "pc", pages: ["monitoring", "processes", "disk", "care"] },
+  { id: "protect", pages: ["security", "privacy"] },
+];
+export const SIMPLE_BOTTOM: Page[] = ["journal", "modules"];
+
+/** The panel's shape for a mode. */
+export const navFor = (mode: "simple" | "full") =>
+  mode === "simple" ? { top: SIMPLE_TOP, groups: SIMPLE_GROUPS, bottom: SIMPLE_BOTTOM } : { top: NAV_TOP, groups: NAV_GROUPS, bottom: NAV_BOTTOM };
+
 export const groupPages = (g: NavGroup): Page[] => g.pages ?? g.parts?.flatMap((p) => p.pages) ?? [];
 /** Every page the panel shows, in its order. */
 export const NAV_ALL: Page[] = [...NAV_TOP, ...NAV_GROUPS.flatMap(groupPages), ...NAV_BOTTOM];
-export const groupOf = (page: Page) => NAV_GROUPS.find((g) => groupPages(g).includes(page));
+export const groupOf = (page: Page) => NAV_GROUPS.find((g) => groupPages(g).includes(page)) ?? SIMPLE_GROUPS.find((g) => groupPages(g).includes(page));
 
 const KEY = "delpheye.nav";
 

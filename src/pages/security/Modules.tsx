@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
-import { BellRing, Clock, Dog, Eye, FileLock2, Network, PackageCheck, Radar, Usb, Zap, type LucideIcon } from "lucide-react";
+import { BellRing, CalendarClock, Clock, Dog, Eye, FileLock2, Network, PackageCheck, Pause, Radar, ScrollText, Usb, Zap, type LucideIcon } from "lucide-react";
 import { Switch } from "../../components/ui";
 import { go } from "../../lib/app";
 import { useEye } from "../../lib/eye";
@@ -15,6 +15,45 @@ interface State {
   updates: { ready: boolean; auto: boolean } | null;
   live: { elevated: boolean; net: string; libraries: boolean; ransom: number; usb: boolean } | null;
   settings: Record<string, string>;
+  pauses: Record<string, number>;
+}
+
+/** A defender's pause: an hour or until restart, never a permanent off (1.0). An old "off" can be turned back on. */
+function PauseControl({ k, off, until, reload }: { k: string; off: boolean; until: number | undefined; reload: () => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const pause = (minutes: number | null) => invoke("shield_pause", { key: k, minutes }).then(() => (setOpen(false), reload()));
+  if (off) {
+    return (
+      <button onClick={() => invoke("settings_set", { key: k, value: "1" }).then(reload)} className="rounded-lg border border-line px-2.5 py-1 text-[0.6875rem] text-accent hover:bg-raised">
+        {t("security.pause.turnOn")}
+      </button>
+    );
+  }
+  if (until !== undefined) {
+    const when = until === 0 ? t("security.pause.restart") : new Date(until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return (
+      <div className="flex items-center gap-2 text-[0.6875rem]">
+        <span className="text-warn">{t("security.pause.until", { when })}</span>
+        <button onClick={() => pause(0)} className="rounded-lg border border-line px-2.5 py-1 text-accent hover:bg-raised">
+          {t("security.pause.resume")}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="relative">
+      <button onClick={() => setOpen(!open)} className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-[0.6875rem] text-muted hover:bg-raised hover:text-ink" aria-expanded={open}>
+        <Pause size={12} /> {t("security.pause.pause")}
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-20 mt-1 flex w-44 flex-col rounded-xl border border-line bg-surface p-1 shadow-lg">
+          <button onClick={() => pause(60)} className="rounded-lg px-3 py-1.5 text-left text-[0.75rem] hover:bg-raised">{t("security.pause.hour")}</button>
+          <button onClick={() => pause(null)} className="rounded-lg px-3 py-1.5 text-left text-[0.75rem] hover:bg-raised">{t("security.pause.toRestart")}</button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -24,7 +63,7 @@ interface State {
  */
 /** The modules by what they are for. */
 const GROUPS: { id: "protection" | "memory" | "helpers"; ids: string[] }[] = [
-  { id: "protection", ids: ["reflex", "guard", "watchdog", "ransom", "usb", "netwatch"] },
+  { id: "protection", ids: ["reflex", "guard", "watchdog", "ransom", "usb", "netwatch", "persist", "lolbin"] },
   { id: "memory", ids: ["timemachine", "watcher"] },
   { id: "helpers", ids: ["eye", "updates"] },
 ];
@@ -33,7 +72,7 @@ const GROUPS: { id: "protection" | "memory" | "helpers"; ids: string[] }[] = [
 export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpers" }) {
   const { t } = useTranslation();
   const eyeMode = useEye((s) => s.settings.mode);
-  const [s, setS] = useState<State>({ nerve: null, guard: null, watchdog: null, recording: null, watcher: null, updates: null, live: null, settings: {} });
+  const [s, setS] = useState<State>({ nerve: null, guard: null, watchdog: null, recording: null, watcher: null, updates: null, live: null, settings: {}, pauses: {} });
   const load = () =>
     Promise.all([
       invoke<State["nerve"]>("security_guard_status").catch(() => null),
@@ -46,26 +85,31 @@ export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpe
       invoke<{ key: string; value: string }[]>("settings_all")
         .then((l) => Object.fromEntries(l.map((x) => [x.key, x.value])))
         .catch(() => ({}) as Record<string, string>),
-    ]).then(([nerve, guard, watchdog, recording, watcher, updates, live, settings]) => setS({ nerve, guard, watchdog, recording, watcher, updates, live, settings }));
-  /** A shield's switch: the setting it lives in, flipped and read back. */
-  const shield = (key: string) => ({ on: s.settings[key] !== "0", set: (on: boolean) => invoke("settings_set", { key, value: on ? "1" : "0" }).then(load), label: t("security.modules.on") });
+      invoke<{ key: string; until: number }[]>("shield_pauses")
+        .then((l) => Object.fromEntries((l ?? []).map((x) => [x.key, x.until])))
+        .catch(() => ({}) as Record<string, number>),
+    ]).then(([nerve, guard, watchdog, recording, watcher, updates, live, settings, pauses]) => setS({ nerve, guard, watchdog, recording, watcher, updates, live, settings, pauses }));
+  /** A shield works when it is not switched off (old installs) and not paused. */
+  const up = (key: string) => s.settings[key] !== "0" && s.pauses[key] === undefined;
   useEffect(() => {
     load();
     const id = window.setInterval(load, 5000);
     return () => window.clearInterval(id);
   }, []);
 
-  const items: { id: string; icon: LucideIcon; working: boolean | null; optional?: boolean; detail?: string; toggle?: { on: boolean; set: (on: boolean) => void; label: string }; open?: () => void }[] = [
+  const items: { id: string; icon: LucideIcon; working: boolean | null; optional?: boolean; detail?: string; toggle?: { on: boolean; set: (on: boolean) => void; label: string }; pause?: string; open?: () => void }[] = [
     { id: "reflex", icon: Zap, working: s.nerve?.alive ?? null, detail: s.nerve ? t("security.modules.reflexDetail", { watches: s.nerve.watches.length, signals: s.nerve.signals }) : undefined },
     { id: "guard", icon: Radar, working: s.guard ? s.guard.running && s.guard.on : null, toggle: s.guard ? { on: s.guard.auto, set: (on) => invoke("security_guard_auto", { on }).then(load), label: t("security.modules.actsSelf") } : undefined, open: s.guard && !s.guard.on ? () => go("watcher") : undefined },
     { id: "watchdog", icon: Dog, working: s.watchdog },
-    { id: "ransom", icon: FileLock2, working: s.live ? s.live.ransom > 0 && s.settings.shield_ransom !== "0" : null, toggle: shield("shield_ransom"), detail: s.live ? t("security.modules.ransomDetail", { n: s.live.ransom }) : undefined },
-    { id: "usb", icon: Usb, working: s.live ? s.live.usb && s.settings.shield_usb !== "0" : null, toggle: shield("shield_usb") },
+    { id: "ransom", icon: FileLock2, working: s.live ? s.live.ransom > 0 && up("shield_ransom") : null, pause: "shield_ransom", detail: s.live ? t("security.modules.ransomDetail", { n: s.live.ransom }) : undefined },
+    { id: "usb", icon: Usb, working: s.live ? s.live.usb && up("shield_usb") : null, pause: "shield_usb" },
+    { id: "persist", icon: CalendarClock, working: s.live ? up("shield_persist") : null, pause: "shield_persist" },
+    { id: "lolbin", icon: ScrollText, working: s.live ? up("shield_lolbin") : null, pause: "shield_lolbin" },
     {
       id: "netwatch",
       icon: Network,
-      working: s.live ? s.live.net !== "off" && s.settings.shield_net !== "0" : null,
-      toggle: shield("shield_net"),
+      working: s.live ? s.live.net !== "off" && up("shield_net") : null,
+      pause: "shield_net",
       detail: s.live ? t(s.live.net === "events" ? "security.modules.netEvents" : "security.modules.netTable") + (s.live.libraries ? ` · ${t("security.modules.libsOn")}` : ` · ${t("security.modules.libsAdmin")}`) : undefined,
     },
     { id: "watcher", icon: BellRing, working: s.watcher, open: () => go("watcher") },
@@ -100,6 +144,7 @@ export function ModulesPanel({ only }: { only?: "protection" | "memory" | "helpe
                     <Switch on={m.toggle.on} onChange={() => m.toggle!.set(!m.toggle!.on)} label={`${t(`security.map.module.${m.id}`)}: ${m.toggle.label}`} />
                   </label>
                 )}
+                {m.pause && <PauseControl k={m.pause} off={s.settings[m.pause] === "0"} until={s.pauses[m.pause]} reload={load} />}
               </div>
               <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 text-[0.6875rem] leading-snug">
                 {(["listens", "does", "needs"] as const).map((k) => (

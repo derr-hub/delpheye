@@ -14,7 +14,9 @@
   --muted: #94a0b0;
   --accent: #64b9f5;
   --accent-ink: #06202f;
-  --intellect: #7c8fff;
+  --intellect: #8a7cff;
+  /* The second brand colour (1.0), as on the PC: the Eye, the home's centre, what is new. */
+  --brand2: #8a7cff;
   --safe: #4bc7b0;
   --warn: #f1b45b;
   --risk: #e0707a;
@@ -37,7 +39,8 @@ html.light {
   --muted: #5e6170;
   --accent: #0067c0;
   --accent-ink: #ffffff;
-  --intellect: #4f5fd8;
+  --intellect: #5b4fd6;
+  --brand2: #5b4fd6;
   --safe: #1f8a6f;
   --warn: #9a6b00;
   --risk: #c42b45;
@@ -49,6 +52,8 @@ html.light {
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
+/* Depth: a faint blue light from above and violet from below, so cards lift off without borders. */
+body { background: radial-gradient(700px 420px at 90% -8%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%), radial-gradient(600px 460px at -10% 105%, color-mix(in srgb, var(--brand2) 8%, transparent), transparent 70%), var(--bg); background-attachment: fixed; }
 body {
   font-family: "Segoe UI Variable Text", "SF Pro Text", Roboto, "Segoe UI", system-ui, sans-serif;
   font-size: 15px;
@@ -306,11 +311,13 @@ form.compose button { width: 46px; height: 46px; margin: 0; padding: 0; border-r
 /* ---- Bottom navigation ---- */
 nav.bottom {
   position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 10px); z-index: 10;
-  max-width: 536px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr);
+  max-width: 536px; margin: 0 auto; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column;
   padding: 6px; border-radius: 24px; background: var(--glass); backdrop-filter: blur(18px) saturate(1.4);
   border: 1px solid var(--line); box-shadow: 0 12px 36px -12px rgba(0, 0, 0, 0.55);
 }
-nav.bottom .glider { position: absolute; top: 6px; bottom: 6px; left: 6px; width: calc((100% - 12px) / 4); border-radius: 18px; background: color-mix(in srgb, var(--accent) 16%, transparent); transition: transform 0.45s var(--spring); }
+/* A circle behind the chosen tab's icon; it glides there without flying past. */
+nav.bottom .glider { --i: 0; --n: 4; position: absolute; top: 5px; left: calc(6px + (100% - 12px) / var(--n) / 2 + (100% - 12px) / var(--n) * var(--i) - 21px); width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 24%, transparent), color-mix(in srgb, var(--brand2) 22%, transparent)); transition: left 0.38s var(--ease); }
+@media (prefers-reduced-motion: reduce) { nav.bottom .glider { transition: none; } }
 nav.bottom button { position: relative; margin: 0; border: 0; background: transparent; color: var(--muted); padding: 7px 2px 6px; font-size: 11.5px; display: grid; gap: 3px; justify-items: center; border-radius: 18px; }
 nav.bottom button.on { color: var(--accent); font-weight: 600; }
 nav.bottom button .badge-dot { position: absolute; top: 5px; right: calc(50% - 20px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--risk); color: #fff; font-size: 10px; line-height: 16px; box-shadow: 0 0 0 2px var(--surface); }
@@ -343,7 +350,7 @@ main { overflow-x: clip; }
 /* ---- Home map (0.11): the centre in the middle, devices around, the phone below ---- */
 .map-stage { position: relative; width: 100%; aspect-ratio: 1 / 1.12; margin-top: 18px; touch-action: none; user-select: none; }
 .map-centre { position: absolute; left: 50%; top: 50%; width: 36%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; border: 2px dashed var(--line-strong); display: grid; place-items: center; color: var(--muted); font-size: 12px; transition: border-color 0.2s var(--ease), background 0.2s var(--ease), transform 0.25s var(--spring); background: radial-gradient(circle, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%); }
-.map-centre.hot { border-color: var(--accent); background: radial-gradient(circle, color-mix(in srgb, var(--accent) 26%, transparent), transparent 72%); transform: translate(-50%, -50%) scale(1.06); }
+.map-centre.hot { border-color: var(--brand2); background: radial-gradient(circle, color-mix(in srgb, var(--accent) 26%, transparent), transparent 72%); transform: translate(-50%, -50%) scale(1.06); }
 .map-node { position: absolute; display: grid; justify-items: center; gap: 2px; width: 96px; margin: 0; padding: 8px 4px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); text-align: center; touch-action: none; transition: transform 0.25s var(--spring), opacity 0.2s; cursor: grab; }
 .map-node b { font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-node small { font-size: 11px; color: var(--muted); }
@@ -417,3 +424,25 @@ main { overflow-x: clip; }
 @keyframes flow { to { stroke-dashoffset: -16; } }
 @media (prefers-reduced-motion: reduce) { .map-line.live { animation: none; } }
 .presence { margin: 8px 0 0; font-size: 13px; color: var(--muted); } .presence .in { color: var(--safe); }
+
+/* ---- Control tiles: even, centred, never spilling ---- */
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.tiles.danger { grid-template-columns: repeat(2, 1fr); }
+.tile { margin: 0; display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 76px; padding: 10px 6px; border-radius: 16px; background: var(--raised); text-align: center; font-size: 12.5px; line-height: 1.2; }
+.tile span { max-width: 100%; overflow-wrap: anywhere; }
+.tile svg.i { width: 22px; height: 22px; color: var(--accent); }
+.tile.on { background: color-mix(in srgb, var(--accent) 18%, var(--raised)); }
+.tiles.danger .tile svg.i { color: var(--risk); }
+.tiles.danger .tile.on { background: color-mix(in srgb, var(--risk) 16%, var(--raised)); }
+.small-link { width: auto; margin: 8px auto 0; display: block; font-size: 12.5px; color: var(--muted); }
+
+/* ---- People and invites (admin) ---- */
+.people { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+.people li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--raised); }
+.people .who { flex: 1; min-width: 0; }
+.people .who b, .people .who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people select { width: auto; margin: 0; padding: 6px 8px; border-radius: 10px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); font: inherit; font-size: 13px; }
+.invite { margin-top: 10px; display: grid; justify-items: center; gap: 8px; text-align: center; }
+.invite .qr { width: 220px; height: 220px; padding: 10px; border-radius: 18px; background: #fff; }
+.invite .qr svg { width: 100%; height: 100%; }
+.card.setup { background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 12%, var(--surface)), color-mix(in srgb, var(--brand2) 12%, var(--surface))); }

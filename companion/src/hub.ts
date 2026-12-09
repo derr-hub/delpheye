@@ -107,7 +107,11 @@ interface State {
   watch: boolean;
   /** The other phones paired to the main PC (family members to write to). */
   phones: string[];
+  /** This phone's role in the home, as the home's PC knows it (1.0); null before it answered. */
+  role: Role | null;
 }
+
+export type Role = "admin" | "family" | "child" | "guest";
 
 /**
  * The last picture of the home, kept on the phone: away from home (or before the first answer) the app shows
@@ -143,6 +147,7 @@ let state: State = {
   homeAt: snap?.homeAt ?? 0,
   watch: localStorage.getItem("companion.watch") !== "0",
   phones: [],
+  role: (localStorage.getItem("companion.role") as Role | null) ?? null,
 };
 
 let saving = 0;
@@ -250,6 +255,23 @@ export async function setCentre(id: string): Promise<{ name: string; why: string
   );
   await Promise.all(state.nodes.map((n) => refresh(n)));
   void refreshHome();
+  return failed;
+}
+
+/** The home has no chosen centre any more: every device is its own again. */
+export async function clearCentre(): Promise<{ name: string; why: string }[]> {
+  localStorage.removeItem(CENTRE);
+  const failed: { name: string; why: string }[] = [];
+  await Promise.all(
+    state.nodes.map(async (n) => {
+      try {
+        await call(n, "/role/set", { role: "none", peers: [] });
+      } catch (e) {
+        failed.push({ name: n.name, why: String(e) });
+      }
+    }),
+  );
+  await Promise.all(state.nodes.map((n) => refresh(n)));
   return failed;
 }
 
@@ -529,8 +551,11 @@ export async function refreshHome() {
   }
   if (pc) {
     try {
-      const r = await call<{ phones: string[] }>(pc, "/phones");
-      set({ phones: Array.isArray(r?.phones) ? r.phones : [] });
+      const r = await call<{ phones: string[]; role?: Role | null }>(pc, "/phones");
+      // A PC before 1.0 has no roles: everyone is an admin there.
+      const role: Role = r?.role ?? "admin";
+      localStorage.setItem("companion.role", role);
+      set({ phones: Array.isArray(r?.phones) ? r.phones : [], role });
     } catch {
       /* an older DelphEye: no family chats */
     }
@@ -683,4 +708,37 @@ export function verdict(s: State = state): { level: "calm" | "check" | "alarm"; 
   const warn = all.filter((a) => (a.level === "warn" || a.event === "forecast") && now - a.at < 6 * 3600);
   const down = s.nodes.some((n) => s.live[n.id]?.lost);
   return { level: warn.length || down ? "check" : "calm", risky: warn };
+}
+
+/** What this phone may do in the home (mirrors the PC's check; the PC decides). */
+export const can = {
+  control: (r: Role | null) => r === null || r === "admin",
+  seeHome: (r: Role | null) => r === null || r === "admin" || r === "family",
+};
+
+// ───────────────────────── people (admin) ─────────────────────────
+
+export interface Person {
+  device: string;
+  role: Role;
+  seen: number;
+  secure: boolean;
+}
+
+export async function people(): Promise<Person[]> {
+  const pc = mainPc();
+  if (!pc) return [];
+  return (await call<{ phones: Person[] }>(pc, "/phones/list")).phones ?? [];
+}
+
+export async function setRole(device: string, role: Role): Promise<Person[]> {
+  const pc = mainPc();
+  if (!pc) throw new Error("no-pc");
+  return (await call<{ phones: Person[] }>(pc, "/phones/role", { device, role })).phones ?? [];
+}
+
+export async function invite(role: Role, name: string): Promise<{ pages: string[]; link: string; invite: { until: number } }> {
+  const pc = mainPc();
+  if (!pc) throw new Error("no-pc");
+  return call(pc, "/invite", { role, name });
 }

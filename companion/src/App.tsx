@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AddNode } from "./AddNode";
 import { Chats, useChatList } from "./Chats";
 import { unreadIn, useChats } from "./talk";
 import { Devices } from "./Devices";
 import { Home, type Tab } from "./Home";
-import { quietHours, setPresence, setQuietHours, sharesPresence, start, syncWatch, useHub, verdict } from "./hub";
+import { hub, quietHours, setPresence, setQuietHours, sharesPresence, start, syncWatch, useHub, verdict } from "./hub";
 import { Icon, type IconName } from "./icons";
 import { Measure } from "./Measure";
 import { NetworkView, unsorted } from "./NetworkView";
@@ -13,12 +13,19 @@ import type { Node } from "./nodes";
 import { setTheme, theme, type Theme } from "./theme";
 import { L, langChoice, setLang, type LangChoice } from "./lang";
 
-const tabs = (): [Tab, IconName, string][] => [
-  ["home", "home", L("Дім", "Home")],
-  ["devices", "devices", L("Пристрої", "Devices")],
-  ["network", "network", L("Мережа", "Network")],
-  ["chats", "chat", L("Розмови", "Chats")],
-];
+/** The tabs this phone's role sees: a child has the home and the conversations, a guest only the home. */
+const tabs = (): [Tab, IconName, string][] => {
+  const role = hub().role;
+  const all: [Tab, IconName, string][] = [
+    ["home", "home", L("Дім", "Home")],
+    ["devices", "devices", L("Пристрої", "Devices")],
+    ["network", "network", L("Мережа", "Network")],
+    ["chats", "chat", L("Розмови", "Chats")],
+  ];
+  if (role === "child") return all.filter(([t]) => t === "home" || t === "chats");
+  if (role === "guest") return all.filter(([t]) => t === "home");
+  return all;
+};
 
 /** The settings: language, look, background alerts, what this app is. */
 function Settings({ close }: { close: () => void }) {
@@ -140,6 +147,32 @@ export function App() {
   const [settings, setSettings] = useState(false);
   const [ready, setReady] = useState(false);
 
+  // Android's Back walks back through the screens (a sheet, a device, a chat, a tab) before leaving the app:
+  // every screen goes into the history, and Back brings the one before.
+  const fromBack = useRef(false);
+  useEffect(() => {
+    const now = { tab, open: open?.id ?? null, chat, settings };
+    if (fromBack.current) {
+      fromBack.current = false;
+      return;
+    }
+    const was = window.history.state;
+    if (!was || was.tab === undefined) window.history.replaceState(now, "");
+    else if (JSON.stringify(was) !== JSON.stringify(now)) window.history.pushState(now, "");
+  }, [tab, open?.id, chat, settings]);
+  useEffect(() => {
+    const back = (e: PopStateEvent) => {
+      const st = e.state?.tab ? e.state : { tab: "home", open: null, chat: null, settings: false };
+      fromBack.current = true;
+      setTab(st.tab);
+      setOpen(hub().nodes.find((n) => n.id === st.open) ?? null);
+      setChat(st.chat);
+      setSettings(!!st.settings);
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
+
   // Newer Android asks before an app may reach devices on the home network: asked once, at launch.
   useEffect(() => {
     invoke("wifi_permission", { what: "nearby" })
@@ -233,7 +266,7 @@ export function App() {
       </div>
 
       <nav className="bottom">
-        <span className="glider" style={{ transform: `translateX(${tabs().findIndex((x) => x[0] === tab) * 100}%)` }} />
+        <span className="glider" style={{ "--i": tabs().findIndex((x) => x[0] === tab), "--n": tabs().length } as React.CSSProperties} />
         {tabs().map(([t, icon, label]) => (
           <button key={t} className={tab === t ? "on" : ""} onClick={() => go(t)} aria-label={label}>
             <Icon name={icon} />

@@ -200,7 +200,7 @@ pub fn alerts_after(app: &AppHandle, after: i64, limit: u32) -> Vec<Value> {
             // Both languages, so the phone shows its own; and which event, for the Eye and the phone.
             let (title_uk, body_uk) = text::render("uk", &kind, &values);
             let (title_en, body_en) = text::render("en", &kind, &values);
-            json!({ "id": id, "at": at, "kind": kind, "level": level, "title": title, "body": body, "titleUk": title_uk, "bodyUk": body_uk, "titleEn": title_en, "bodyEn": body_en, "event": values["event"], "to": values["to"], "from": values["from"], "quiet": values["quiet"].as_bool().unwrap_or(false), "mac": values["mac"] })
+            json!({ "id": id, "at": at, "kind": kind, "level": level, "title": title, "body": body, "titleUk": title_uk, "bodyUk": body_uk, "titleEn": title_en, "bodyEn": body_en, "event": values["event"], "to": values["to"], "from": values["from"], "quiet": values["quiet"].as_bool().unwrap_or(false), "mac": values["mac"], "ring": values["ring"].as_bool().unwrap_or(false) })
         })
         .collect()
 }

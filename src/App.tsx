@@ -48,9 +48,44 @@ import { Overview } from "./pages/Overview";
 import { Timeline } from "./pages/Timeline";
 import { Modules } from "./pages/Modules";
 import { Programs } from "./pages/Programs";
+import { Care, SimpleDisk, SimpleModules, SimpleProcesses, SimpleSecurity, SimpleState } from "./pages/simple/Simple";
+import { showAll, showSimple, useMode, useSimple } from "./lib/mode";
+
+/** Pages that have a simple face (1.0); the rest look the same in both modes. */
+const SIMPLE_FACES: Partial<Record<Page, () => React.ReactElement>> = {
+  monitoring: () => <SimpleState />,
+  processes: () => <SimpleProcesses />,
+  disk: () => <SimpleDisk />,
+  modules: () => <SimpleModules />,
+  security: () => <SimpleSecurity />,
+};
+/** Pages whose own simple view the page itself draws (Wi-Fi, Journal). */
+const SELF_SIMPLE: Page[] = ["wifi", "journal"];
+
+/** "Show everything" / "Simpler": at the top of a page that has a simple face, while the app is Simple. */
+function ModeBar({ page }: { page: Page }) {
+  const { t } = useTranslation();
+  const mode = useMode((s) => s.mode);
+  const unfolded = useMode((s) => s.unfolded.includes(page));
+  if (mode !== "simple" || !(page in SIMPLE_FACES || SELF_SIMPLE.includes(page))) return null;
+  return (
+    <button
+      onClick={() => (unfolded ? showSimple(page) : showAll(page))}
+      className="relative ml-auto rounded-lg px-3 py-1.5 text-[0.75rem] text-muted transition-colors hover:bg-surface hover:text-fg"
+      data-testid="mode-bar"
+    >
+      {t(unfolded ? "mode.showSimple" : "mode.showAll")}
+    </button>
+  );
+}
 
 function PageBody({ page }: { page: Page }) {
+  const simple = useSimple(page);
+  const face = SIMPLE_FACES[page];
+  if (simple && face) return face();
   switch (page) {
+    case "care":
+      return <Care />;
     case "overview":
       return <Overview />;
     case "cleanup":
@@ -254,6 +289,7 @@ function App() {
                         : t(`nav.${page}`)}
                   </motion.span>
                 </motion.h1>
+                <ModeBar page={page} />
               </div>
             </div>
             <AnimatePresence mode="popLayout" initial={false}>

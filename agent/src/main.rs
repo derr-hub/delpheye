@@ -406,7 +406,15 @@ fn api(a: &Agent, path: &str, body: &Value) -> (u16, Value) {
         // The phone's Home map chose the home's centre: this server is it, or a member.
         "/role/set" => {
             let role = body["role"].as_str().unwrap_or_default();
-            if role != "centre" && role != "member" {
+            if role == "none" {
+                let mut s = a.saved.lock().unwrap();
+                s.role = String::new();
+                s.role_at = 0;
+                s.centre = String::new();
+                s.centre_key = String::new();
+                store(&s);
+                (200, json!({ "role": { "role": "centre", "centre": "", "at": 0 } }))
+            } else if role != "centre" && role != "member" {
                 (400, json!({ "error": "bad-role" }))
             } else {
                 let me = link::b64(&keys(a).public);

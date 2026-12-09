@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { isNew, mainPc, refreshHome, saveGroups, useHub, type Device } from "./hub";
+import { can, isNew, mainPc, refreshHome, saveGroups, useHub, type Device } from "./hub";
 import { Groups } from "./Groups";
 import { Skeleton } from "./Skeleton";
 import { Icon, KIND_ICON } from "./icons";
@@ -113,7 +113,7 @@ export function NetworkView() {
   const h = s.home;
 
   const gestures = (d: Device) => {
-    if (d.thisPc || !pc) return {};
+    if (d.thisPc || !pc || !can.control(s.role)) return {};
     return {
       onPointerDown: (e: React.PointerEvent) => {
         const start = { x: e.clientX, y: e.clientY };
@@ -292,7 +292,7 @@ export function NetworkView() {
               {d.ports.length ? ` · ${L("відкриті порти", "open ports")}: ${d.ports.join(", ")}` : ""}
               {d.by ? ` · ${L("бачить", "seen by")} ${d.by}` : ""}
             </p>
-            {pc && !d.thisPc && (
+            {pc && !d.thisPc && can.control(s.role) && (
               <>
                 {!isRouter(d) && (
                   <>
@@ -310,7 +310,7 @@ export function NetworkView() {
                   <span>
                     {L("Стежити", "Watch")}
                     <br />
-                    <small>{d.watched ? L("скажу, якщо зникне на 3 хв", "I will say if it is gone for 3 min") : L("якщо має бути завжди увімкнене", "if it should always be on")}</small>
+                    <small>{d.watched ? L("Стежу: якщо зникне з мережі на 3 хв — тривога; повернеться — скажу.", "Watching: gone from the network for 3 min — an alert; back — I will say.") : L("Для того, що має працювати завжди: камера, NAS, розетка. Телефонам і ноутбукам не треба — вони зникають постійно.", "For what should always be on: a camera, a NAS, a plug. Not for phones and laptops — they come and go all the time.")}</small>
                   </span>
                 </button>
                 <div className="actions">
@@ -381,7 +381,7 @@ export function NetworkView() {
         )}
       </section>
 
-      <Groups />
+      {can.control(s.role) && <Groups />}
 
       {h && pc && (
         <section className="card">

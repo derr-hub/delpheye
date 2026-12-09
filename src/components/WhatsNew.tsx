@@ -1,12 +1,20 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import { Activity, AppWindow, Eye, Cpu, Network, LayoutDashboard, Maximize2, Building2, ArrowRight, BellRing, Gift, HardDrive, Headphones, Hourglass, GitBranch, FileCode2, PackageCheck, Palette, ShieldCheck, Smartphone, Sparkles, Webcam, Wifi, Zap, type LucideIcon } from "lucide-react";
+import { Activity, AppWindow, Eye, Cpu, Network, LayoutDashboard, Maximize2, Building2, ArrowRight, ChevronDown, BellRing, Gift, HardDrive, Headphones, Hourglass, GitBranch, FileCode2, PackageCheck, Palette, ShieldCheck, Smartphone, Sparkles, Webcam, Wifi, Zap, type LucideIcon } from "lucide-react";
 import { Button, Modal } from "./ui";
 import { go, useApp, type Page } from "../lib/app";
 
 /** What each release brings, newest first; texts live under whatsnew.<id>. */
 const RELEASES: Record<string, { id: string; icon: LucideIcon; page: Page | null }[]> = {
+  "1.0.0": [
+    { id: "simpleMode", icon: LayoutDashboard, page: "overview" },
+    { id: "roles", icon: Smartphone, page: "phone" },
+    { id: "wizard", icon: Sparkles, page: null },
+    { id: "protect100", icon: ShieldCheck, page: "security" },
+    { id: "look100", icon: Palette, page: null },
+    { id: "fixes100", icon: Zap, page: null },
+  ],
   "0.12.0": [
     { id: "hubCentre", icon: Network, page: "home" },
     { id: "phoneWidgets", icon: Smartphone, page: "phone" },
@@ -118,7 +126,9 @@ export function WhatsNew() {
   const { t } = useTranslation();
   const version = useApp((s) => s.status?.version);
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<(typeof RELEASES)[string]>([]);
+  /** The versions this update brings, newest first: the newest opened, older ones folded to one line each. */
+  const [fresh, setFresh] = useState<string[]>([]);
+  const [unfolded, setUnfolded] = useState<string | null>(null);
   /** Every release, newest first: the update log. */
   const [log, setLog] = useState(false);
   useEffect(() => {
@@ -149,7 +159,9 @@ export function WhatsNew() {
     })();
     // Everything released after the version this install last ran, newest first.
     const fresh = Object.keys(RELEASES).filter((v) => newer(v, seen ?? "0.0.0") && !newer(v, version));
-    setItems(fresh.sort((a, b) => (newer(a, b) ? -1 : 1)).flatMap((v) => RELEASES[v]).slice(0, 8));
+    const sorted = fresh.sort((a, b) => (newer(a, b) ? -1 : 1));
+    setFresh(sorted);
+    setUnfolded(sorted[0] ?? null);
     if (seen !== version && fresh.length && (seen !== null || onboarded)) setOpen(true);
   }, [version]);
   return (
@@ -196,7 +208,7 @@ export function WhatsNew() {
             initial={{ scale: 0.4, rotate: -25, opacity: 0 }}
             animate={{ scale: 1, rotate: 0, opacity: 1 }}
             transition={{ type: "spring", stiffness: 380, damping: 14 }}
-            className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/12 text-accent"
+            className="brand-glow flex h-11 w-11 items-center justify-center rounded-xl text-accent"
           >
             <Gift size={22} />
           </motion.span>
@@ -205,38 +217,58 @@ export function WhatsNew() {
             <p className="text-[0.75rem] text-muted">{t("whatsnew.lead")}</p>
           </div>
         </div>
-        <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
-          {items.map((it, i) => (
-            <motion.button
-              key={it.id}
-              initial={{ opacity: 0, y: 14, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ type: "spring", stiffness: 340, damping: 26, delay: 0.12 + i * 0.07 }}
-              onClick={() => {
-                if (it.page) {
-                  go(it.page);
-                  setOpen(false);
-                }
-              }}
-              className={`group lift flex items-start gap-3 rounded-xl border border-line bg-bg/40 p-3 text-left ${it.page ? "cursor-pointer hover:border-accent/40" : "cursor-default"}`}
-            >
-              <motion.span
-                initial={{ rotate: -12, scale: 0.6 }}
-                animate={{ rotate: 0, scale: 1 }}
-                transition={{ type: "spring", stiffness: 420, damping: 12, delay: 0.2 + i * 0.07 }}
-                className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent"
-              >
-                <it.icon size={16} />
-              </motion.span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1 text-[0.8125rem] font-medium">
-                  {t(`whatsnew.items.${it.id}.title`)}
-                  {it.page && <ArrowRight size={12} className="nudge text-muted" />}
-                </span>
-                <span className="mt-0.5 block text-[0.75rem] leading-relaxed text-muted">{t(`whatsnew.items.${it.id}.text`)}</span>
-              </span>
-            </motion.button>
-          ))}
+        {/* Never taller than the screen: the list scrolls. Each version is one block; only one is open. */}
+        <div className="mt-4 max-h-[62vh] space-y-2 overflow-y-auto pr-1" data-testid="whats-new-list">
+          {fresh.map((v) => {
+            const open = unfolded === v;
+            return (
+              <section key={v} className="rounded-xl border border-line/70 bg-bg/30">
+                <button
+                  onClick={() => setUnfolded(open ? null : v)}
+                  aria-expanded={open}
+                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+                  data-testid={`whats-new-v${v}`}
+                >
+                  <span className="num text-[0.8125rem] font-semibold">v{v}</span>
+                  {v === version && <span className="rounded-full bg-accent/12 px-2 py-0.5 text-[0.625rem] font-medium text-accent">{t("whatsnew.yours")}</span>}
+                  {!open && <span className="min-w-0 flex-1 truncate text-[0.75rem] text-muted">{RELEASES[v].map((it) => t(`whatsnew.items.${it.id}.title`)).join(" · ")}</span>}
+                  <ChevronDown size={14} className={`ml-auto shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+                </button>
+                {open && (
+                  <div className="grid gap-2 px-3 pb-3 sm:grid-cols-2">
+                    {RELEASES[v].map((it, i) => (
+                      <motion.button
+                        key={it.id}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ type: "spring", stiffness: 340, damping: 28, delay: 0.05 + i * 0.05 }}
+                        onClick={() => {
+                          if (it.page) {
+                            go(it.page);
+                            setOpen(false);
+                          }
+                        }}
+                        className={`group lift flex items-start gap-3 rounded-lg border border-line/60 bg-surface/60 p-3 text-left ${it.page ? "cursor-pointer hover:border-accent/40" : "cursor-default"}`}
+                      >
+                        <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
+                          <it.icon size={14} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1 text-[0.8125rem] font-medium">
+                            {t(`whatsnew.items.${it.id}.title`)}
+                            {it.page && <ArrowRight size={12} className="nudge text-muted" />}
+                          </span>
+                          <span className="mt-0.5 line-clamp-4 block text-[0.71875rem] leading-relaxed text-muted" title={t(`whatsnew.items.${it.id}.text`)}>
+                            {t(`whatsnew.items.${it.id}.text`)}
+                          </span>
+                        </span>
+                      </motion.button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
         <div className="mt-5 flex justify-end">
           <Button variant="primary" onClick={() => setOpen(false)} data-testid="whats-new-close">

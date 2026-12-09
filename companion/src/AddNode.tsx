@@ -54,11 +54,11 @@ export function AddNode({ done }: { done?: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const join = async (hosts: string[], port: number, c: string, key?: string) => {
+  const join = async (hosts: string[], port: number, c: string, key?: string, invite?: string) => {
     setBusy(true);
     setError(null);
     try {
-      addNode(await pairNode(hosts, port, c, key));
+      addNode(await pairNode(hosts, port, c, key, invite));
       setCode("");
       done?.();
     } catch (e) {
@@ -77,7 +77,7 @@ export function AddNode({ done }: { done?: () => void }) {
       const r = await scanQr({ formats: [Format.QRCode], windowed: false });
       const parsed = parseLink(r.content);
       if (!parsed) throw new Error("not-delpheye");
-      await join(parsed.hosts, parsed.port, parsed.code, parsed.key);
+      await join(parsed.hosts, parsed.port, parsed.code, parsed.key, parsed.invite);
     } catch (e) {
       const m = String(e);
       setError(m.includes("camera") ? L("Потрібен дозвіл на камеру, щоб прочитати QR-код. Або введи код вручну.", "The camera permission is needed to read the QR code. Or type the code.") : m.includes("not-delpheye") ? L("Це не QR-код DelphEye.", "This is not a DelphEye QR code.") : why(e));

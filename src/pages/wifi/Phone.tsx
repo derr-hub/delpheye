@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "../../components/ui";
+import { HomePeople } from "./HomePeople";
 import { live, reachable, refreshPairing, routerBearing, startPairing, stopPairing, usePhone } from "../../lib/phone";
 
 function Qr({ text }: { text: string }) {
@@ -307,6 +308,7 @@ export function Phone() {
 
   return (
     <div className="grid gap-4" data-testid="phone-page">
+      <HomePeople />
       <div className="grid gap-4 lg:grid-cols-[auto_1fr]">
         <div className="rounded-card border border-line bg-surface p-5">
           <div className="flex items-center gap-3">

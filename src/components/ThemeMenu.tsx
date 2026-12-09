@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { Check, Palette } from "lucide-react";
@@ -64,10 +65,15 @@ export function ThemeMenu() {
   const [open, setOpen] = useState(false);
   const [play, setPlay] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState({ left: 0, bottom: 0 });
 
   useEffect(() => {
     if (!open) return;
-    const close = (e: PointerEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    // The menu lives above the whole window (the side panel clips what leaves it), over its button.
+    const r = box.current?.getBoundingClientRect();
+    if (r) setAt({ left: r.left + r.width / 2, bottom: window.innerHeight - r.top + 8 });
+    const close = (e: PointerEvent) => box.current && !box.current.contains(e.target as Node) && !menu.current?.contains(e.target as Node) && setOpen(false);
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("pointerdown", close);
     window.addEventListener("keydown", esc);
@@ -95,15 +101,17 @@ export function ThemeMenu() {
       >
         <ThemeIcon kind={pref} play={play} />
       </button>
+      {createPortal(
       <AnimatePresence>
         {open && (
           <motion.div
+            ref={menu}
             initial={{ opacity: 0, y: 6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.97 }}
             transition={{ type: "spring", stiffness: 480, damping: 34 }}
-            style={{ transformOrigin: "bottom center" }}
-            className="absolute bottom-10 left-1/2 z-50 w-[11rem] -translate-x-1/2 rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.5)]"
+            style={{ transformOrigin: "bottom center", left: at.left, bottom: at.bottom, translate: "-50% 0" }}
+            className="fixed z-[90] w-[11rem] rounded-xl border border-line bg-surface p-1 shadow-[0_16px_40px_-12px_rgb(0_0_0/0.5)]"
             role="menu"
             data-testid="theme-menu"
           >
@@ -143,7 +151,9 @@ export function ThemeMenu() {
             })}
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body,
+      )}
     </div>
   );
 }

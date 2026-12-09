@@ -131,6 +131,7 @@ pub fn run() {
             security::netwatch::start(app.handle().clone());
             security::ransom::start(app.handle().clone());
             security::usb::start(app.handle().clone());
+            security::persist::start(app.handle().clone());
             updates::start_auto(app.handle().clone());
             watcher::tray(app)?;
             // Started with Windows: straight to the tray, no window.
@@ -288,12 +289,17 @@ pub fn run() {
             companion::companion_firewall_allow,
             companion::companion_stop,
             companion::companion_forget_phone,
+            companion::companion_invite,
+            companion::companion_set_role,
+            companion::companion_people,
+            companion::companion_message,
             home::home_view,
             home::home_scan,
             home::home_set,
             home::home_ask,
             home::home_message,
             home::home_trust,
+            home::home_set_role,
             watcher::watcher_settings,
             watcher::watcher_kinds,
             watcher::watcher_save,
@@ -339,6 +345,8 @@ pub fn run() {
             scheduler::scheduler_status,
             settings::settings_all,
             settings::settings_set,
+            settings::shield_pauses,
+            settings::shield_pause,
         ])
         // Closing the window keeps DelphEye watching from the tray, unless the user turned that off.
         .on_window_event(|window, event| {

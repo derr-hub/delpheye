@@ -409,6 +409,13 @@ pub fn set_trust(app: &AppHandle, mac: &str, trust: &str, days: Option<i64>) -> 
     Ok(())
 }
 
+/// The PC's own screen (the first-run setup): this PC is the home's centre ("centre"), or not chosen ("none").
+#[tauri::command]
+pub fn home_set_role(app: AppHandle, role: String) -> Result<centre::Role, String> {
+    let name = sysinfo::System::host_name().unwrap_or_default();
+    centre::set_role(&app, &role, &name)
+}
+
 #[tauri::command]
 pub fn home_trust(app: AppHandle, mac: String, trust: String, days: Option<i64>) -> Result<View, String> {
     set_trust(&app, &mac, &trust, days)?;

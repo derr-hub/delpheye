@@ -30,6 +30,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 mod door;
 pub mod hub;
+mod roles;
 mod remote;
 
 pub const DEFAULT_PORT: u16 = 47811;
@@ -100,6 +101,8 @@ struct Shared {
     replay: link::Replay,
     /// Code pairings started with the current code.
     pake_tries: u32,
+    /// Invites made by an admin, each for one new phone with its role (1.0).
+    invites: Vec<roles::Invite>,
 }
 
 /// How long opening the QR page stands in for typing the code.
@@ -134,6 +137,13 @@ struct Phone {
     /// When it last asked for anything (s): a phone asking from the home network is at home.
     #[serde(default)]
     seen: i64,
+    /// Its role in the home (1.0): admin, family, child, guest. Phones paired before 1.0 are admins.
+    #[serde(default = "admin_role")]
+    role: String,
+}
+
+fn admin_role() -> String {
+    "admin".into()
 }
 
 impl Shared {
@@ -156,7 +166,7 @@ fn kept_phones(v: &Value) -> Vec<Phone> {
     if let Some(list) = v.get("phones").and_then(|p| serde_json::from_value::<Vec<Phone>>(p.clone()).ok()) {
         return list;
     }
-    v["token"].as_str().map(|t| vec![Phone { token: t.to_string(), device: v["device"].as_str().map(str::to_string), at: 0, ip: None, key: None, presence: false, seen: 0 }]).unwrap_or_default()
+    v["token"].as_str().map(|t| vec![Phone { token: t.to_string(), device: v["device"].as_str().map(str::to_string), at: 0, ip: None, key: None, presence: false, seen: 0, role: admin_role() }]).unwrap_or_default()
 }
 
 /// The PC's own static key for the secure link: made once, kept in Credential Manager.
@@ -426,8 +436,36 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
 /// One request of a paired phone: what it asks, and the answer (status, body). The same over the secure link
 /// (`secure`) and, for a phone paired before 0.10 and not moved to the link yet, in the open.
 fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, peer: SocketAddr, secure: bool) -> (u16, Value) {
+    // Only a paired phone is answered, before anything else (in the open: only one not moved to the link).
+    if matches!(route, "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send" | "/role/set" | "/home/groups" | "/home/group/act" | "/members" | "/events" | "/relay" | "/presence" | "/presence/set" | "/invite" | "/phones/list" | "/phones/role" | "/whoami" | "/protect/pause") && !paired(shared, &body, peer, secure) {
+        return (401, json!({ "error": if secure { "not-paired" } else { "use-link" } }));
+    }
+    // The asker's role, by its token (the PC's own note of the phone, never the phone's own word).
+    let role = {
+        let s = shared.lock().unwrap();
+        let t = body["token"].as_str().unwrap_or_default();
+        s.phones.iter().find(|p| !t.is_empty() && p.token == t).map(|p| p.role.clone())
+    };
+    if let Some(role) = &role {
+        let key = if route == "/home/groups" && body.get("groups").is_none() { "/home/groups:read" } else { route };
+        if !roles::allowed(role, key) {
+            return (403, json!({ "error": "not-allowed", "role": role }));
+        }
+    }
     match route {
-        "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send" | "/role/set" | "/home/groups" | "/home/group/act" | "/members" | "/events" | "/relay" | "/presence" | "/presence/set" if !paired(shared, &body, peer, secure) => (401, json!({ "error": if secure { "not-paired" } else { "use-link" } })),
+        // Who this phone is to the home.
+        "/whoami" => (200, json!({ "name": who(shared, &body), "role": role, "pc": sysinfo::System::host_name().unwrap_or_default() })),
+        // An invite for a new phone, its role chosen now (admin only, checked above).
+        "/invite" => match make_invite(shared, body["role"].as_str().unwrap_or("family"), body["name"].as_str().unwrap_or_default()) {
+            Ok(v) => (200, v),
+            Err(e) => (400, json!({ "error": e })),
+        },
+        // The home's phones and their roles, and changing one (admin only).
+        "/phones/list" => (200, json!({ "phones": people(shared) })),
+        "/phones/role" => match set_role(shared, body["device"].as_str().unwrap_or_default(), body["role"].as_str().unwrap_or_default()) {
+            Ok(()) => (200, json!({ "phones": people(shared) })),
+            Err(e) => (400, json!({ "error": e })),
+        },
         "/home" => {
             let alerts: Vec<Value> = crate::home::recent(app, 3).into_iter().filter(|a| a["kind"] == "home").take(60).collect();
             (200, json!({ "home": crate::home::view(app), "alerts": alerts }))
@@ -449,7 +487,8 @@ fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, p
             let me = who(shared, &body);
             let s = shared.lock().unwrap();
             let others: Vec<String> = s.phones.iter().map(|p| p.device.clone().unwrap_or_else(|| "Android".into())).filter(|d| Some(d) != me.as_ref()).collect();
-            (200, json!({ "pc": sysinfo::System::host_name().unwrap_or_default(), "phones": others, "me": me }))
+            let my_role = s.phones.iter().find(|p| Some(p.device.clone().unwrap_or_else(|| "Android".into())) == me).map(|p| p.role.clone());
+            (200, json!({ "pc": sysinfo::System::host_name().unwrap_or_default(), "phones": others, "me": me, "role": my_role }))
         }
         "/message/send" => {
             let from = who(shared, &body).unwrap_or_else(|| "Android".into());
@@ -514,10 +553,25 @@ fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, p
         "/members" => (200, json!({ "members": hub::members(app) })),
         "/events" => {
             let wait = Duration::from_secs(body["wait"].as_u64().unwrap_or(25).min(28));
-            (200, hub::events(app, body["after"].as_u64().unwrap_or(0), body["own"].as_i64().unwrap_or(0), wait))
+            let mut v = hub::events(app, body["after"].as_u64().unwrap_or(0), body["own"].as_i64().unwrap_or(0), wait);
+            // A message reaches only the phone it was sent to.
+            let me = who(shared, &body);
+            if let Some(list) = v["alerts"].as_array_mut() {
+                list.retain(|a| a["kind"] != "message" || a["to"].as_str() == me.as_deref());
+            }
+            (200, v)
         }
         "/relay" => hub::relay(app, body["to"].as_str().unwrap_or_default(), &body["wire"]),
         // Who is at home: the family's phones whose owners agreed to show it.
+        // Pauses a defender for an hour, until restart, or resumes it (admin only, by the role check above).
+        "/protect/pause" => {
+            let key = match body["name"].as_str().unwrap_or_default() { "guard" => "guard_auto", "ransom" => "shield_ransom", "usb" => "shield_usb", "net" => "shield_net", "persist" => "shield_persist", "lolbin" => "shield_lolbin", _ => "" };
+            let minutes = match body["for"].as_str().unwrap_or_default() { "hour" => Some(60), "restart" => None, _ => Some(0) };
+            match crate::settings::pause(key, minutes) {
+                Ok(()) => (200, json!({ "protection": remote::protection(app) })),
+                Err(e) => (400, json!({ "error": e })),
+            }
+        }
         "/presence/set" => {
             let t = body["token"].as_str().unwrap_or_default().to_string();
             let mut s = shared.lock().unwrap();
@@ -593,6 +647,44 @@ fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, p
     }
 }
 
+/// The home's phones with their roles, for an admin (on the phone or the PC).
+fn people(shared: &Arc<Mutex<Shared>>) -> Vec<Value> {
+    let s = shared.lock().unwrap();
+    s.phones
+        .iter()
+        .map(|p| json!({ "device": p.device.clone().unwrap_or_else(|| "Android".into()), "role": p.role, "seen": p.seen, "secure": p.key.is_some(), "presence": p.presence }))
+        .collect()
+}
+
+/// Changes a phone's role; the home keeps at least one admin.
+fn set_role(shared: &Arc<Mutex<Shared>>, device: &str, role: &str) -> Result<(), String> {
+    let mut s = shared.lock().unwrap();
+    let roles_now: Vec<String> = s.phones.iter().map(|p| p.role.clone()).collect();
+    let at = s.phones.iter().position(|p| p.device.as_deref().unwrap_or("Android") == device).ok_or("unknown-phone")?;
+    roles::can_change(&roles_now, at, role)?;
+    s.phones[at].role = role.to_string();
+    keep(&s);
+    crate::errlog::write("companion", &format!("{device} is now {role}"));
+    Ok(())
+}
+
+/// An invite: its QR code downloads the app from this PC and lets the new phone join with the role chosen.
+fn make_invite(shared: &Arc<Mutex<Shared>>, role: &str, name: &str) -> Result<Value, String> {
+    let invite = roles::Invite::new(role, name, crate::timeline::now())?;
+    let mut s = shared.lock().unwrap();
+    s.invites.retain(|i| i.until > crate::timeline::now());
+    s.invites.push(invite.clone());
+    s.invites.truncate(20);
+    drop(s);
+    let port = PORT();
+    let key = link::b64(&pc_keys().public);
+    let addresses = local_addresses();
+    let pages: Vec<String> = addresses.iter().map(|a| format!("http://{a}:{port}/get?i={}&k={key}", invite.token)).collect();
+    let link = format!("delpheye://pair?h={}&p={port}&k={key}&v={}&i={}", addresses.join(","), link::VERSION, invite.token);
+    crate::errlog::write("companion", &format!("invite made: {role}"));
+    Ok(json!({ "invite": invite, "pages": pages, "link": link }))
+}
+
 /// A request over the secure link: opened with the PC's key, answered sealed to the same handshake.
 fn link_request(app: &AppHandle, shared: &Arc<Mutex<Shared>>, wire: &Value, peer: SocketAddr) -> Value {
     let keys = pc_keys();
@@ -634,11 +726,19 @@ fn link_request(app: &AppHandle, shared: &Arc<Mutex<Shared>>, wire: &Value, peer
 /// Pairing over the link: the code proves the phone was shown this PC's screen; its key is kept from now on.
 fn pair(app: &AppHandle, shared: &Arc<Mutex<Shared>>, body: &Value, key: &str, peer: SocketAddr) -> (u16, Value) {
     let mut s = shared.lock().unwrap();
+    // An invite made by the home's admin: the role (and the person's name) chosen beforehand, no code.
+    let invited = match body["invite"].as_str() {
+        Some(t) => match roles::redeem(&mut s.invites, t, crate::timeline::now()) {
+            Some(i) => Some(i),
+            None => return (401, json!({ "error": "bad-invite" })),
+        },
+        None => None,
+    };
     let code = body["code"].as_str().unwrap_or_default();
-    if code.is_empty() {
+    if invited.is_none() && code.is_empty() {
         return (401, json!({ "error": "need-code" }));
     }
-    if !may_pair(&s.code, code, None, &peer.ip().to_string()) {
+    if invited.is_none() && !may_pair(&s.code, code, None, &peer.ip().to_string()) {
         s.wrong += 1;
         if s.wrong >= 5 {
             s.code = random_digits(6);
@@ -648,10 +748,17 @@ fn pair(app: &AppHandle, shared: &Arc<Mutex<Shared>>, body: &Value, key: &str, p
         }
         return (401, json!({ "error": "wrong-code" }));
     }
-    let device: Option<String> = body["device"].as_str().map(|d| d.chars().take(60).collect());
+    let device: Option<String> = invited
+        .as_ref()
+        .map(|i| i.name.clone())
+        .filter(|n| !n.is_empty())
+        .or_else(|| body["device"].as_str().map(|d| d.chars().take(60).collect()));
+    // The code from this PC's screen: whoever sits at the home's PC. The first phone is the home's admin,
+    // the next are family until an admin says otherwise.
+    let role = invited.as_ref().map(|i| i.role.clone()).unwrap_or_else(|| if s.phones.iter().any(|p| p.role == "admin") { "family".into() } else { "admin".into() });
     // The same phone pairing again (by its key or its name) replaces its old entry; at most 8 are kept.
     s.phones.retain(|p| p.key.as_deref() != Some(key) && (p.device.is_none() || p.device != device));
-    s.phones.push(Phone { token: token(), device, at: crate::timeline::now(), ip: Some(peer.ip().to_string()), key: Some(key.to_string()), presence: false, seen: crate::timeline::now() });
+    s.phones.push(Phone { token: token(), device, at: crate::timeline::now(), ip: Some(peer.ip().to_string()), key: Some(key.to_string()), presence: false, seen: crate::timeline::now(), role: role.clone() });
     if s.phones.len() > 8 {
         s.phones.remove(0);
     }
@@ -662,7 +769,7 @@ fn pair(app: &AppHandle, shared: &Arc<Mutex<Shared>>, body: &Value, key: &str, p
     drop(s);
     crate::errlog::write("companion", "phone paired over the secure link");
     let _ = app.emit("phone:paired", ());
-    (200, json!({ "name": sysinfo::System::host_name().unwrap_or_default(), "fingerprint": link::fingerprint(&pc_keys().public) }))
+    (200, json!({ "name": sysinfo::System::host_name().unwrap_or_default(), "fingerprint": link::fingerprint(&pc_keys().public), "role": role }))
 }
 
 /// Pairing with the code alone: SPAKE2 hands the phone this PC's key, sealed with what only the code opens.
@@ -965,6 +1072,56 @@ pub fn companion_forget_phone(state: State<'_, CompanionState>, device: String) 
     pairing(&state)
 }
 
+/// The PC's own screen writes to a phone of the home — or makes it ring ("find my phone"), loud even when
+/// it is silenced (its background watch plays the alarm sound).
+#[tauri::command]
+pub fn companion_message(app: AppHandle, state: State<'_, CompanionState>, to: String, text: String, ring: bool) -> Result<(), String> {
+    if !state.shared.lock().unwrap().phones.iter().any(|p| p.device.as_deref().unwrap_or("Android") == to) {
+        return Err("unknown-phone".into());
+    }
+    let from = sysinfo::System::host_name().unwrap_or_default();
+    let text: String = text.trim().chars().take(300).collect();
+    let values = json!({ "to": to, "from": from, "text": text, "ring": ring });
+    app.state::<crate::journal::Journal>()
+        .with(|db| db.execute("INSERT INTO watcher_alerts (at, kind, level, values_json) VALUES (?1, 'message', ?2, ?3)", rusqlite::params![crate::timeline::now(), if ring { "risk" } else { "info" }, values.to_string()]).map(|_| ()))
+        .map_err(|e| e.to_string())?;
+    hub::bump();
+    Ok(())
+}
+
+/// The PC's own screen makes an invite (whoever sits at the home's PC may).
+#[tauri::command]
+pub fn companion_invite(app: AppHandle, state: State<'_, CompanionState>, role: String, name: String) -> Result<Value, String> {
+    listen(&app, &state)?;
+    make_invite(&state.shared, &role, &name)
+}
+
+/// The PC's own screen sets a phone's role — also the way back to an admin when the admin's phone is lost.
+#[tauri::command]
+pub fn companion_set_role(state: State<'_, CompanionState>, device: String, role: String) -> Result<Vec<Value>, String> {
+    {
+        let mut s = state.shared.lock().unwrap();
+        if !roles::ROLES.contains(&role.as_str()) {
+            return Err("bad-role".into());
+        }
+        // At the PC itself the last admin may be replaced, but not removed: someone must stay admin.
+        let at = s.phones.iter().position(|p| p.device.as_deref().unwrap_or("Android") == device).ok_or("unknown-phone")?;
+        let admins = s.phones.iter().filter(|p| p.role == "admin").count();
+        if s.phones[at].role == "admin" && role != "admin" && admins <= 1 {
+            return Err("last-admin".into());
+        }
+        s.phones[at].role = role;
+        keep(&s);
+    }
+    Ok(people(&state.shared))
+}
+
+/// The home's phones and their roles, for the PC's Phone page.
+#[tauri::command]
+pub fn companion_people(state: State<'_, CompanionState>) -> Vec<Value> {
+    people(&state.shared)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1003,8 +1160,8 @@ mod tests {
     fn a_token_alone_works_only_until_the_phone_moves_to_the_link() {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let peer = SocketAddr::from(([192, 168, 1, 5], 5000));
-        let old = Phone { token: "t-old".into(), device: Some("Old".into()), at: 0, ip: None, key: None, presence: false, seen: 0 };
-        let moved = Phone { token: "t-new".into(), device: Some("New".into()), at: 0, ip: None, key: Some(link::b64(&[7u8; 32])), presence: false, seen: 0 };
+        let old = Phone { token: "t-old".into(), device: Some("Old".into()), at: 0, ip: None, key: None, presence: false, seen: 0, role: "admin".into() };
+        let moved = Phone { token: "t-new".into(), device: Some("New".into()), at: 0, ip: None, key: Some(link::b64(&[7u8; 32])), presence: false, seen: 0, role: "admin".into() };
         shared.lock().unwrap().phones = vec![old, moved];
         assert!(paired(&shared, &json!({ "token": "t-old" }), peer, false), "not moved yet: still answered");
         assert!(!paired(&shared, &json!({ "token": "t-new" }), peer, false), "moved: its token alone is refused");

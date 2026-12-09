@@ -77,6 +77,12 @@ const PAGES: [string, () => Promise<Record<string, unknown>>, string][] = [
   ["Modules", () => import("./Modules"), "Modules"],
   ["Lab", () => import("./Lab"), "Lab"],
   ["Report", () => import("./Report"), "Report"],
+  ["Care (simple)", () => import("./simple/Simple"), "Care"],
+  ["State (simple)", () => import("./simple/Simple"), "SimpleState"],
+  ["Processes (simple)", () => import("./simple/Simple"), "SimpleProcesses"],
+  ["Disk (simple)", () => import("./simple/Simple"), "SimpleDisk"],
+  ["Modules (simple)", () => import("./simple/Simple"), "SimpleModules"],
+  ["Protection (simple)", () => import("./simple/Simple"), "SimpleSecurity"],
 ];
 
 afterEach(() => cleanup());

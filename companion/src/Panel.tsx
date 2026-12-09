@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Skeleton } from "./Skeleton";
-import { bodyOf, refresh, titleOf, useHub } from "./hub";
+import { bodyOf, can, refresh, titleOf, useHub } from "./hub";
 import { call, why, type Node } from "./nodes";
 import { Procs } from "./Procs";
 import { ago, clock, gb, grouped, mb, rate, span, times, tone } from "./words";
 import { L } from "./lang";
+import { Icon, type IconName } from "./icons";
 
 interface Alert {
   id: number;
@@ -36,7 +37,7 @@ interface Status {
   netRx?: number;
   netTx?: number;
   busy?: { name: string; cpu: number; memory: number }[];
-  protection?: { off: string[]; hit: { at: number; action: string; name: string | null; paused?: boolean | null } | null };
+  protection?: { off: string[]; paused?: { name: string; until: number }[]; hit: { at: number; action: string; name: string | null; paused?: boolean | null } | null };
   lastAlert: Alert | null;
 }
 
@@ -48,6 +49,8 @@ const offNames = (): Record<string, string> => ({
   ransom: L("щит від шифрувальників", "the ransomware shield"),
   usb: L("нагляд за USB", "USB watch"),
   net: L("нагляд за мережею", "network watch"),
+  persist: L("нагляд за закріпленням", "persistence watch"),
+  lolbin: L("нагляд за скриптами", "script watch"),
 });
 
 const actions = (): Record<Action, { label: string; ask: string; yes: string; done: string }> => ({
@@ -111,6 +114,19 @@ export function Panel({ node }: { node: Node }) {
     } finally {
       setBusy(false);
       setAsking(null);
+    }
+  };
+
+  const pause = async (name: string, how: "hour" | "resume") => {
+    setBusy(true);
+    try {
+      await call(node, "/protect/pause", { name, for: how });
+      setSaid({ text: how === "hour" ? L("Поставлено на паузу на годину — потім увімкнеться саме.", "Paused for an hour — it comes back by itself.") : L("Знову працює.", "Working again.") });
+      void refresh(node);
+    } catch (e) {
+      setSaid({ text: why(e), bad: true });
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -197,8 +213,23 @@ export function Panel({ node }: { node: Node }) {
             </p>
           ) : p.off.length ? (
             <p className="state warn">{L("Вимкнено", "Off")}: {p.off.map((o) => offNames()[o] ?? o).join(", ")}. {L("Увімкнути можна в «Захисті» на комп'ютері.", "It can be turned on in \u201cProtection\u201d on the computer.")}</p>
+          ) : p.paused?.length ? (
+            <p className="state warn">{L("На паузі", "Paused")}: {p.paused.map((o) => `${offNames()[o.name] ?? o.name} (${o.until ? L("до ", "until ") + clock(o.until) : L("до перезапуску", "until restart")})`).join(", ")}.</p>
           ) : (
-            <p className="state ok">{L("Усе працює: автоматичний захист, щит від шифрувальників, нагляд за USB і мережею.", "All working: automatic protection, the ransomware shield, USB and network watch.")}</p>
+            <p className="state ok">{L("Усе працює: автоматичний захист, щит від шифрувальників, нагляд за USB, мережею, закріпленням і скриптами.", "All working: automatic protection, the ransomware shield, USB, network, persistence and script watch.")}</p>
+          )}
+          {/* A pause, not an off: it ends by itself (the admin's; the PC checks it too). */}
+          {can.control(hubState.role) && (
+            <div className="chips">
+              {Object.keys(offNames()).filter((n) => !p.off.includes(n)).map((n) => {
+                const on = p.paused?.some((x) => x.name === n);
+                return (
+                  <button key={n} className="chip" disabled={busy} onClick={() => pause(n, on ? "resume" : "hour")}>
+                    {on ? L("Відновити: ", "Resume: ") : L("Пауза 1 год: ", "Pause 1 h: ")}{offNames()[n]}
+                  </button>
+                );
+              })}
+            </div>
           )}
         </section>
       )}
@@ -222,32 +253,36 @@ export function Panel({ node }: { node: Node }) {
         </section>
       )}
 
-      <Procs node={node} />
+      {can.control(hubState.role) && <Procs node={node} />}
 
-      {s.gameModeAllowed !== undefined && (
+      {/* Controlling the PC (power, game mode) is the admin's (the PC checks it too). */}
+      {s.gameModeAllowed !== undefined && can.control(hubState.role) && (
         <section className="card">
           <h2>{L("Керування", "Control")}</h2>
           <button className={`switch ${s.gameModeAllowed ? "on" : ""}`} disabled={busy} onClick={() => act("gamemode", !s.gameModeAllowed)}>
             <span>{L("Ігровий режим", "Game mode")}</span>
             <small>{s.gameModeAllowed ? (s.gameMode ? L("увімкнений зараз", "on now") : L("вмикається сам у грі", "turns on by itself in games")) : L("вимкнено", "off")}</small>
           </button>
-          <div className="actions">
-            {(Object.keys(actions()) as Action[]).map((a) => (
-              <button key={a} disabled={busy} className={asking === a ? "on" : ""} onClick={() => setAsking(asking === a ? null : a)}>
-                {actions()[a].label}
+          {/* One even grid of tiles: the everyday three, then the two that end the session, set apart. */}
+          <div className="tiles">
+            {([["lock", "lock"], ["screen-off", "screenOff"], ["sleep", "moon"]] as [Action, IconName][]).map(([a, icon]) => (
+              <button key={a} disabled={busy} className={`tile ${asking === a ? "on" : ""}`} onClick={() => setAsking(asking === a ? null : a)}>
+                <Icon name={icon} />
+                <span>{actions()[a].label}</span>
               </button>
             ))}
           </div>
-          <div className="actions">
-            {(Object.keys(power()) as Power[]).map((a) => (
-              <button key={a} disabled={busy} className={asking === a ? "on" : ""} onClick={() => setAsking(asking === a ? null : a)}>
-                {power()[a].label}
+          <div className="tiles danger">
+            {([["restart", "restart"], ["shutdown", "power"]] as [Power, IconName][]).map(([a, icon]) => (
+              <button key={a} disabled={busy} className={`tile ${asking === a ? "on" : ""}`} onClick={() => setAsking(asking === a ? null : a)}>
+                <Icon name={icon} />
+                <span>{power()[a].label}</span>
               </button>
             ))}
-            <button disabled={busy} onClick={() => act("cancel-power")}>
-              {L("Скасувати вимкнення", "Cancel the shutdown")}
-            </button>
           </div>
+          <button className="ghost small-link" disabled={busy} onClick={() => act("cancel-power")}>
+            {L("Скасувати заплановане вимкнення", "Cancel a planned shutdown")}
+          </button>
           {asking && (
             <div className="confirm">
               <p>{(asking in power() ? power()[asking as Power] : actions()[asking as Action]).ask}</p>

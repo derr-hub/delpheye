@@ -127,6 +127,8 @@ class WatchService : Service() {
             for (a in fresh.take(4).reversed()) {
                 HomeLink.remember(this, node.optString("name"), a)
                 notify(node, a)
+                // "Find my phone" from the home's PC: ring out loud, even on silent, for a while.
+                if (a.optString("kind") == "message" && a.optBoolean("ring")) ring()
             }
         }
         // The widgets show the home as it is now.
@@ -162,6 +164,22 @@ class WatchService : Service() {
         try {
             NotificationManagerCompat.from(this).notify(id, b.build())
         } catch (e: SecurityException) {
+        }
+    }
+
+    /** Plays the alarm sound for 20 s at the alarm volume (which silent mode does not mute). */
+    private fun ring() {
+        try {
+            val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
+            val tone = android.media.RingtoneManager.getRingtone(this, uri) ?: return
+            tone.audioAttributes = android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            tone.play()
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.stop() }, 20_000)
+        } catch (e: Exception) {
         }
     }
 
