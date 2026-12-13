@@ -12,10 +12,13 @@
       a canvas, so it runs before the app's code has arrived.
     -->
     <style>
-      #launch { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #06080c; transition: background-color 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
-      html.light #launch { background: #f2f2f5; }
-      #launch { clip-path: circle(150% at var(--x, 50%) var(--y, 50%)); transition: clip-path 0.72s cubic-bezier(0.7, 0, 0.25, 1), background-color 0.5s; }
-      #launch.leaving { clip-path: circle(0px at var(--x, 50%) var(--y, 50%)); pointer-events: none; }
+      #launch { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; contain: strict; }
+      /* The iris that closes onto the header's Eye: one circle scaled by the graphics card (a clip-path over the
+         whole screen was painted on the CPU every frame, which stuttered on 1440p phones). */
+      #launch .iris { position: absolute; left: var(--x, 50%); top: var(--y, 50%); width: 34vmax; height: 34vmax; margin: -17vmax 0 0 -17vmax; border-radius: 50%; background: #06080c; transform: scale(8); will-change: transform; transition: transform 0.72s cubic-bezier(0.7, 0, 0.25, 1); }
+      html.light #launch .iris { background: #f2f2f5; }
+      #launch.leaving .iris { transform: scale(0); }
+      #launch.leaving { pointer-events: none; }
       #launch canvas { width: min(62vmin, 300px); height: min(62vmin, 300px); transition: transform 0.62s cubic-bezier(0.65, 0, 0.2, 1), opacity 0.3s ease 0.45s; will-change: transform; }
       #launch .word { position: absolute; top: calc(50% + min(36vmin, 172px)); left: 0; right: 0; text-align: center; font: 600 15px/1 "Segoe UI Variable Display", "SF Pro Display", Roboto, system-ui, sans-serif; letter-spacing: 0.32em; color: #c9d6ea; opacity: 0; transform: translateY(8px); transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
       html.light #launch .word { color: #3a4152; }
@@ -33,16 +36,14 @@
   </head>
   <body>
     <div id="launch" aria-hidden="true">
+      <div class="iris"></div>
       <canvas id="launch-eye"></canvas>
       <div class="word">DELPHEYE</div>
     </div>
     <script>
-      (function () {
-        var cv = document.getElementById("launch-eye");
-        var word = document.querySelector("#launch .word");
-        if (!cv) return;
-        var S = Math.min(Math.min(innerWidth, innerHeight) * 0.62, 300);
-        var dpr = Math.min(devicePixelRatio || 1, 2.5);
+      // The drawing runs in its own thread when the phone can (OffscreenCanvas in a worker): the app's code
+      // loading at the same moment no longer makes it stutter. Otherwise the same drawing runs here.
+      function eyeDraw(cv, S, dpr, slow, reduced, isGone) {
         cv.width = S * dpr;
         cv.height = S * dpr;
         var g = cv.getContext("2d");
@@ -52,25 +53,19 @@
         var C = [[100, 185, 245], [138, 124, 255], [75, 199, 176]];
         var fibres = [];
         for (var i = 0; i < 260; i++) fibres.push({ a: rnd() * TAU, len: 0.55 + rnd() * 0.45, bend: (rnd() - 0.5) * 0.5, ph: rnd() * TAU, sp: 0.5 + rnd() * 1.5, c: Math.floor(rnd() * 3), d: rnd() * 0.35 });
-        var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var LEVELS = 8;
         var t0 = performance.now();
-        // "?slow" in the address: four times slower, to look at the launch frame by frame.
-        var slow = /[?&]slow/.test(location.search) ? 4 : 1;
-        window.__launchSlow = slow;
         function ease(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); }
         function inout(x) { x = Math.max(0, Math.min(1, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
-        window.__launchStart = t0;
         function draw(now) {
           var t = reduced ? 3 : (now - t0) / 1000 / slow;
           var cx = S / 2, cy = S / 2, R = S * 0.42;
           g.setTransform(dpr, 0, 0, dpr, 0, 0);
           g.clearRect(0, 0, S, S);
-          // 0.15–0.5 s: a line of light; 0.45–1.05 s: the lids open; then the iris grows.
           var line = ease((t - 0.15) / 0.35);
           var open = inout((t - 0.45) / 0.6);
           var grow = ease((t - 0.6) / 0.75);
           var pupil = R * (0.3 + 0.22 * (1 - ease((t - 0.8) / 0.6))) * (1 + Math.sin(t * 0.8) * 0.02);
-          // The wave of light leaving the eye, at about 1.1 s.
           var wave = (t - 1.1) / 0.9;
           if (wave > 0 && wave < 1) {
             g.strokeStyle = "rgba(138,124,255," + (0.5 * (1 - wave)) + ")";
@@ -79,7 +74,6 @@
             g.arc(cx, cy, Math.min(S / 2 - 4, R * (1 + wave * 0.6)), 0, TAU);
             g.stroke();
           }
-          // The line of light before the lids part.
           if (open < 1) {
             var lg = g.createLinearGradient(cx - R * 1.2, cy, cx + R * 1.2, cy);
             lg.addColorStop(0, "rgba(100,185,245,0)");
@@ -102,20 +96,27 @@
             g.globalCompositeOperation = "lighter";
             g.lineCap = "round";
             g.lineWidth = Math.max(0.6, S / 240);
+            // The fibres in a few batches (colour × brightness): one path each instead of 260 strokes a frame.
+            var paths = [];
             for (var k = 0; k < fibres.length; k++) {
               var f = fibres[k];
               var gk = ease((grow - f.d) / (1 - f.d));
               if (gk <= 0) continue;
+              var alpha = (0.3 + f.len * 0.35) * gk;
+              var key = f.c * LEVELS + Math.min(LEVELS - 1, Math.floor(alpha * LEVELS / 0.65));
+              var p = paths[key] || (paths[key] = new Path2D());
               var a = f.a + Math.sin(t * f.sp + f.ph) * 0.02;
               var r0 = pupil * 1.02;
               var r1 = r0 + (R * (0.62 + f.len * 0.36) - r0) * gk;
               var rm = (r0 + r1) / 2;
-              var c = C[f.c];
-              g.strokeStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + ((0.3 + f.len * 0.35) * gk) + ")";
-              g.beginPath();
-              g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-              g.quadraticCurveTo(cx + Math.cos(a + f.bend * 0.3) * rm, cy + Math.sin(a + f.bend * 0.3) * rm, cx + Math.cos(a + f.bend * 0.12) * r1, cy + Math.sin(a + f.bend * 0.12) * r1);
-              g.stroke();
+              p.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+              p.quadraticCurveTo(cx + Math.cos(a + f.bend * 0.3) * rm, cy + Math.sin(a + f.bend * 0.3) * rm, cx + Math.cos(a + f.bend * 0.12) * r1, cy + Math.sin(a + f.bend * 0.12) * r1);
+            }
+            for (var q = 0; q < paths.length; q++) {
+              if (!paths[q]) continue;
+              var c = C[Math.floor(q / LEVELS)];
+              g.strokeStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (((q % LEVELS) + 0.5) * 0.65 / LEVELS) + ")";
+              g.stroke(paths[q]);
             }
             g.globalCompositeOperation = "source-over";
             var ring = g.createRadialGradient(cx, cy, R * 0.86, cx, cy, R * 1.02);
@@ -131,7 +132,6 @@
             g.beginPath();
             g.arc(cx, cy, pupil, 0, TAU);
             g.fill();
-            // The glint lands last.
             var glint = ease((t - 1.0) / 0.35);
             g.fillStyle = "rgba(240,248,255," + (0.88 * glint) + ")";
             g.beginPath();
@@ -139,10 +139,36 @@
             g.fill();
             g.restore();
           }
-          if (t > 1.0 && word && !word.classList.contains("on")) word.classList.add("on");
-          if (!window.__launchGone) requestAnimationFrame(draw);
+          // Once the Eye has flown away nothing is drawn; a little after, the loop stops.
+          if (!isGone() && t < 6) requestAnimationFrame(draw);
         }
         requestAnimationFrame(draw);
+      }
+      (function () {
+        var cv = document.getElementById("launch-eye");
+        var word = document.querySelector("#launch .word");
+        if (!cv) return;
+        var S = Math.min(Math.min(innerWidth, innerHeight) * 0.62, 300);
+        var dpr = Math.min(devicePixelRatio || 1, 2.5);
+        var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        // "?slow" in the address: four times slower, to look at the launch frame by frame.
+        var slow = /[?&]slow/.test(location.search) ? 4 : 1;
+        window.__launchSlow = slow;
+        window.__launchStart = performance.now();
+        setTimeout(function () { if (word) word.classList.add("on"); }, reduced ? 0 : 1000 * slow);
+        var worker = null;
+        try {
+          if (cv.transferControlToOffscreen && window.Worker) {
+            var src = eyeDraw.toString() + ";var gone=false;onmessage=function(e){if(e.data==='gone'){gone=true;return;}var d=e.data;eyeDraw(d.cv,d.S,d.dpr,d.slow,d.reduced,function(){return gone;});};";
+            worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+            var off = cv.transferControlToOffscreen();
+            worker.postMessage({ cv: off, S: S, dpr: dpr, slow: slow, reduced: reduced }, [off]);
+          }
+        } catch (e) {
+          worker = null;
+        }
+        window.__launchStop = function () { if (worker) { worker.postMessage("gone"); setTimeout(function () { worker.terminate(); }, 200); } };
+        if (!worker) eyeDraw(cv, S, dpr, slow, reduced, function () { return !!window.__launchGone; });
       })();
     </script>
     <div id="root"></div>

@@ -481,7 +481,8 @@ export function App() {
         ))}
       </nav>
       {/* The Eye: one tap away on every screen (not over its own conversation). */}
-      {!(tab === "chats" && chat === "eye") && (
+      {/* Not inside a conversation: its own input is there, and the button would sit on it. */}
+      {!(tab === "chats" && chat) && (
         <button
           className={`eye-fab ${listening ? "listening" : ""}`}
           onClick={() => setEye(true)}

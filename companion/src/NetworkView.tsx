@@ -285,7 +285,7 @@ export function NetworkView() {
           </div>
         )}
         {open && (
-          <div className="sheet">
+          <div className="dev-sheet">
             <p className="muted small">
               {d.mac}
               {d.randomMac ? L(" · приватна адреса — так роблять телефони й ноутбуки", " · private address — phones and laptops do this") : ""}

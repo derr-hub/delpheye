@@ -63,6 +63,7 @@ if (launch) {
     }
     window.setTimeout(() => {
       (window as unknown as { __launchGone?: boolean }).__launchGone = true;
+      (window as unknown as { __launchStop?: () => void }).__launchStop?.();
       launch.remove();
     }, 900);
     window.setTimeout(() => document.documentElement.classList.remove("arrive"), 2200);
