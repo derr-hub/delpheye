@@ -122,6 +122,8 @@ pub struct Status {
     pub ram_gb: u64,
     pub vram_gb: u64,
     pub models: Vec<ModelInfo>,
+    /// A download under way, if any.
+    pub download: Option<Progress>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -155,39 +157,92 @@ pub fn status(app: &AppHandle) -> Status {
         ram_gb: ram,
         vram_gb: vram,
         models,
+        download: PROGRESS.lock().unwrap().clone(),
     }
 }
 
+/// A download under way (1.0.1): kept here so the settings show it after being closed and opened again.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    /// "server" or "model".
+    pub part: String,
+    /// The model's id while it downloads.
+    pub model: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
+static INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn tell(app: &AppHandle, p: Progress) {
+    let _ = app.emit("eye-download", &p);
+    *PROGRESS.lock().unwrap() = Some(p);
+}
+
 /// Downloads a file with progress and checks it against the SHA-256 its publisher states. A file that does
-/// not match is deleted and never used: a changed or broken download cannot run.
-fn fetch(app: &AppHandle, url: &str, to: &std::path::Path, part: &str, sha256: &str) -> Result<(), String> {
+/// not match is deleted and never used: a changed or broken download cannot run. An interrupted download
+/// goes on from where it stopped (the part already there is hashed first), so a big model is never
+/// started again from zero.
+fn fetch(app: &AppHandle, url: &str, to: &std::path::Path, part: &str, model: &str, sha256: &str) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     if sha256.len() != 64 {
         return Err("nohash".into());
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(std::time::Duration::from_secs(20))).build().into();
-    let mut resp = agent.get(url).header("User-Agent", "DelphEye").call().map_err(|e| e.to_string())?;
-    let total: u64 = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
     let tmp = to.with_extension("part");
-    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    let mut body = resp.body_mut().with_config().limit(8_000_000_000).reader();
-    let mut buf = vec![0u8; 1 << 20];
-    let (mut done, mut told) = (0u64, 0u64);
     let mut hash = Sha256::new();
-    loop {
-        let n = body.read(&mut buf).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
-        }
-        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        hash.update(&buf[..n]);
-        done += n as u64;
-        if done - told > 4 << 20 {
-            told = done;
-            let _ = app.emit("eye-download", serde_json::json!({ "part": part, "done": done, "total": total }));
+    let mut have: u64 = 0;
+    if let Ok(mut f) = std::fs::File::open(&tmp) {
+        let mut buf = vec![0u8; 1 << 20];
+        loop {
+            let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buf[..n]);
+            have += n as u64;
         }
     }
-    drop(file);
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(std::time::Duration::from_secs(20))).http_status_as_error(false).build().into();
+    let mut req = agent.get(url).header("User-Agent", "DelphEye");
+    if have > 0 {
+        req = req.header("Range", &format!("bytes={have}-"));
+    }
+    let mut resp = req.call().map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    if status == 416 && have > 0 {
+        // Already whole: only the check is left.
+    } else if status != 200 && status != 206 {
+        return Err(format!("http {status}"));
+    }
+    // The server sent the whole file again (no resuming there): start over.
+    if status == 200 && have > 0 {
+        have = 0;
+        hash = Sha256::new();
+    }
+    let rest: u64 = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let total = if status == 416 { have } else { have + rest };
+    if status != 416 {
+        let mut file = std::fs::OpenOptions::new().create(true).write(true).append(have > 0).truncate(have == 0).open(&tmp).map_err(|e| e.to_string())?;
+        let mut body = resp.body_mut().with_config().limit(40_000_000_000).reader();
+        let mut buf = vec![0u8; 1 << 20];
+        let (mut done, mut told) = (have, have);
+        tell(app, Progress { part: part.into(), model: model.into(), done, total });
+        loop {
+            let n = body.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            hash.update(&buf[..n]);
+            done += n as u64;
+            if done - told > 4 << 20 {
+                told = done;
+                tell(app, Progress { part: part.into(), model: model.into(), done, total });
+            }
+        }
+    }
     let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if !got.eq_ignore_ascii_case(sha256) {
         let _ = std::fs::remove_file(&tmp);
@@ -211,6 +266,17 @@ fn hf_sha256(url: &str) -> Result<String, String> {
 /// Gets llama.cpp's server (the Vulkan build, which uses any graphics card, falling back to the processor)
 /// and the model. Emits "eye-download" as it goes.
 pub fn install(app: &AppHandle) -> Result<(), String> {
+    // One download at a time: a second press while one runs only watches it.
+    if INSTALLING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("busy".into());
+    }
+    let r = install_now(app);
+    INSTALLING.store(false, std::sync::atomic::Ordering::SeqCst);
+    *PROGRESS.lock().unwrap() = None;
+    r
+}
+
+fn install_now(app: &AppHandle) -> Result<(), String> {
     let d = dir(app).ok_or("dir")?;
     if server_exe(&d).is_none() {
         let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
@@ -227,7 +293,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
             return Err("source".into());
         }
         let zip = d.join("llama.zip");
-        fetch(app, &url, &zip, "server", &sha)?;
+        fetch(app, &url, &zip, "server", "", &sha)?;
         // Windows' own tar opens zip files.
         let ok = Command::new("tar").args(["-xf", &zip.to_string_lossy(), "-C", &d.to_string_lossy()]).status().map_err(|e| e.to_string())?.success();
         let _ = std::fs::remove_file(&zip);
@@ -238,17 +304,45 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     let pick = chosen(app);
     if present(&d, pick).is_none() {
         let sha = hf_sha256(&url(pick))?;
-        fetch(app, &url(pick), &d.join(pick.file), "model", &sha)?;
-        // The other sizes are not needed any more: their gigabytes go back to the disk.
+        fetch(app, &url(pick), &d.join(pick.file), "model", pick.id, &sha)?;
+        // The other sizes are not needed any more: their gigabytes (and half-downloaded parts) go back to the disk.
         stop();
         for m in MODELS.iter().filter(|m| m.id != pick.id) {
             let _ = std::fs::remove_file(d.join(m.file));
+            let _ = std::fs::remove_file(d.join(m.file).with_extension("part"));
         }
     }
     Ok(())
 }
 
 /// Starts the server if it is not running; it listens on this computer only.
+const LAYERS: [&str; 4] = ["99", "20", "8", "0"];
+/// Where in `LAYERS` a start begins: raised each time the card runs out of memory, for this run of the app.
+static FLOOR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// Whether an error from the local server means its graphics card ran out of memory.
+pub fn out_of_card_memory(e: &str) -> bool {
+    let e = e.to_lowercase();
+    e.contains("outofdevicememory") || e.contains("out of device memory") || e.contains("allocatememory") || (e.contains("cuda") && e.contains("out of memory"))
+}
+
+/// The card ran out of memory: the server is started again with fewer layers on it. False when it already
+/// runs on the processor alone (nothing left to give up).
+pub fn shrink() -> bool {
+    let at = FLOOR.load(std::sync::atomic::Ordering::SeqCst);
+    let running = LAYERS.iter().position(|l| *l == RUNNING_LAYERS.lock().unwrap().as_str()).unwrap_or(at);
+    if running + 1 >= LAYERS.len() {
+        return false;
+    }
+    FLOOR.store(running + 1, std::sync::atomic::Ordering::SeqCst);
+    crate::errlog::write("eye", &format!("the card ran out of memory with {} layers; starting with fewer", LAYERS[running]));
+    stop();
+    APP.get().is_some_and(|app| start(app).is_ok())
+}
+
+static RUNNING_LAYERS: Mutex<String> = Mutex::new(String::new());
+
 pub fn start(app: &AppHandle) -> Result<(), String> {
     let mut slot = SERVER.lock().unwrap();
     if slot.as_mut().is_some_and(|c| c.try_wait().ok().flatten().is_none()) {
@@ -266,7 +360,11 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // All layers on the graphics card first; when the card is too small the server stops at once, and it is
     // started again with fewer layers on the card, and at last on the processor alone (slower, but it works).
-    for layers in ["99", "20", "0"] {
+    // After a card ran out of memory mid-answer, the start begins lower (see `shrink`).
+    let _ = APP.set(app.clone());
+    let from = FLOOR.load(std::sync::atomic::Ordering::SeqCst).min(LAYERS.len() - 1);
+    for layers in &LAYERS[from..] {
+        let layers = *layers;
         let mut child = Command::new(&exe)
             .args(["-m", &model.to_string_lossy(), "--host", "127.0.0.1", "--port", &PORT.to_string(), "-ngl", layers, "-c", "8192", "--jinja", "--alias", "local", "--api-key", key()])
             .args(pick.extra)
@@ -276,6 +374,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_secs(4));
         if child.try_wait().ok().flatten().is_none() {
             crate::errlog::write("eye", &format!("local model {} started with {layers} layers on the card", pick.id));
+            *RUNNING_LAYERS.lock().unwrap() = layers.to_string();
             *slot = Some(child);
             return Ok(());
         }

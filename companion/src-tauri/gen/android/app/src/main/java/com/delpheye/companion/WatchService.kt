@@ -136,11 +136,19 @@ class WatchService : Service() {
         HomeWidget.updateAll(this)
     }
 
+    private fun plain(md: String): String = md.lines()
+        .filter { !it.trim().startsWith("```") && !it.trim().matches(Regex("^[|:\\- ]+$")) && !it.trim().startsWith("{\"") }
+        .joinToString("\n") { it.replace(Regex("^\\s*#{1,6}\\s*"), "").replace(Regex("^\\s*>\\s?"), "").replace("**", "").replace("~~", "").replace("`", "") }
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+
     private fun notify(node: JSONObject, a: JSONObject) {
         val uk = uk()
         val name = node.optString("name")
         val title = a.optString(if (uk) "titleUk" else "titleEn").ifEmpty { a.optString("title") }
-        val text = a.optString(if (uk) "bodyUk" else "bodyEn").ifEmpty { a.optString("body") }
+        val raw = a.optString(if (uk) "bodyUk" else "bodyEn").ifEmpty { a.optString("body") }
+        // The Eye writes Markdown; a notification shows plain words (the app shows it laid out).
+        val text = if (a.optBoolean("eye")) plain(raw) else raw
         val risk = a.optString("level") == "risk"
         // Quiet hours: everything but a threat arrives without a sound.
         val quiet = !risk && HomeLink.quietNow(this)

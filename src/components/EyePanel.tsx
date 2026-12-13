@@ -1,3 +1,4 @@
+import { startTour } from "./Tour";
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +14,15 @@ import { Markdown } from "../lib/md";
 
 const TONE: Record<Tone, string> = { ok: "var(--color-safe)", warn: "var(--color-warn)", bad: "var(--color-risk)", info: "var(--color-accent)" };
 const PROVIDERS: Provider[] = ["claude", "gpt", "gemini", "deepseek"];
-const CHIPS = ["slow", "mods", "folders", "desktop", "run", "memory"];
+/** Ready questions by topic (1.1): about 30, so a person never has to invent how to ask. */
+const TOPICS: Record<string, string[]> = {
+  pc: ["slow", "memory", "disk", "hot", "startup", "updates"],
+  home: ["home", "who", "router", "wifi", "phones", "night"],
+  protect: ["safe", "threats", "camera", "drivers", "extensions", "rollback"],
+  games: ["fps", "lastgame", "crash", "freeze", "off", "bsod"],
+  past: ["report", "yesterday", "changed", "journal", "boot", "self"],
+  do: ["desktop", "folders", "mods", "run", "space", "dumps"],
+};
 
 
 /**
@@ -110,6 +119,9 @@ function CardView({ id, card }: { id: number; card: Card }) {
             <li key={k}>• {t(`eye.help.${k}`)}</li>
           ))}
         </ul>
+        <button onClick={() => (openEye(false), startTour())} className="mt-3 text-[0.75rem] text-accent hover:underline" data-testid="tour-again">
+          {t("tour.again")}
+        </button>
       </div>
     );
   if (card.kind === "places")
@@ -221,17 +233,24 @@ function SettingsView() {
     vramGb: number;
     models: { id: string; gb: number; needRamGb: number; installed: boolean; fits: boolean }[];
   } | null>(null);
-  const [dl, setDl] = useState<{ part: string; done: number; total: number } | null>(null);
+  const [dl, setDl] = useState<{ part: string; model?: string; done: number; total: number } | null>(null);
   const [notes, setNotes] = useState<Note[]>([]);
   const refresh = () => {
     invoke<Record<string, boolean>>("eye_ai_status").then(setKeys).catch(() => {});
-    invoke<typeof local>("eye_local_status").then(setLocal).catch(() => {});
+    invoke<typeof local>("eye_local_status")
+      .then((l) => {
+        setLocal(l);
+        // A download that runs on (the settings were closed meanwhile) shows again where it is.
+        const d = (l as { download?: { part: string; model: string; done: number; total: number } | null } | null)?.download;
+        if (d) setDl(d);
+      })
+      .catch(() => {});
     memory().then(setNotes);
   };
   useEffect(refresh, []);
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
-    const un = listen<{ part: string; done: number; total: number }>("eye-download", (e) => setDl(e.payload));
+    const un = listen<{ part: string; model?: string; done: number; total: number }>("eye-download", (e) => setDl(e.payload));
     return () => {
       un.then((f) => f());
     };
@@ -360,7 +379,7 @@ function SettingsView() {
               ) : dl ? (
                 <div>
                   <div className="mb-1 flex justify-between text-[0.6875rem] text-muted">
-                    <span>{t(`eye.set.dl.${dl.part}`)}</span>
+                    <span>{t(`eye.set.dl.${dl.part}`, { name: dl.model ? t(`eye.set.size.${dl.model}.name`) : "" })}</span>
                     <span className="num">{dl.total ? `${Math.round((dl.done / dl.total) * 100)}%` : `${Math.round(dl.done / 1_048_576)} ${i18n.language.startsWith("uk") ? "МБ" : "MB"}`}</span>
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-raised">
@@ -376,8 +395,13 @@ function SettingsView() {
                     setDl({ part: "server", done: 0, total: 0 });
                     invoke("eye_local_install")
                       .then(refresh)
-                      .catch((e) => setCheck(String(e)))
-                      .finally(() => setDl(null));
+                      .then(() => setDl(null))
+                      .catch((e) => {
+                        // Already downloading (a press before): keep showing that one.
+                        if (String(e).includes("busy")) return;
+                        setDl(null);
+                        setCheck(t("eye.set.dlFailed", { error: String(e) }));
+                      });
                   }}
                   data-testid="eye-local-install"
                 >
@@ -451,9 +475,10 @@ function SettingsView() {
 /** The Eye's panel: ask in words, get answers as cards, confirm what it proposes. */
 export function EyePanel() {
   const { t } = useTranslation();
-  const { open, turns, busy, settings, phase } = useEye();
+  const { open, turns, busy, settings, phase, looking } = useEye();
   const eye = useEyeData();
   const [text, setText] = useState("");
+  const [topic, setTopic] = useState("pc");
   const [setup, setSetup] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   // Braces matter: in new WebView versions scrolling returns a promise, which React would take for a clean-up.
@@ -508,7 +533,7 @@ export function EyePanel() {
                 {busy && (
                   <div className="flex items-center gap-2 text-[0.75rem] text-muted">
                     <Loader2 size={13} className="animate-spin" />
-                    {phase === "starting" ? t("eye.starting") : t("eye.thinking")}
+                    {phase === "starting" ? t("eye.starting") : looking ? t("eye.looking", { what: t(`eye.skill.${looking}`, { defaultValue: looking }) }) : t("eye.thinking")}
                   </div>
                 )}
                 <div ref={end} />
@@ -517,10 +542,17 @@ export function EyePanel() {
           </div>
           {!setup && (
             <footer className="border-t border-line/60 px-3 py-3">
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {CHIPS.map((c) => (
-                  <button key={c} onClick={() => send(t(`eye.chip.${c}`))} disabled={busy} className="rounded-full border border-line px-2.5 py-1 text-[0.6875rem] text-muted hover:bg-raised hover:text-fg">
-                    {t(`eye.chip.${c}`)}
+              <div className="mb-1.5 flex gap-1 overflow-x-auto" role="tablist" aria-label={t("eye.topics")}>
+                {Object.keys(TOPICS).map((k) => (
+                  <button key={k} role="tab" aria-selected={topic === k} onClick={() => setTopic(k)} className={`no-ring shrink-0 rounded-md px-2 py-0.5 text-[0.6875rem] ${topic === k ? "bg-raised text-fg" : "text-muted hover:text-fg"}`}>
+                    {t(`eye.topic.${k}`)}
+                  </button>
+                ))}
+              </div>
+              <div className="mb-2 flex flex-wrap gap-1.5" data-testid="eye-chips">
+                {TOPICS[topic].map((c) => (
+                  <button key={c} onClick={() => send(t(`eye.ask.${c}`))} disabled={busy} className="rounded-full border border-line px-2.5 py-1 text-[0.6875rem] text-muted hover:bg-raised hover:text-fg">
+                    {t(`eye.ask.${c}`)}
                   </button>
                 ))}
               </div>

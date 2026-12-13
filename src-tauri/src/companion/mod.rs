@@ -430,6 +430,19 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
         }
         // Pairing in the open (before 0.10) is over: the app that comes with this DelphEye pairs over the link.
         ("POST", "/pair") => respond(&mut stream, 400, &json!({ "error": "update-app" })),
+        // Test builds only, from this PC only: the Eye's core asked directly (as this PC, or as a phone role).
+        #[cfg(debug_assertions)]
+        ("POST", "/debug/think") if peer.ip().is_loopback() => {
+            let q = body["q"].as_str().unwrap_or_default().to_string();
+            let who = match body["role"].as_str() {
+                Some(r) => crate::eye::core::Who::Phone { device: "debug".into(), role: r.into() },
+                None => crate::eye::core::Who::Pc,
+            };
+            let ctx = crate::eye::core::Ctx { app: app.clone(), who, uk: !body["en"].as_bool().unwrap_or(false), actions: String::new() };
+            let steps = std::sync::Mutex::new(Vec::new());
+            let step = crate::eye::core::think(&ctx, &q, &[], &|s| steps.lock().unwrap().push(serde_json::to_value(s).unwrap_or_default()));
+            respond(&mut stream, 200, &json!({ "answer": step, "steps": steps.into_inner().unwrap() }));
+        }
         ("POST", r) => {
             let (status, answer) = api(app, shared, r, body, peer, false);
             respond(&mut stream, status, &answer);
@@ -516,8 +529,18 @@ fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, p
         }
         "/ask" => {
             let q: String = body["question"].as_str().unwrap_or_default().chars().take(500).collect();
-            let nodes = body.get("nodes").cloned();
-            (200, json!(crate::home::eye::ask(app, &q, nodes.as_ref())))
+            // The Eye's core answers, as this phone: its role limits what the Eye looks at for it.
+            let (device, role) = {
+                let s = shared.lock().unwrap();
+                let t = body["token"].as_str().unwrap_or_default();
+                s.phones.iter().find(|p| !t.is_empty() && p.token == t).map(|p| (p.device.clone().unwrap_or_else(|| "Android".into()), p.role.clone())).unwrap_or_else(|| ("Android".into(), "admin".into()))
+            };
+            let uk = q.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)) || app.state::<crate::watcher::WatcherState>().settings.lock().unwrap().lang != "en";
+            let ctx = crate::eye::core::Ctx { app: app.clone(), who: crate::eye::core::Who::Phone { device, role }, uk, actions: String::new() };
+            match crate::eye::core::think(&ctx, &q, &[], &|_| {}) {
+                crate::eye::core::Step::Answer { text, evidence, via } => (200, json!({ "text": text, "about": evidence, "via": via })),
+                _ => (200, json!({ "text": "", "via": "rules" })),
+            }
         }
         "/procs" => {
             let mut rows = crate::processes::rows();
@@ -1101,6 +1124,42 @@ pub fn companion_message(app: AppHandle, state: State<'_, CompanionState>, to: S
         .map_err(|e| e.to_string())?;
     hub::bump();
     Ok(())
+}
+
+/// The Eye tells a phone of the home something long (a found cause, a report): Markdown, up to 6000 characters.
+/// `to` is the phone's name; "" = this PC's person's own phone (see `my_phone`).
+pub fn send_to_phone(app: &AppHandle, to: &str, text: &str) -> Result<(), String> {
+    let state = app.state::<CompanionState>();
+    let to = if to.is_empty() { my_phone(app).ok_or("no-phone")? } else { to.to_string() };
+    if !state.shared.lock().unwrap().phones.iter().any(|p| p.device.as_deref().unwrap_or("Android") == to) {
+        return Err("unknown-phone".into());
+    }
+    let from = sysinfo::System::host_name().unwrap_or_default();
+    let text: String = text.trim().chars().take(6000).collect();
+    let values = json!({ "to": to, "from": from, "text": text, "ring": false, "md": true, "eye": true });
+    app.state::<crate::journal::Journal>()
+        .with(|db| db.execute("INSERT INTO watcher_alerts (at, kind, level, values_json) VALUES (?1, 'message', 'info', ?2)", rusqlite::params![crate::timeline::now(), values.to_string()]).map(|_| ()))
+        .map_err(|e| e.to_string())?;
+    hub::bump();
+    Ok(())
+}
+
+/// The phone of the person at this PC: the one chosen on the Phone page, else the only admin phone, else the
+/// only phone. None when it cannot be told.
+pub fn my_phone(app: &AppHandle) -> Option<String> {
+    let s = app.state::<CompanionState>();
+    let s = s.shared.lock().unwrap();
+    let names: Vec<(String, String)> = s.phones.iter().map(|p| (p.device.clone().unwrap_or_else(|| "Android".into()), p.role.clone())).collect();
+    let chosen = crate::settings::get(&app.state::<crate::journal::Journal>(), "my_phone");
+    if names.iter().any(|(n, _)| *n == chosen) {
+        return Some(chosen);
+    }
+    let admins: Vec<&String> = names.iter().filter(|(_, r)| r == "admin").map(|(n, _)| n).collect();
+    match (admins.len(), names.len()) {
+        (1, _) => Some(admins[0].clone()),
+        (_, 1) => Some(names[0].0.clone()),
+        _ => None,
+    }
 }
 
 /// The PC's own screen makes an invite (whoever sits at the home's PC may).

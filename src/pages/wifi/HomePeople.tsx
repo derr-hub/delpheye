@@ -41,6 +41,14 @@ export function HomePeople() {
   const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null);
   const [forgetting, setForgetting] = useState<string | null>(null);
   const [version, setVersion] = useState("");
+  // Where the Eye sends what it found for the person at this PC ("find the cause and tell me on the phone").
+  const [mine, setMine] = useState("");
+  useEffect(() => {
+    invoke<{ key: string; value: string }[]>("settings_all")
+      .then((l) => setMine(l.find((x) => x.key === "my_phone")?.value ?? ""))
+      .catch(() => {});
+  }, []);
+  const chooseMine = (device: string) => invoke("settings_set", { key: "my_phone", value: device }).then(() => setMine(device));
   useEffect(() => {
     void import("@tauri-apps/api/app").then((m) => m.getVersion()).then(setVersion).catch(() => {});
   }, []);
@@ -76,6 +84,15 @@ export function HomePeople() {
                 <div className="flex items-center gap-1.5 text-[0.875rem] font-medium">
                   {p.device}
                   {p.secure && <Lock size={12} className="text-safe" aria-label={w("захищений зв'язок", "secure link")} />}
+                  {(mine ? mine === p.device : (list ?? []).filter((x) => x.role === "admin").length === 1 && p.role === "admin") ? (
+                    <span className="rounded-full bg-brand2/15 px-2 text-[0.625rem] font-normal text-brand2" title={w("Сюди Око надсилає те, що знайшло для тебе", "The Eye sends what it found for you here")}>
+                      {w("мій", "mine")}
+                    </span>
+                  ) : (
+                    <button onClick={() => void chooseMine(p.device)} className="rounded-full px-2 text-[0.625rem] font-normal text-muted hover:bg-raised hover:text-fg" title={w("Око надсилатиме сюди те, що знайшло для тебе", "The Eye will send what it found for you here")}>
+                      {w("це мій", "this is mine")}
+                    </button>
+                  )}
                 </div>
                 <div className="text-[0.75rem] text-muted">{ago(p.seen)}</div>
               </div>

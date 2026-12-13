@@ -4,6 +4,11 @@
 
 pub mod act;
 pub mod ai;
+pub mod causes;
+pub mod core;
+pub mod doctor;
+pub mod report;
+pub mod skills;
 pub mod context;
 pub mod find;
 pub mod local;
@@ -99,19 +104,24 @@ pub fn eye_mkdirs(journal: State<'_, Journal>, base: String, folders: Vec<String
 #[tauri::command]
 pub fn eye_desktop_plan(names: std::collections::HashMap<String, String>) -> Result<Vec<act::Move>, String> {
     let desk = context::known_desktop().ok_or("desktop")?;
-    Ok(act::desktop_plan(&desk, &|g| names.get(g).cloned().unwrap_or_else(|| g.to_string())))
+    Ok(act::desktop_plan(&desk, act::shared_desktop().as_deref(), &|g| names.get(g).cloned().unwrap_or_else(|| g.to_string())))
 }
 
 #[tauri::command]
-pub fn eye_desktop_apply(journal: State<'_, Journal>, moves: Vec<act::Move>) -> Result<i64, String> {
+pub fn eye_desktop_apply(journal: State<'_, Journal>, moves: Vec<act::Move>) -> Result<serde_json::Value, String> {
     let desk = context::known_desktop().ok_or("desktop")?;
     // Only files lying on the Desktop itself, only into a folder right on it. Checked by the exact parent, not
     // by a prefix: "Desktop\..\Windows\x" starts with the Desktop too.
-    if moves.iter().any(|m| !act::desktop_move_ok(&desk, &m.from, &m.to)) {
+    let shared = act::shared_desktop();
+    if moves.iter().any(|m| !act::desktop_move_ok(&desk, shared.as_deref(), &m.from, &m.to)) {
         return Err("outside".into());
     }
     let done = act::apply_moves(&moves);
-    journal.add("eye", 0, done.len() as u64, (moves.len() - done.len()) as u64, &json!({ "action": "desktop", "moves": done })).map_err(|e| e.to_string())
+    let failed = moves.len() - done.len();
+    let id = journal.add("eye", 0, done.len() as u64, failed as u64, &json!({ "action": "desktop", "moves": done })).map_err(|e| e.to_string())?;
+    // What could not move is almost always the shared Desktop without administrator rights.
+    let shared_failed = moves.iter().filter(|m| !done.iter().any(|d| d.from == m.from) && shared.as_deref().is_some_and(|s| std::path::Path::new(&m.from).parent() == Some(s))).count();
+    Ok(json!({ "undo": id, "moved": done.len(), "failed": failed, "sharedFailed": shared_failed }))
 }
 
 #[tauri::command]

@@ -1,4 +1,5 @@
 mod admin;
+mod locks;
 mod boot;
 mod cleanup;
 mod companion;
@@ -92,6 +93,8 @@ pub fn run() {
             if !args.iter().any(|a| a == "--background") {
                 watcher::show_main(app);
             }
+            // "Who is holding this?" from Explorer's menu while DelphEye runs.
+            locks::asked(app, &args);
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -121,6 +124,9 @@ pub fn run() {
             privacy::start(app.handle().clone());
             wifi::start_history(app.handle().clone());
             watcher::start(app.handle().clone());
+            // "Who is holding this?" in Explorer's menu, and a question asked from it at this start.
+            locks::register_menu(app.state::<watcher::WatcherState>().settings.lock().unwrap().lang != "en");
+            locks::asked(app.handle(), &admin::start_args());
             security::nerve::start();
             if security::watchdog::on(&app.state::<journal::Journal>()) {
                 if let Ok(dir) = app.path().app_local_data_dir() {
@@ -346,6 +352,15 @@ pub fn run() {
             settings::settings_all,
             settings::settings_set,
             settings::shield_pauses,
+            eye::core::eye_think,
+            eye::core::eye_job,
+            eye::core::eye_jobs,
+            eye::core::eye_do,
+            locks::locks_who,
+            locks::locks_close,
+            locks::locks_pending,
+            eye::core::eye_skill,
+            eye::report::eye_report,
             settings::shield_pause,
         ])
         // Closing the window keeps DelphEye watching from the tray, unless the user turned that off.

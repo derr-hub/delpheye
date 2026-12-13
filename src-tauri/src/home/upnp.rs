@@ -52,6 +52,77 @@ fn find(gateway: Ipv4Addr) -> Option<String> {
     None
 }
 
+/// What a device says about itself over UPnP (1.1): its maker, model, its own name and kind. TVs, consoles,
+/// printers, speakers and routers answer a search on the home network with a description address.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Said {
+    pub maker: Option<String>,
+    pub model: Option<String>,
+    pub name: Option<String>,
+    /// "tv", "speaker", "printer", "router", "nas", "camera", "console" — from the UPnP device type.
+    pub kind: Option<&'static str>,
+}
+
+/// Asks the whole home network once (2 s) and reads every description that came back: address → what it said.
+pub fn who_is_who() -> std::collections::HashMap<Ipv4Addr, Said> {
+    let mut found: std::collections::HashMap<Ipv4Addr, String> = std::collections::HashMap::new();
+    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+        let _ = sock.set_read_timeout(Some(Duration::from_millis(300)));
+        let msg = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: ssdp:all\r\n\r\n";
+        let _ = sock.send_to(msg.as_bytes(), "239.255.255.250:1900");
+        let until = Instant::now() + Duration::from_millis(2500);
+        let mut buf = [0u8; 2048];
+        while Instant::now() < until {
+            let Ok((n, from)) = sock.recv_from(&mut buf) else { continue };
+            let std::net::IpAddr::V4(ip) = from.ip() else { continue };
+            let text = String::from_utf8_lossy(&buf[..n]);
+            if let Some(loc) = header(&text, "location").filter(|l| l.starts_with("http://")) {
+                found.entry(ip).or_insert(loc);
+            }
+        }
+    }
+    let a = agent();
+    let mut out = std::collections::HashMap::new();
+    for (ip, loc) in found.into_iter().take(40) {
+        // Only a description on the device itself: never follow an address elsewhere.
+        if !loc.starts_with(&format!("http://{ip}:")) && !loc.starts_with(&format!("http://{ip}/")) {
+            continue;
+        }
+        let Ok(mut r) = a.get(&loc).call() else { continue };
+        let Ok(xml) = r.body_mut().with_config().limit(256 * 1024).read_to_string() else { continue };
+        out.insert(ip, description(&xml));
+    }
+    out
+}
+
+/// What a UPnP description says.
+pub fn description(xml: &str) -> Said {
+    let clean = |s: Option<&str>| s.map(|x| x.replace("&amp;", "&").chars().filter(|c| !c.is_control()).take(60).collect::<String>()).filter(|x: &String| !x.is_empty());
+    let ty = tag(xml, "deviceType").unwrap_or_default().to_lowercase();
+    let model = clean(tag(xml, "modelName"));
+    let all = format!("{ty} {} {}", model.clone().unwrap_or_default().to_lowercase(), tag(xml, "modelDescription").unwrap_or_default().to_lowercase());
+    let kind = if all.contains("internetgatewaydevice") {
+        Some("router")
+    } else if all.contains("printer") {
+        Some("printer")
+    } else if all.contains("mediarenderer") && (all.contains("tv") || all.contains("television") || all.contains("bravia") || all.contains("webos") || all.contains("tizen")) {
+        Some("tv")
+    } else if all.contains("mediarenderer") || all.contains("speaker") || all.contains("sonos") {
+        Some("speaker")
+    } else if all.contains("mediaserver") && (all.contains("nas") || all.contains("diskstation") || all.contains("synology") || all.contains("qnap")) {
+        Some("nas")
+    } else if all.contains("camera") || all.contains("ipcam") || all.contains("nvr") {
+        Some("camera")
+    } else if all.contains("xbox") || all.contains("playstation") {
+        Some("console")
+    } else if all.contains("dial") || all.contains("tv") {
+        Some("tv")
+    } else {
+        None
+    };
+    Said { maker: clean(tag(xml, "manufacturer")), model, name: clean(tag(xml, "friendlyName")), kind }
+}
+
 fn header(text: &str, name: &str) -> Option<String> {
     text.lines().find_map(|l| {
         let (k, v) = l.split_once(':')?;
@@ -129,6 +200,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_device_says_what_it_is() {
+        let tv = description("<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>[TV] Samsung 7 Series (55)</friendlyName><manufacturer>Samsung Electronics</manufacturer><modelName>UE55RU7400 TV</modelName></device></root>");
+        assert_eq!((tv.kind, tv.maker.as_deref(), tv.model.as_deref(), tv.name.as_deref()), (Some("tv"), Some("Samsung Electronics"), Some("UE55RU7400 TV"), Some("[TV] Samsung 7 Series (55)")));
+        let p = description("<root><device><deviceType>urn:schemas-upnp-org:device:Printer:1</deviceType><manufacturer>HP</manufacturer><modelName>HP LaserJet M110we</modelName></device></root>");
+        assert_eq!(p.kind, Some("printer"));
+    }
+
+    #[test]
     fn reads_the_router_description_and_entries() {
         let desc = "<root><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType><controlURL>/l3f</controlURL></service><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl/IPConn</controlURL></service></serviceList></device></root>";
         assert_eq!(control(desc, "http://192.168.1.1:5000/rootDesc.xml"), Some(("http://192.168.1.1:5000/ctl/IPConn".into(), "urn:schemas-upnp-org:service:WANIPConnection:1".into())));
@@ -137,5 +216,17 @@ mod tests {
         assert_eq!((m.external, m.client.as_str(), m.description.as_str()), (3389, "192.168.1.23", "RDP"));
         assert!(dangerous(m.internal));
         assert_eq!(header("HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.1:5000/rootDesc.xml\r\n", "location").as_deref(), Some("http://192.168.1.1:5000/rootDesc.xml"));
+    }
+}
+
+#[cfg(test)]
+mod live {
+    /// The devices of this home that describe themselves: `cargo test --lib home::upnp::live -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn on_this_network() {
+        for (ip, s) in super::who_is_who() {
+            println!("{ip}: {:?}", s);
+        }
     }
 }

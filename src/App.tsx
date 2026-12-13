@@ -1,3 +1,7 @@
+import { invoke } from "@tauri-apps/api/core";
+import { whoHolds } from "./lib/eyeBrain";
+import { PageGuard } from "./components/PageGuard";
+import { Tour } from "./components/Tour";
 import { useEffect, useRef, useState } from "react";
 import { still, takeOrigin } from "./lib/motion";
 import {
@@ -30,7 +34,7 @@ import { Feedback } from "./components/Feedback";
 import { Onboarding } from "./components/Onboarding";
 import { WhatsNew } from "./components/WhatsNew";
 import { EyePanel } from "./components/EyePanel";
-import { openEye } from "./lib/eye";
+import { openEye, say, useEye } from "./lib/eye";
 import { Security } from "./pages/Security";
 import { Startup } from "./pages/Startup";
 import { Updates } from "./pages/Updates";
@@ -220,6 +224,17 @@ function App() {
     // The overlay's "open DelphEye" can ask for a page.
     if ("__TAURI_INTERNALS__" in window)
       listen<string>("navigate", ({ payload }) => (payload === "eye" ? openEye() : go(payload as Page)));
+    // "Who is holding this?" from Explorer's right-click menu: asked at this start, or while DelphEye runs.
+    if ("__TAURI_INTERNALS__" in window) {
+      invoke<string | null>("locks_pending").then((p) => { if (p) void whoHolds(p); }).catch(() => {});
+      listen<string>("who-holds", () => invoke<string | null>("locks_pending").then((p) => { if (p) void whoHolds(p); }).catch(() => {}));
+    }
+    // The Eye's report "while you were away": into the Eye's talk, with a dot on the Eye until it is opened.
+    if ("__TAURI_INTERNALS__" in window)
+      listen<{ md: string; headline: string }>("eye-report", ({ payload }) => {
+        say({ who: "eye", card: { kind: "answer", tone: /Варто|Worth/.test(payload.headline) ? "warn" : "ok", sentence: payload.md } });
+        if (!useEye.getState().open) useEye.setState({ unread: true });
+      });
     // A game fills the screen: everything that moves here stops, and slow refreshes wait.
     if ("__TAURI_INTERNALS__" in window)
       listen<boolean>("calm", ({ payload }) => {
@@ -306,7 +321,9 @@ function App() {
                 animate="show"
                 exit="gone"
               >
-                <PageBody page={page} />
+                <PageGuard page={page}>
+                  <PageBody page={page} />
+                </PageGuard>
               </motion.div>
             </AnimatePresence>
           </main>
@@ -315,6 +332,7 @@ function App() {
       <SlowdownPanel />
       <Feedback />
       <Onboarding />
+      <Tour />
       <WhatsNew />
       <EyePanel />
     </MotionConfig>

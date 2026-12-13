@@ -23,4 +23,8 @@
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro DELPHEYE_CALM_WATCHDOG
   nsExec::Exec 'taskkill /IM DelphEye.Sensors.exe /F'
+  ; "Who is holding this? (DelphEye)" in Explorer's menu goes with DelphEye.
+  DeleteRegKey HKCU "Software\Classes\*\shell\DelphEyeWhoHolds"
+  DeleteRegKey HKCU "Software\Classes\Directory\shell\DelphEyeWhoHolds"
+  DeleteRegKey HKCU "Software\Classes\Drive\shell\DelphEyeWhoHolds"
 !macroend

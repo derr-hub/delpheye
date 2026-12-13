@@ -638,6 +638,10 @@ html.light .shield-stage {
 .nav-list .sep::before {
   display: none;
 }
+.nav-list [data-under-drop]::before {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
 
 /* The two brand colours meeting: only where something should glow. */
 .brand-glow {

@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { invoke as invokeAny } from "@tauri-apps/api/core";
 import { call } from "./ipc";
 import i18n from "../i18n";
@@ -73,7 +74,27 @@ export function define(c: Contract) {
 
 export const allContracts = () => [...contracts];
 export const allActions = () => contracts.flatMap((c) => c.actions ?? []);
-export const action = (id: string) => allActions().find((a) => a.id === id);
+export const action = (id: string): Action | undefined => {
+  // The Eye's core plans its own changes ("core:<skill>"): carried out by the core after the yes.
+  if (id.startsWith("core:"))
+    return {
+      id,
+      description: "",
+      params: {},
+      plan: async () => ({ title: "", lines: [] }),
+      run: async (args) => {
+        await invoke("eye_do", { skill: id.slice(5), args, uk: i18n.language.startsWith("uk") });
+        return null;
+      },
+    };
+  return allActions().find((a) => a.id === id);
+};
+
+/** Every page action in one line each, for the Eye's core (its model may propose them). */
+export const actionsText = () =>
+  allActions()
+    .map((a) => `${a.id}: ${Object.entries(a.params).map(([k, v]) => `${k} (${v.type}${v.enum ? ` ${v.enum.join("/")}` : ""})`).join(", ") || "no arguments"} — ${a.description}`)
+    .join("\n");
 
 /** The Eye's tool, made from every section's actions. */
 export function actTool() {

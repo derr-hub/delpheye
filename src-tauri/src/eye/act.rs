@@ -77,16 +77,49 @@ pub fn group_of(name: &str, ext: &str, url: &str) -> &'static str {
     }
 }
 
-/// A plan for the Desktop: each shortcut and file to the folder of its group. Folders stay where they are.
-pub fn desktop_plan(desktop: &Path, names: &dyn Fn(&str) -> String) -> Vec<Move> {
+/// A folder named like one version of something ("DelphEye-0.12.0", "Project v2.1"): its name without the
+/// version, when it has one.
+pub fn version_prefix(name: &str) -> Option<String> {
+    let lower = name.to_lowercase();
+    let bytes: Vec<char> = lower.chars().collect();
+    // The version: digits and dots at the end, at least one dot ("0.12.0", "2.1"), maybe after a "v".
+    let mut i = bytes.len();
+    while i > 0 && (bytes[i - 1].is_ascii_digit() || bytes[i - 1] == '.') {
+        i -= 1;
+    }
+    let ver: String = bytes[i..].iter().collect();
+    if !ver.contains('.') || !ver.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut head: String = name.chars().take(i).collect();
+    if head.to_lowercase().ends_with('v') && head.len() > 1 && head.chars().rev().nth(1).is_some_and(|c| c == ' ' || c == '-' || c == '_') {
+        head.pop();
+    }
+    let head = head.trim_end_matches([' ', '-', '_', '—']).trim().to_string();
+    (!head.is_empty()).then_some(head)
+}
+
+/// A plan for the Desktop: each shortcut and file to the folder of its group — the person's own Desktop and
+/// the one shared by all users (`shared`, where installers put their shortcuts; moving from there needs
+/// administrator rights). Folders stay where they are, except versions of one thing ("X-1.0", "X-1.1"),
+/// which go together into one folder.
+pub fn desktop_plan(desktop: &Path, shared: Option<&Path>, names: &dyn Fn(&str) -> String) -> Vec<Move> {
     let groups: Vec<String> = ["games", "browsers", "chat", "dev", "media", "docs", "tools", "other"].iter().map(|g| names(g)).collect();
     let mut out = Vec::new();
-    for e in std::fs::read_dir(desktop).into_iter().flatten().flatten() {
+    let mut folders: Vec<(String, PathBuf)> = Vec::new();
+    for place in std::iter::once(desktop).chain(shared) {
+    for e in std::fs::read_dir(place).into_iter().flatten().flatten() {
         let p = e.path();
+        let file = e.file_name().to_string_lossy().into_owned();
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            if place == desktop {
+                folders.push((file, p));
+            }
+            continue;
+        }
         if !e.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
-        let file = e.file_name().to_string_lossy().into_owned();
         if file.eq_ignore_ascii_case("desktop.ini") || file.starts_with('~') {
             continue;
         }
@@ -109,8 +142,27 @@ pub fn desktop_plan(desktop: &Path, names: &dyn Fn(&str) -> String) -> Vec<Move>
         }
         out.push(Move { from: p.to_string_lossy().into_owned(), to: desktop.join(&folder).join(&file).to_string_lossy().into_owned(), group: g.to_string() });
     }
+    }
+    // Versions of one thing: two or more folders with the same name before the version.
+    let mut by: std::collections::BTreeMap<String, Vec<(String, PathBuf)>> = std::collections::BTreeMap::new();
+    for (name, p) in folders {
+        if let Some(prefix) = version_prefix(&name) {
+            by.entry(prefix).or_default().push((name, p));
+        }
+    }
+    for (prefix, list) in by.into_iter().filter(|(_, l)| l.len() >= 2) {
+        let folder = format!("{prefix} — {}", names("versions"));
+        for (name, p) in list {
+            out.push(Move { from: p.to_string_lossy().into_owned(), to: desktop.join(&folder).join(&name).to_string_lossy().into_owned(), group: "versions".into() });
+        }
+    }
     out.sort_by(|a, b| a.group.cmp(&b.group).then(a.from.cmp(&b.from)));
     out
+}
+
+/// The Desktop shared by all users (C:\Users\Public\Desktop).
+pub fn shared_desktop() -> Option<PathBuf> {
+    std::env::var_os("PUBLIC").map(|p| PathBuf::from(p).join("Desktop")).filter(|p| p.is_dir())
 }
 
 /// Carries out moves; a name already taken at the target gets " (2)". Returns the moves really made.
@@ -164,11 +216,12 @@ pub fn undo_mkdirs(made: &[String]) -> usize {
 /// Starts a program, a script or a document the person pointed at.
 /// A Desktop move the Eye may make: a thing lying right on the Desktop, into a folder right on the Desktop,
 /// with no "." or ".." anywhere in either path.
-pub fn desktop_move_ok(desk: &Path, from: &str, to: &str) -> bool {
+pub fn desktop_move_ok(desk: &Path, shared: Option<&Path>, from: &str, to: &str) -> bool {
     use std::path::Component;
     let plain = |p: &Path| p.components().all(|c| !matches!(c, Component::ParentDir | Component::CurDir));
     let (from, to) = (Path::new(from), Path::new(to));
-    plain(from) && plain(to) && from.parent() == Some(desk) && to.parent().and_then(Path::parent) == Some(desk)
+    let source = from.parent() == Some(desk) || (shared.is_some() && from.parent() == shared);
+    plain(from) && plain(to) && source && to.parent().and_then(Path::parent) == Some(desk)
 }
 
 pub fn run(path: &Path, admin: bool) -> Result<(), String> {
@@ -202,11 +255,11 @@ mod tests {
     #[test]
     fn desktop_moves_stay_on_the_desktop() {
         let desk = Path::new(r"C:\Users\u\Desktop");
-        assert!(desktop_move_ok(desk, r"C:\Users\u\Desktop\Steam.lnk", r"C:\Users\u\Desktop\Ігри\Steam.lnk"));
-        assert!(!desktop_move_ok(desk, r"C:\Users\u\Desktop\..\..\..\Windows\win.ini", r"C:\Users\u\Desktop\Ігри\win.ini"));
-        assert!(!desktop_move_ok(desk, r"C:\Users\u\Desktop\a.txt", r"C:\Users\u\Desktop\x\..\..\a.txt"));
-        assert!(!desktop_move_ok(desk, r"C:\Windows\a.txt", r"C:\Users\u\Desktop\x\a.txt"));
-        assert!(!desktop_move_ok(desk, r"C:\Users\u\Desktop\a.txt", r"C:\Users\u\Desktop\x\y\a.txt"));
+        assert!(desktop_move_ok(desk, None, r"C:\Users\u\Desktop\Steam.lnk", r"C:\Users\u\Desktop\Ігри\Steam.lnk"));
+        assert!(!desktop_move_ok(desk, None, r"C:\Users\u\Desktop\..\..\..\Windows\win.ini", r"C:\Users\u\Desktop\Ігри\win.ini"));
+        assert!(!desktop_move_ok(desk, None, r"C:\Users\u\Desktop\a.txt", r"C:\Users\u\Desktop\x\..\..\a.txt"));
+        assert!(!desktop_move_ok(desk, None, r"C:\Windows\a.txt", r"C:\Users\u\Desktop\x\a.txt"));
+        assert!(!desktop_move_ok(desk, None, r"C:\Users\u\Desktop\a.txt", r"C:\Users\u\Desktop\x\y\a.txt"));
     }
 
     #[test]
@@ -231,6 +284,36 @@ mod tests {
     }
 
     #[test]
+    fn versions_of_one_thing_are_told() {
+        assert_eq!(version_prefix("DelphEye-0.12.0").as_deref(), Some("DelphEye"));
+        assert_eq!(version_prefix("DelphEye 0.2.0 release"), None);
+        assert_eq!(version_prefix("Project v2.1").as_deref(), Some("Project"));
+        assert_eq!(version_prefix("Лаба 4"), None);
+        assert_eq!(version_prefix("1.0"), None);
+    }
+
+    #[test]
+    fn shared_shortcuts_and_versions_join_the_plan() {
+        let base = std::env::temp_dir().join(format!("delpheye-desk2-{}", std::process::id()));
+        let (d, shared) = (base.join("me"), base.join("all"));
+        let _ = std::fs::remove_dir_all(&base);
+        for p in [&d, &shared, &d.join("App-1.0"), &d.join("App-1.1"), &d.join("Notes")] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        std::fs::write(shared.join("Discord.lnk"), "x").unwrap();
+        let plan = desktop_plan(&d, Some(&shared), &|g| g.to_string());
+        assert!(plan.iter().any(|m| m.from.ends_with("Discord.lnk") && m.to.contains("chat")));
+        assert_eq!(plan.iter().filter(|m| m.group == "versions").count(), 2);
+        assert!(!plan.iter().any(|m| m.from.ends_with("Notes")));
+        assert!(plan.iter().all(|m| desktop_move_ok(&d, Some(&shared), &m.from, &m.to)));
+        let done = apply_moves(&plan);
+        assert!(d.join("App — versions").join("App-1.1").is_dir());
+        assert_eq!(undo_moves(&done), 3);
+        assert!(shared.join("Discord.lnk").exists() && d.join("App-1.0").is_dir());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn the_desktop_is_grouped_and_put_back() {
         let d = std::env::temp_dir().join(format!("delpheye-desk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -238,7 +321,7 @@ mod tests {
         for f in ["Google Chrome.lnk", "Telegram.lnk", "report.docx", "Witcher 3.url"] {
             std::fs::write(d.join(f), if f.ends_with(".url") { "[InternetShortcut]\nURL=steam://rungameid/292030\n" } else { "x" }).unwrap();
         }
-        let plan = desktop_plan(&d, &|g| g.to_string());
+        let plan = desktop_plan(&d, None, &|g| g.to_string());
         let groups: Vec<&str> = plan.iter().map(|m| m.group.as_str()).collect();
         assert!(groups.contains(&"games") && groups.contains(&"browsers") && groups.contains(&"chat") && groups.contains(&"docs"), "{groups:?}");
         let done = apply_moves(&plan);

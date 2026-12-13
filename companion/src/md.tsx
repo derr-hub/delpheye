@@ -300,7 +300,7 @@ export const MARKDOWN_RULES = [
   "- Lists: '- ' for items without order, '1. ' for steps; nest with 2 spaces. One item per line.",
   "- '> ' for an important warning or the conclusion.",
   "- Tables (| a | b | with a |---| line) for comparisons, several devices or values side by side.",
-  "- `inline code` for commands, settings, file and program names; ``` blocks for longer text or scripts.",
+  "- `inline code` only for commands, settings, file and program names — never for numbers, percents or temperatures (those are **bold**); ``` blocks for longer text or scripts.",
   "- --- between two big topics.",
   '- For numbers over time or several values to compare, add a chart block: ```chart then JSON {"type":"bar" or "line","title":"…","unit":"…","labels":[…],"values":[…]} then ```. Only with real numbers from the facts.',
   "Keep it short: a short question gets 1-3 lines, not headings.",

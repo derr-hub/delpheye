@@ -216,6 +216,9 @@ pub fn scan(app: &AppHandle) {
                 .collect();
             hs.into_iter().filter_map(|h| h.join().ok()).collect()
         });
+        // What devices say about themselves (UPnP): maker, model, their own name, kind — asked when there was
+        // anything to look at, all at once.
+        let said = if todo.is_empty() { Default::default() } else { upnp::who_is_who() };
         for (mac, name, ports) in looked {
             if let Some(d) = known.get_mut(&mac) {
                 if let Some((n, from)) = name {
@@ -226,7 +229,29 @@ pub fn scan(app: &AppHandle) {
                 }
                 d.ports = ports;
                 d.looked = now;
+                // Devices known before the full registry (1.1) learn their maker now.
+                if d.maker.is_none() && !d.random_mac {
+                    d.maker = lan::maker(&d.mac).map(str::to_string);
+                }
                 d.kind = lan::kind_of(&d.name, d.maker.as_deref(), &d.ports, d.gateway, d.random_mac).to_string();
+                if let Some(s) = d.ip.parse::<Ipv4Addr>().ok().and_then(|ip| said.get(&ip)) {
+                    if d.maker.is_none() {
+                        d.maker = s.maker.clone();
+                    }
+                    d.model = s.model.clone().or(d.model.take());
+                    // Its own name beats a guess, never the person's.
+                    if let Some(n) = &s.name {
+                        if !matches!(d.name_from.as_str(), "user" | "self-named" | "router") {
+                            d.name = n.clone();
+                            d.name_from = "upnp".into();
+                        }
+                    }
+                    if let Some(k) = s.kind {
+                        if matches!(d.kind.as_str(), "unknown" | "server" | "iot") || (k == "router" && d.gateway) {
+                            d.kind = k.to_string();
+                        }
+                    }
+                }
             }
         }
         *state.devices.lock().unwrap() = known.clone();

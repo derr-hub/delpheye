@@ -146,7 +146,7 @@ export function Timeline() {
       loadReadings(view.from - span / 2, view.to + span / 2, s)
         .then((r) => {
           if (!alive) return;
-          setReadings(r);
+          setReadings(Array.isArray(r) ? r : []);
           setStep(s);
         })
         .catch(() => {});

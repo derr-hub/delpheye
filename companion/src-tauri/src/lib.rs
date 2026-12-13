@@ -124,6 +124,21 @@ async fn watch_state(app: tauri::AppHandle) -> Result<Value, String> {
     }
 }
 
+/// Opens the app's new version from the home's PC (the browser downloads it; Android asks to install).
+#[tauri::command]
+async fn open_update(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("openUrl", serde_json::json!({ "url": url })).map(|_| ()).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, url);
+        Err("android-only".into())
+    }
+}
+
 /// The home-screen widgets: the app hands them the picture it sees while it is open.
 #[tauri::command]
 async fn widget(app: tauri::AppHandle, picture: Value) -> Result<(), String> {
@@ -341,7 +356,7 @@ pub fn run() {
         .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(wifi_plugin())
-        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint, widget, call_relay])
+        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint, widget, call_relay, open_update])
         .run(tauri::generate_context!())
         .expect("error while running DelphEye Companion");
 }

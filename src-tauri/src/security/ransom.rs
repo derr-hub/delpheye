@@ -334,6 +334,8 @@ fn alarm_raised(app: &AppHandle, sys: Option<&mut System>, files: &[String], ext
         return;
     }
     LAST.store(crate::timeline::now(), Ordering::Relaxed);
+    // The whole list, for putting the files back from a snapshot later.
+    super::rollback::keep(files, ext);
     let culprit = sys.and_then(busiest_writer);
     let paused = match &culprit {
         Some((pid, name, cmd)) if super::guard::auto(app) && crate::modules::may(&app.state::<crate::journal::Journal>(), "ransom", "process.pause") => super::guard::hold(app, *pid, name, cmd, "ransomware"),

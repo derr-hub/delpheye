@@ -35,7 +35,7 @@ export const usePrivacy = create<PrivacyState>(() => ({ caps: null, error: null 
 export async function refreshPrivacy() {
   try {
     const caps = await invoke<Capability[]>("privacy_usage");
-    usePrivacy.setState({ caps, error: null });
+    usePrivacy.setState({ caps: Array.isArray(caps) ? caps : [], error: null });
   } catch (e) {
     usePrivacy.setState({ error: String(e) });
   }

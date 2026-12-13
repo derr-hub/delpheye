@@ -24,7 +24,7 @@ export const uk = {
       between: "Між тим змінилось:",
       kind: { driver: "драйвер", update: "оновлення Windows", program: "оновлення" },
       sec_one: "{{count}} с", sec_few: "{{count}} с", sec_many: "{{count}} с", sec_other: "{{count}} с",
-      cause: { heat: "процесор сповільнився від нагріву", background: "у фоні навантажував {{who}}", cpu: "процесор був зайнятий повністю", unknown: "причина неясна (можливо, сама гра)" },
+      cause: { heat: "процесор сповільнився від нагріву", background: "у фоні навантажував {{who}}", cpu: "процесор був зайнятий повністю", core: "гра вперлась в одне ядро процесора, відеокарта чекала", gpu: "відеокарта на межі", vram: "закінчилась відеопам'ять", memory: "закінчилась оперативна пам'ять", unknown: "причина неясна (можливо, сама гра)" },
     },
     starting: "Запускаю модуль датчиків…",
     problem: {
@@ -401,7 +401,7 @@ export const en: typeof uk = {
       between: "Changed in between:",
       kind: { driver: "driver", update: "Windows update", program: "update" },
       sec_one: "{{count}} s", sec_few: "{{count}} s", sec_many: "{{count}} s", sec_other: "{{count}} s",
-      cause: { heat: "the processor slowed from heat", background: "{{who}} was busy in the background", cpu: "the processor was fully busy", unknown: "cause unclear (maybe the game itself)" },
+      cause: { heat: "the processor slowed from heat", background: "{{who}} was busy in the background", cpu: "the processor was fully busy", core: "the game hit one processor core while the card waited", gpu: "the graphics card at its limit", vram: "video memory ran out", memory: "the PC's memory ran out", unknown: "cause unclear (maybe the game itself)" },
     },
     starting: "Starting the sensor module…",
     problem: {

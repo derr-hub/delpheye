@@ -79,6 +79,10 @@ interface State {
   busy: boolean;
   /** What the Eye is waiting for right now, shown instead of "Thinking…" (the local model's cold start). */
   phase?: "starting" | null;
+  /** The skill the Eye is looking at now (shown while it thinks). */
+  looking?: string | null;
+  /** A report ("while you were away") the person has not opened yet: the Eye in the title bar shows a dot. */
+  unread?: boolean;
   /** For the advanced mind: the conversation as the model sees it. */
   history: { role: string; content: string; call?: string; calls?: { id: string; name: string; args: unknown }[] }[];
 }
@@ -87,7 +91,7 @@ export const useEye = create<State>(() => ({ open: false, settings: load(), turn
 let next = 1;
 export const say = (t: Omit<Turn, "id">) => useEye.setState((s) => ({ turns: [...s.turns, { ...t, id: next++ }] }));
 export const patch = (id: number, card: Card) => useEye.setState((s) => ({ turns: s.turns.map((x) => (x.id === id ? { ...x, card } : x)) }));
-export const openEye = (open = true) => useEye.setState({ open });
+export const openEye = (open = true) => useEye.setState(open ? { open, unread: false } : { open });
 /** The brain the Eye uses, told to DelphEye's core too: the Eye on the phone answers with the same one. */
 function mirror(s: Settings) {
   Promise.resolve()

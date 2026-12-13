@@ -115,6 +115,27 @@ pub struct Reply {
 
 /// One turn of conversation, with the tools the Eye has.
 pub fn chat(p: Provider, model: &str, system: &str, messages: &[Message], tools: &[Tool]) -> Result<Reply, String> {
+    let r = chat_once(p, model, system, messages, tools);
+    // The local model ran out of graphics memory mid-answer (a long talk fills its cache): it starts again
+    // with less of itself on the card, and the question is asked once more.
+    if p == Provider::Local && r.as_ref().is_err_and(|e| super::local::out_of_card_memory(e)) && super::local::shrink() {
+        // The model is read in again: up to about two minutes while it loads.
+        let mut again = chat_once(p, model, system, messages, tools);
+        for _ in 0..40 {
+            match &again {
+                Err(e) if !super::local::out_of_card_memory(e) => {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    again = chat_once(p, model, system, messages, tools);
+                }
+                _ => break,
+            }
+        }
+        return again;
+    }
+    r
+}
+
+fn chat_once(p: Provider, model: &str, system: &str, messages: &[Message], tools: &[Tool]) -> Result<Reply, String> {
     let k = key(p)?;
     let a = agent();
     if p == Provider::Claude {

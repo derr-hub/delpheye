@@ -49,6 +49,12 @@ fn note() -> Option<PathBuf> {
 /// Arguments the copy that handed over was started with (autostart's `--background`).
 static HANDED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
+/// The arguments this start was given: its own, or the ones handed over by the start it replaced (an
+/// "always as administrator" relaunch).
+pub fn start_args() -> Vec<String> {
+    HANDED.get().cloned().unwrap_or_else(|| std::env::args().collect())
+}
+
 /// Whether DelphEye was asked to start hidden in the tray — by its own arguments, or the first copy's.
 pub fn background() -> bool {
     std::env::args().any(|a| a == "--background") || HANDED.get().is_some_and(|a| a.iter().any(|x| x == "--background"))

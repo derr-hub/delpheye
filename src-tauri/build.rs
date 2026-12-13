@@ -15,5 +15,10 @@ fn main() {
             }
         }
     }
-    tauri_build::build()
+    // Windows' common controls v6 (task dialogs): the same thing Tauri's own manifest asks for, given to the
+    // linker instead, so the unit tests get it too — they link the Eye's skills, which reach those dialogs, and
+    // without it Windows refuses to start the test program.
+    println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'");
+    tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest())).expect("tauri build");
 }

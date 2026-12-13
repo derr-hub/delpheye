@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "delpheye-agent"
-version = "1.0.1"
+version = "1.1.0"
 dependencies = [
  "delpheye-link",
  "serde",

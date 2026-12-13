@@ -1,4 +1,4 @@
-import { bodyOf, chosenCentre, forecastText, forecastTitle, hubCentre, isNew, mainPc, presenceList, snapshotAt, titleOf, useHub, verdict, type Alert } from "./hub";
+import { bodyOf, chosenCentre, forecastText, forecastTitle, hubCentre, installUpdate, isNew, mainPc, presenceList, snapshotAt, titleOf, useHub, verdict, type Alert } from "./hub";
 import { Skeleton } from "./Skeleton";
 import { PulseLegend, PulseRing } from "./PulseRing";
 import { Icon } from "./icons";
@@ -41,6 +41,17 @@ export function Home({ open, go, chat }: { open: (n: Node) => void; go: (tab: Ta
         <p className="state snapshot" data-testid="snapshot">
           🕓 {L(`Знімок від ${clock(snapshotAt / 1000)}. Пристрої поки не відповідають — може, ти не вдома.`, `A picture from ${clock(snapshotAt / 1000)}. The devices are not answering yet — maybe you are away.`)}
         </p>
+      )}
+      {s.update && (
+        <section className="card update" data-testid="app-update">
+          <h2>{L(`Нова версія застосунку: ${s.update.version}`, `A new version of the app: ${s.update.version}`)}</h2>
+          <p className="muted small">{L(`Вона вже лежить на ${s.update.pc}. Натисни — телефон завантажить її з ПК, і Android запропонує встановити поверх (усе збережеться).`, `It is already on ${s.update.pc}. Press it — the phone downloads it from the PC, and Android offers to install it over this one (everything stays).`)}</p>
+          <div className="actions">
+            <button className="primary" onClick={() => void installUpdate(s.update!.url).catch(() => alert(L("Не вдалося відкрити завантаження. Відкрий у браузері телефона: ", "Could not open the download. Open in the phone's browser: ") + s.update!.url))}>
+              {L("Оновити застосунок", "Update the app")}
+            </button>
+          </div>
+        </section>
       )}
       {s.role === "admin" && s.nodes.length > 0 && !chosenCentre() && !hubCentre() && (
         <section className="card setup" data-testid="setup-card">

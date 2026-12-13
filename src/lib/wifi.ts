@@ -129,6 +129,7 @@ export function setMode(mode: "simple" | "advanced" | "pro") {
 const KEEP_MS = 10 * 60_000;
 
 function absorb(snap: Snapshot) {
+  if (!snap || !Array.isArray(snap.networks)) return;
   useWifi.setState((s) => {
     const history = { ...s.history };
     const firstSeen = { ...s.firstSeen };

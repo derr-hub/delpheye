@@ -1,10 +1,9 @@
-import { MARKDOWN_RULES } from "./md";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import i18n from "../i18n";
 import { crashStory, heatStory, summary, when, type Story } from "./past";
-import { context, facts, findPlaces, openPath, patch, say, understand, useEye, type Card, type Context, type Move, type Provider } from "./eye";
-import { LOOK_TOOL, look } from "./eyeLook";
-import { action, actTool, type Args } from "./sections";
+import { context, facts, findPlaces, patch, say, understand, useEye, type Card, type Move } from "./eye";
+import { action, actionsText, type Args } from "./sections";
 import "./games";
 import "./space";
 
@@ -48,7 +47,7 @@ function fromStory(s: Story, title: string): Card {
   return { kind: "answer", title, tone: s.tone, sentence: s.sentence, facts: s.facts, todo: s.todo };
 }
 
-const GROUPS = ["games", "browsers", "chat", "dev", "media", "docs", "tools", "other"];
+const GROUPS = ["games", "browsers", "chat", "dev", "media", "docs", "tools", "other", "versions"];
 const groupNames = () => Object.fromEntries(GROUPS.map((g) => [g, t(`group.${g}`)]));
 
 async function simple(text: string) {
@@ -88,26 +87,12 @@ async function simple(text: string) {
     case "help":
       return say({ who: "eye", card: { kind: "help" } });
     default:
-      return say({ who: "eye", card: { kind: "answer", tone: "info", sentence: t("a.didNotGet") } });
+      // Not one of the ready answers: the Eye's core picks what to look at (or what to do) by the question's words.
+      return viaCore(text, false);
   }
 }
 
 // ───────────────────────── advanced: a language model with the Eye's tools ─────────────────────────
-
-const TOOLS = [
-  { name: "find_places", description: "Find where a game or program is installed, or where a game's mods are. Returns folders.", parameters: { type: "object", properties: { query: { type: "string", description: "game or program name" }, mods: { type: "boolean", description: "true to look for mod folders" } }, required: ["query"] } },
-  { name: "system_state", description: "Processor, memory, temperature, disk space and the programs using most memory, right now.", parameters: { type: "object", properties: {} } },
-  { name: "list_folder", description: "What a folder holds: its biggest files and subfolders with sizes. Use it before describing what is inside a folder; never guess contents.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
-  { name: "open_path", description: "Open a folder in Explorer, or show a file in its folder.", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
-  { name: "propose_folders", description: "Propose creating folders (the person confirms). Paths are relative to base, '/' separated, e.g. 'Mods/Maps'.", parameters: { type: "object", properties: { base: { type: "string", description: "absolute folder; empty = the open Explorer folder or the Desktop" }, folders: { type: "array", items: { type: "string" } } }, required: ["folders"] } },
-  { name: "propose_desktop_tidy", description: "Propose grouping the Desktop's shortcuts and files into folders by theme (the person confirms).", parameters: { type: "object", properties: {} } },
-  { name: "propose_run", description: "Propose running a program, script (.ps1, .bat) or file (the person confirms). Use the selected file when the person says 'this'.", parameters: { type: "object", properties: { path: { type: "string" }, admin: { type: "boolean" } }, required: ["path"] } },
-  { name: "past_heat", description: "From the time machine: how hot the computer was over a stretch of time and why (which program loaded it, throttling). Give 'when' in the person's own words, e.g. '15 хв тому', 'вчора ввечері'; empty = the last three hours.", parameters: { type: "object", properties: { when: { type: "string" } } } },
-  { name: "past_crash", description: "From the time machine: the latest crash or hang of a program or game (or of Windows) and its likely cause, found by comparing every time it happened with what changed and what the computer was like. 'name' = program or game name, empty = the latest of any.", parameters: { type: "object", properties: { name: { type: "string" } } } },
-  { name: "past_summary", description: "From the time machine: what happened over a stretch (crashes, overheating, installs). 'when' in words, empty = the last day.", parameters: { type: "object", properties: { when: { type: "string" } } } },
-  LOOK_TOOL,
-  { name: "remember", description: "Remember a short fact about this computer or its person for later (only when it will help next time).", parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
-];
 
 /** The language of a question: a small model drifts into English after an English system prompt unless told. */
 function language(text: string): string {
@@ -118,27 +103,6 @@ function language(text: string): string {
   return i18n.language.startsWith("ru") ? "Russian" : "Ukrainian";
 }
 
-
-function system(ctx: Context | null, notes: Note[], question = "") {
-  const s = useEye.getState().settings;
-  return [
-    "You are the Eye, the assistant inside DelphEye, a Windows system tool. Answer in the language the person writes in, briefly and plainly.",
-    "You can read the system with tools and propose changes; anything that changes the computer must go through a propose_* tool, never claim you did it yourself.",
-    "Never invent paths: find them with find_places or take them from the context below.",
-    "For anything about disks and space, cleanup, leftovers, startup, updates, processes, network, Wi-Fi, camera and microphone, protection, health, game sessions or what DelphEye changed, call look_section first and answer from what it returns.",
-    "Style: plain and friendly, like a person who knows the computer well. No JSON field names, no raw true/false, no percent signs without saying of what.",
-    MARKDOWN_RULES,
-    "The person already sees found folders and plans as cards above your answer: never copy full paths from them; name a folder by its last part (\"the Community folder\") and answer what was asked — e.g. what is inside (call list_folder for it before answering), which one matters.",
-    "Your tools are yours alone: never name them or tell the person to use them; if you need one, call it.",
-    "You are also the voice of the computer's time machine: for anything about the past (it was hot, a game crashed, what happened yesterday) call past_heat, past_crash or past_summary and answer from what they return; never guess causes.",
-    `Context: open Explorer folder: ${ctx?.folder ?? "none"}; selected: ${ctx?.selected.join("; ") || "nothing"}; Desktop: ${ctx?.desktop ?? "?"}; Documents: ${ctx?.documents ?? "?"}; DelphEye runs ${ctx?.elevated ? "as administrator" : "without administrator rights"}.`,
-    s.memory && notes.length ? `What you remember about this computer and its person:\n${notes.map((n) => `- ${n.text}`).join("\n")}` : "",
-    // Last, so it is the freshest rule in a small model's attention.
-    `Answer only in ${language(question)}. Never switch to another language.`,
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
 
 async function waitLocal() {
   await invoke("eye_local_start");
@@ -169,94 +133,41 @@ function touchLocal() {
   if (min > 0) idle = window.setTimeout(() => invoke("eye_local_stop").catch(() => {}), min * 60_000);
 }
 
-async function advanced(text: string) {
+type Step = { kind: "looking"; skill: string } | { kind: "plan"; skill: string; card: Record<string, unknown> } | { kind: "answer"; text: string; evidence: string[]; via: string };
+
+/** With a model: the Eye's core (Rust) thinks with its skills; its steps arrive as events while it works. */
+const advanced = (text: string) => viaCore(text, true);
+
+async function viaCore(text: string, model: boolean) {
   const s = useEye.getState().settings;
-  const provider: Provider | "local" = s.brain === "local" ? "local" : s.provider;
-  if (provider === "local") {
+  if (model && s.brain === "local") {
     await waitLocal();
     touchLocal();
   }
-  const [ctx, notes] = await Promise.all([context().catch(() => null), s.memory ? memory() : Promise.resolve([] as Note[])]);
-  const history = [...useEye.getState().history.slice(-12), { role: "user", content: text }];
-  for (let round = 0; round < 5; round++) {
-    const reply = await invoke<{ text: string; calls: { id: string; name: string; args: Record<string, unknown> }[] }>("eye_ai_chat", {
-      provider,
-      model: provider === "local" ? "local" : s.model,
-      system: system(ctx, notes, text),
-      messages: history,
-      tools: [...TOOLS.filter((x) => x.name !== "remember" || s.memory), actTool()],
-    });
-    history.push({ role: "assistant", content: reply.text, calls: reply.calls } as never);
-    if (!reply.calls.length) {
-      if (reply.text) say({ who: "eye", card: { kind: "answer", tone: "info", sentence: reply.text } });
-      break;
+  const history = useEye.getState().history.slice(-12);
+  const un = await listen<Step>("eye-step", async (e) => {
+    const step = e.payload;
+    if (step.kind === "looking") useEye.setState({ looking: step.skill });
+    else if (step.kind === "plan") {
+      const c = step.card;
+      // DelphEye's page actions are planned by the page that owns them.
+      if (c.kind === "core-plan") {
+        say({ who: "eye", card: { kind: "act", action: `core:${String(c.skill)}`, args: (c.args ?? {}) as Args, title: String(c.title ?? ""), lines: (c.lines as string[]) ?? [], warn: (c.warn as string | undefined) ?? undefined, undoable: false, state: "plan" } });
+      } else if (c.kind === "act-plan") {
+        const card = await planAct(String(c.action ?? ""), (c.args ?? {}) as Args).catch((err) => String(err instanceof Error ? err.message : err));
+        say({ who: "eye", card: typeof card === "string" ? { kind: "error", sentence: card } : card });
+      } else say({ who: "eye", card: c as unknown as Card });
     }
-    let proposed = false;
-    for (const c of reply.calls) {
-      const a = c.args ?? {};
-      let result = "ok";
-      if (c.name === "find_places") {
-        const places = await findPlaces(String(a.query ?? ""), !!a.mods).catch(() => []);
-        // An empty list made a small model guess folders; it gets a plain verdict to pass on instead.
-        result = places.length
-          ? JSON.stringify(places.slice(0, 8))
-          : `Nothing found on this computer for "${a.query}"${a.mods ? " mods" : ""}: it is probably not installed (or was removed), or it is under another name. Say exactly that, ask whether it has another name or where it was installed; do not guess folders.`;
-        if (places.length) say({ who: "eye", card: { kind: "places", sentence: t(a.mods ? "a.modsFound" : "a.found", { query: a.query, n: places.length }), places } });
-      } else if (c.name === "system_state") {
-        // Ready words and the same gigabytes the app shows: a small model repeats raw fields as they are.
-        const f = facts();
-        result = JSON.stringify({
-          processor_load: f.cpu === null ? "unknown" : `${f.cpu}%`,
-          memory: f.memTotal ? `${gb(f.memUsed)} used of ${gb(f.memTotal)} (${f.mem}%)` : "unknown",
-          processor_temperature: f.temp === null ? "unknown" : `${f.temp} °C (for a laptop up to about 90 °C under load is normal)`,
-          slowing_down_from_heat: f.thermal ? "yes, the processor is throttling now" : "no",
-          emptiest_drive: f.disk ? `${f.disk.mount}: ${gb(f.disk.free)} free of ${gb(f.disk.total)}` : "unknown",
-          most_memory: f.top.slice(0, 5).map((p) => `${p.name.replace(/\.exe$/i, "")}: ${gb(p.memory)} in ${p.count} processes`),
-        });
-      } else if (c.name === "past_heat" || c.name === "past_crash" || c.name === "past_summary") {
-        const s = c.name === "past_heat" ? await heatStory(when(String(a.when ?? ""))) : c.name === "past_crash" ? await crashStory(String(a.name ?? "")) : await summary(when(String(a.when ?? "")));
-        result = [s.sentence, ...s.facts.map((f) => `${f.label}: ${f.value}`), ...(s.todo ?? []).map((x) => `Tip: ${x}`)].join("\n");
-      } else if (c.name === "list_folder") {
-        const items = await invoke<{ name: string; dir: boolean; bytes: number }[]>("eye_list", { path: String(a.path ?? "") }).catch((e) => String(e));
-        result = typeof items === "string" ? `failed: ${items}` : items.length ? items.map((i) => `${i.dir ? "folder" : "file"} ${i.name} — ${i.bytes >= 1_073_741_824 ? gb(i.bytes) : `${Math.max(1, Math.round(i.bytes / 1_048_576))} MB`}`).join("\n") : "empty";
-      } else if (c.name === "open_path") {
-        result = await openPath(String(a.path ?? "")).then(() => "opened", (e) => `failed: ${e}`);
-      } else if (c.name === "propose_folders") {
-        const base = String(a.base || ctx?.folder || ctx?.desktop || "");
-        say({ who: "eye", card: { kind: "mkdirs", base, folders: (a.folders as string[]) ?? [], state: "plan" } });
-        result = "shown to the person for confirmation";
-        proposed = true;
-      } else if (c.name === "propose_desktop_tidy") {
-        const moves = await invoke<Move[]>("eye_desktop_plan", { names: groupNames() }).catch(() => []);
-        say({ who: "eye", card: { kind: "desktop", moves, state: "plan" } });
-        result = `shown: ${moves.length} items`;
-        proposed = true;
-      } else if (c.name === "propose_run") {
-        say({ who: "eye", card: { kind: "run", path: String(a.path ?? ""), admin: !!a.admin, state: "plan" } });
-        result = "shown to the person for confirmation";
-        proposed = true;
-      } else if (c.name === "propose_action") {
-        const id = String(a.action ?? "");
-        const card = await planAct(id, (a.args ?? {}) as Args).catch((e) => String(e instanceof Error ? e.message : e));
-        if (typeof card === "string") result = `cannot: ${card}. Tell the person plainly.`;
-        else {
-          say({ who: "eye", card });
-          result = "shown to the person for confirmation";
-          proposed = true;
-        }
-      } else if (c.name === "look_section") {
-        result = await look(String(a.section ?? ""));
-      } else if (c.name === "remember" && s.memory) {
-        await invoke("eye_remember", { text: String(a.text ?? ""), limitMb: s.memoryMb }).catch(() => {});
-      }
-      history.push({ role: "tool", content: result, call: c.id });
-    }
-    if (proposed) {
-      if (reply.text) say({ who: "eye", card: { kind: "answer", tone: "info", sentence: reply.text } });
-      break;
-    }
+  });
+  try {
+    const step = await invoke<Step>("eye_think", { question: text, history, uk: language(text) === "Ukrainian", actions: actionsText() });
+    if (step.kind === "answer" && step.text) say({ who: "eye", card: { kind: "answer", tone: "info", sentence: step.text } });
+    const answer = step.kind === "answer" ? step.text : "";
+    useEye.setState({ history: [...history, { role: "user", content: text }, { role: "assistant", content: answer }].slice(-20) });
+  } finally {
+    un();
+    useEye.setState({ looking: null });
   }
-  useEye.setState({ history: history.slice(-20) });
 }
 
 /** One request from the person. */
@@ -284,8 +195,9 @@ export async function confirm(turn: number, card: Card) {
       const undo = await invoke<number>("eye_mkdirs", { base: card.base, folders: card.folders });
       patch(turn, { ...card, state: "done", undo });
     } else if (card.kind === "desktop") {
-      const undo = await invoke<number>("eye_desktop_apply", { moves: card.moves });
-      patch(turn, { ...card, state: "done", undo });
+      const r = await invoke<{ undo: number; moved: number; failed: number; sharedFailed: number }>("eye_desktop_apply", { moves: card.moves });
+      patch(turn, { ...card, state: "done", undo: r.undo });
+      if (r.failed) say({ who: "eye", card: { kind: "answer", tone: "warn", sentence: r.sharedFailed ? t("a.desktopShared", { moved: r.moved, n: r.sharedFailed }) : t("a.desktopSome", { moved: r.moved, n: r.failed }) } });
     } else if (card.kind === "run") {
       await invoke("eye_run", { path: card.path, admin: card.admin });
       patch(turn, { ...card, state: "done" });
@@ -296,7 +208,7 @@ export async function confirm(turn: number, card: Card) {
       patch(turn, { ...card, state: "done", undo: token ?? undefined });
     }
   } catch (e) {
-    say({ who: "eye", card: { kind: "error", sentence: t("e.other", { msg: String(e).slice(0, 160) }) } });
+    say({ who: "eye", card: { kind: "error", sentence: String(e).includes("needs-admin") ? t("e.needsAdmin") : String(e).includes("still-open") ? t("e.stillOpen") : String(e).includes("not-this-one") ? t("e.notThisOne") : t("e.other", { msg: String(e).slice(0, 160) }) } });
   }
 }
 
@@ -334,5 +246,22 @@ export async function proposeAct(id: string, args: Args) {
     say({ who: "eye", card: await planAct(id, args) });
   } catch (e) {
     say({ who: "eye", card: { kind: "error", sentence: String(e instanceof Error ? e.message : e) } });
+  }
+}
+
+
+/** "Who is holding this?" for a file, folder or drive (Explorer's menu, the Disk page): the answer in the Eye. */
+export async function whoHolds(path: string) {
+  useEye.setState({ open: true });
+  say({ who: "me", text: t("whoHolds", { path }) });
+  useEye.setState({ busy: true, looking: "who_holds" });
+  try {
+    const r = await invoke<{ md: string; plans?: Record<string, unknown>[] }>("eye_skill", { name: "who_holds", args: { path }, uk: i18n.language.startsWith("uk") });
+    say({ who: "eye", card: { kind: "answer", tone: r.plans?.length ? "warn" : "ok", sentence: r.md } });
+    for (const c of r.plans ?? []) say({ who: "eye", card: { kind: "act", action: `core:${String(c.skill)}`, args: (c.args ?? {}) as Args, title: String(c.title ?? ""), lines: (c.lines as string[]) ?? [], undoable: false, state: "plan" } });
+  } catch (e) {
+    say({ who: "eye", card: { kind: "error", sentence: String(e) } });
+  } finally {
+    useEye.setState({ busy: false, looking: null });
   }
 }

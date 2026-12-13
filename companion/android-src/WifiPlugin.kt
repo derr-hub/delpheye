@@ -45,6 +45,12 @@ class WatchArgs {
 }
 
 @InvokeArg
+class OpenArgs {
+    /** Only an address on the home network: the app's own new version, served by the home's PC. */
+    var url: String = ""
+}
+
+@InvokeArg
 class WidgetArgs {
     /** The home now, as the app sees it: {level, online, devices:[{name, kind, state, cpu, ram, temp}], alerts}. */
     var picture: String = "{}"
@@ -231,6 +237,25 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** The app, while open, keeps the home-screen widgets current with what it sees. */
+    /** Opens the app's new version from the home's PC: the browser downloads it, Android asks to install. */
+    @Command
+    fun openUrl(invoke: Invoke) {
+        val args = invoke.parseArgs(OpenArgs::class.java)
+        val u = android.net.Uri.parse(args.url)
+        val host = u.host ?: ""
+        val home = Regex("^(10|127|192\\.168|172\\.(1[6-9]|2[0-9]|3[01]))\\.").containsMatchIn(host)
+        if (u.scheme != "http" || !home || !(u.path ?: "").endsWith(".apk")) {
+            invoke.reject("not-home")
+            return
+        }
+        try {
+            activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, u).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "no-browser")
+        }
+    }
+
     @Command
     fun widget(invoke: Invoke) {
         val args = invoke.parseArgs(WidgetArgs::class.java)

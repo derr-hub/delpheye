@@ -57,13 +57,21 @@ export function Wave({ list, active, fallback }: { list: RefObject<HTMLElement |
       mo?.disconnect();
     };
   }, [list]);
+  const hit = shape?.marks.find((m) => m.key === active) ?? (fallback ? shape?.marks.find((m) => m.key === fallback) : undefined);
+  // The point (or a group's ring) under the drop is hidden: it is wider than the drop and showed at its sides.
+  const under = hit?.key;
+  useEffect(() => {
+    const box = list.current;
+    if (!box) return;
+    for (const el of box.querySelectorAll<HTMLElement>("[data-under-drop]")) el.removeAttribute("data-under-drop");
+    if (under) box.querySelector<HTMLElement>(`[data-wave="${CSS.escape(under)}"]`)?.setAttribute("data-under-drop", "");
+  }, [under, list, shape]);
   if (!shape || shape.marks.length === 0) return null;
-  const hit = shape.marks.find((m) => m.key === active) ?? (fallback ? shape.marks.find((m) => m.key === fallback) : undefined);
   const at = hit?.y ?? -999;
   const X = 8;
   const spring = still ? { duration: 0 } : { type: "spring" as const, stiffness: 260, damping: 26, mass: 0.9 };
   return (
-    <svg className="pointer-events-none absolute left-0 top-0" width={18} height={shape.h} style={{ overflow: "visible" }} aria-hidden>
+    <svg className="pointer-events-none absolute left-0 top-0 z-10" width={18} height={shape.h} style={{ overflow: "visible" }} aria-hidden>
       <defs>
         <linearGradient id="drop-fill" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor="var(--color-accent)" />

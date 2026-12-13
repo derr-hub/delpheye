@@ -30,10 +30,12 @@ export function Logo({ size = 18 }: { size?: number }) {
 function TitleEye() {
   const { t } = useTranslation();
   const open = useEye((s) => s.open);
+  const unread = useEye((s) => s.unread);
   const data = useEyeData();
   return (
-    <button onClick={() => openEye(!open)} title={t("eye.title")} aria-label={t("eye.title")} aria-pressed={open} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-raised" data-testid="title-eye">
+    <button onClick={() => openEye(!open)} title={t("eye.title")} aria-label={t("eye.title")} aria-pressed={open} className="relative flex h-7 w-7 items-center justify-center rounded-full hover:bg-raised" data-testid="title-eye">
       <LiveEye data={data} mini className="pointer-events-none h-6 w-6" />
+      {unread && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-brand2 ring-2 ring-bg" aria-label={t("eye.reportNew")} />}
     </button>
   );
 }

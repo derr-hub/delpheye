@@ -78,6 +78,11 @@ fn page_reads() -> Option<u32> {
     (status >= 0 && returned >= 88).then(|| u32::from_le_bytes(buffer[80..84].try_into().unwrap()))
 }
 
+/// The share of the PC's memory in use now (%), for other modules (game sessions).
+pub fn memory_load() -> Option<u32> {
+    memory().map(|(load, _)| load)
+}
+
 fn memory() -> Option<(u32, f64)> {
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     // SAFETY: a plain query into a sized struct.

@@ -35,6 +35,7 @@ pub const KNOWN: &[Known] = &[
     Known { key: "shield_lolbin", kind: "bool", default: "1", choices: &[] },
     Known { key: "home_canary", kind: "bool", default: "1", choices: &[] },
     Known { key: "eye_brain", kind: "text", default: "", choices: &[] },
+    Known { key: "my_phone", kind: "text", default: "", choices: &[] },
 ];
 
 pub fn known(key: &str) -> Option<&'static Known> {

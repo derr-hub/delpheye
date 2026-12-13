@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { call, findAll, loadNodes, myKeys, saveNodes, setRelay, upgrade, type Node } from "./nodes";
+import { call, findAll, hello, loadNodes, myKeys, saveNodes, setRelay, upgrade, type Node } from "./nodes";
 import { add as addMsgs, markRead, messages, type Msg } from "./talk";
 import { L, lang, uk } from "./lang";
 
@@ -25,6 +25,8 @@ export interface Alert {
   event?: string | null;
   /** From a group kept quiet: in the history, without a notification. */
   quiet?: boolean;
+  /** A message from the Eye (a found cause, a report): Markdown, into the Eye's conversation. */
+  eye?: boolean;
   /** A message: who wrote it, and to whom. */
   from?: string | null;
   to?: string | null;
@@ -109,6 +111,8 @@ interface State {
   phones: string[];
   /** This phone's role in the home, as the home's PC knows it (1.0); null before it answered. */
   role: Role | null;
+  /** A newer version of this app, served by a PC of the home (1.1). */
+  update: { version: string; url: string; pc: string } | null;
 }
 
 export type Role = "admin" | "family" | "child" | "guest";
@@ -139,6 +143,7 @@ const snap = loadSnapshot();
 export let snapshotAt = snap?.at ?? 0;
 
 let state: State = {
+  update: null,
   nodes: loadNodes(),
   // The kept picture is shown as last seen: out of touch until the device answers again.
   live: Object.fromEntries(Object.entries(snap?.live ?? {}).map(([k, v]) => [k, { ...v, lost: true }])),
@@ -173,7 +178,7 @@ function ingest(n: Node, list: Alert[]) {
     const id = `a:${n.id}:${a.id}`;
     if (a.kind === "message") {
       const from = a.from ?? "";
-      const chat = from && from !== pcName && state.phones.includes(from) ? `phone:${from}` : `${n.kind === "linux" ? "server" : "pc"}:${n.id}`;
+      const chat = a.eye ? "eye" : from && from !== pcName && state.phones.includes(from) ? `phone:${from}` : `${n.kind === "linux" ? "server" : "pc"}:${n.id}`;
       addMsgs(chat, [{ id, at: a.at, who: "them", text: bodyOf(a) }]);
     } else {
       events.push({ id, at: a.at, who: "event", title: titleOf(a), text: bodyOf(a), level: a.level });
@@ -602,6 +607,8 @@ export function start() {
   window.setInterval(() => !document.hidden && void refreshHome(), 60_000);
   void refreshPresence();
   window.setInterval(() => !document.hidden && void refreshPresence(), 60_000);
+  void checkUpdate();
+  window.setInterval(() => !document.hidden && void checkUpdate(), 3_600_000);
   // Back in front: look at once instead of waiting for the next turn.
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) void checkNow();
@@ -742,3 +749,28 @@ export async function invite(role: Role, name: string): Promise<{ pages: string[
   if (!pc) throw new Error("no-pc");
   return call(pc, "/invite", { role, name });
 }
+
+// ───────────────────────── the app's own new version (1.1) ─────────────────────────
+
+/** "1.10.2" > "1.9.0". */
+export const newer = (a: string, b: string) => {
+  const p = (v: string) => v.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const [x, y] = [p(a), p(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+};
+
+/** A PC of the home with a newer DelphEye carries this app's newer version too (they ship together). */
+async function checkUpdate() {
+  const mine = await import("@tauri-apps/api/app").then((m) => m.getVersion()).catch(() => "");
+  if (!mine) return;
+  let best: State["update"] = null;
+  for (const n of state.nodes.filter((x) => x.kind !== "linux")) {
+    const h = await hello(n.host, n.port).catch(() => null);
+    if (h?.version && newer(h.version, best?.version ?? mine)) best = { version: h.version, url: `http://${n.host}:${n.port}/DelphEye-Companion.apk`, pc: n.name };
+  }
+  set({ update: best });
+}
+
+/** Downloads the new version from the PC; Android then asks to install it over this one. */
+export const installUpdate = (url: string) => invoke("open_update", { url });

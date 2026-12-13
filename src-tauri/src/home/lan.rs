@@ -285,7 +285,26 @@ const MAKERS: &[(&str, &str)] = &[
 
 pub fn maker(mac: &str) -> Option<&'static str> {
     let head = mac.get(..8)?;
-    MAKERS.iter().find(|(p, _)| *p == head).map(|(_, m)| *m)
+    MAKERS.iter().find(|(p, _)| *p == head).map(|(_, m)| *m).or_else(|| registry(head))
+}
+
+/// The IEEE registry of hardware makers (1.1), from Wireshark's copy of it, built into the app: the maker of
+/// any device by the first half of its address. Kept as text: the makers' names, then "PREFIX" + index lines.
+static REGISTRY: &str = include_str!("makers.txt");
+
+fn registry(head: &str) -> Option<&'static str> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static TABLE: OnceLock<(Vec<&'static str>, HashMap<u32, u32>)> = OnceLock::new();
+    let (names, table) = TABLE.get_or_init(|| {
+        let mut lines = REGISTRY.lines();
+        let n: usize = lines.next().and_then(|l| l.trim().parse().ok()).unwrap_or(0);
+        let names: Vec<&'static str> = lines.by_ref().take(n).collect();
+        let table = lines.filter_map(|l| Some((u32::from_str_radix(l.get(..6)?, 16).ok()?, u32::from_str_radix(l.get(6..)?, 16).ok()?))).collect();
+        (names, table)
+    });
+    let key = u32::from_str_radix(&head.replace([':', '-'], ""), 16).ok()?;
+    table.get(&key).and_then(|i| names.get(*i as usize)).copied()
 }
 
 /// What a device probably is, from everything known about it.
@@ -315,7 +334,7 @@ pub fn kind_of(name: &str, maker: Option<&str>, ports: &[u16], gateway: bool, ra
     if matches!(maker, Some("Synology")) || says(&["nas", "diskstation", "synology", "qnap", "truenas"]) || (has(5000) && has(5001)) {
         return "nas";
     }
-    if matches!(maker, Some("Nintendo")) || says(&["xbox", "playstation", "ps4", "ps5", "nintendo", "switch"]) {
+    if matches!(maker, Some("Nintendo")) || maker.is_some_and(|m| m.starts_with("Sony Interactive")) || says(&["xbox", "playstation", "ps4", "ps5", "nintendo", "switch"]) {
         return "console";
     }
     if matches!(maker, Some("Sonos")) || says(&["sonos", "echo", "homepod", "speaker", "alexa"]) {
@@ -324,7 +343,9 @@ pub fn kind_of(name: &str, maker: Option<&str>, ports: &[u16], gateway: bool, ra
     if matches!(maker, Some("Espressif") | Some("Philips Hue")) || says(&["esp", "tasmota", "shelly", "tuya", "plug", "bulb", "hue", "sensor", "vacuum", "roborock"]) || has(1883) {
         return "iot";
     }
-    if has(62078) || says(&["iphone", "ipad", "galaxy", "pixel", "redmi", "xiaomi", "android", "oneplus", "huawei", "honor", "oppo", "realme", "phone"]) {
+    // Makers that make (almost) only phones and tablets.
+    let phone_maker = maker.is_some_and(|m| ["Xiaomi", "OnePlus", "Guangdong Oppo", "OPPO", "vivo", "Realme", "Honor Device", "Huawei Device", "Motorola Mobility", "Samsung Electro", "Fairphone", "Nothing Technology"].iter().any(|p| m.starts_with(p)));
+    if has(62078) || phone_maker || says(&["iphone", "ipad", "galaxy", "pixel", "redmi", "xiaomi", "android", "oneplus", "huawei", "honor", "oppo", "realme", "phone"]) {
         return "phone";
     }
     if has(445) || has(3389) || says(&["desktop-", "laptop-", "-pc", "macbook", "imac", "thinkpad", "notebook"]) {
@@ -370,6 +391,8 @@ pub struct Device {
     pub guest_until: i64,
     /// This PC's other addresses (a cable and Wi-Fi at once).
     pub also: Vec<String>,
+    /// Its model, as it says itself over UPnP ("UE55RU7400 TV") — 1.1.
+    pub model: Option<String>,
 }
 
 /// Merges what one look found into the known list: new devices, new addresses, who is online now.
@@ -411,6 +434,18 @@ pub fn merge(known: &mut HashMap<String, Device>, seen: &[Neighbour], answered: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_maker_is_known() {
+        assert_eq!(maker("00:17:88:AA:BB:CC"), Some("Philips Hue"));
+        // Apple's oldest block and a Samsung one, from the built-in registry.
+        assert_eq!(maker("00:03:93:00:00:01"), Some("Apple"));
+        assert!(maker("00:00:F0:12:34:56").is_some_and(|m| m.starts_with("Samsung")));
+        assert_eq!(maker("FF:FF:FF:00:00:00"), None);
+        // A phone maker's device with nothing else known is a phone.
+        assert!(maker("58:44:98:00:00:01").is_some_and(|m| m.starts_with("Xiaomi")));
+        assert_eq!(kind_of("", maker("58:44:98:00:00:01"), &[], false, false), "phone");
+    }
 
     #[test]
     fn reads_a_netbios_name() {

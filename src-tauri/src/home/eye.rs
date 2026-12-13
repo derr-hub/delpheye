@@ -84,7 +84,7 @@ fn pick(a: &Value, uk: bool, k: &str) -> String {
 }
 
 /// The facts, as short lines in the question's language.
-fn facts(app: &AppHandle, about: &[&str], q: &str, uk: bool, nodes: Option<&Value>) -> Vec<String> {
+pub(crate) fn facts(app: &AppHandle, about: &[&str], q: &str, uk: bool, nodes: Option<&Value>) -> Vec<String> {
     let now = crate::timeline::now();
     let mut f = Vec::new();
     let t = |a: &str, b: &str| if uk { a.to_string() } else { b.to_string() };
@@ -295,13 +295,13 @@ fn laid_out(facts: &[String]) -> String {
 }
 
 /// How a model lays out an answer (the same rules as the PC's Eye, src/lib/md.tsx): the phone renders all of it.
-const MARKDOWN_RULES: &str = "Format every answer in Markdown so it reads like a well-made page, never one run of text:
+pub const MARKDOWN_RULES: &str = "Format every answer in Markdown so it reads like a well-made page, never one run of text:
 - Start with the short answer in one sentence; for anything longer split it into blocks with ## headings (### inside them).
 - **Bold** the key facts and numbers, *italic* for examples and remarks, ~~strikethrough~~ for what is no longer true.
 - Lists: '- ' for items without order, '1. ' for steps; nest with 2 spaces. One item per line.
 - '> ' for an important warning or the conclusion.
 - Tables (| a | b | with a |---| line) for comparisons, several devices or values side by side.
-- `inline code` for commands, settings, file and program names; ``` blocks for longer text or scripts.
+- `inline code` only for commands, settings, file and program names — never for numbers, percents or temperatures (those are **bold**); ``` blocks for longer text or scripts.
 - --- between two big topics.
 - For numbers over time or several values to compare, add a chart block: ```chart then JSON {\"type\":\"bar\" or \"line\",\"title\":\"…\",\"unit\":\"…\",\"labels\":[…],\"values\":[…]} then ```. Only with real numbers from the facts.
 Keep it short: a short question gets 1-3 lines, not headings.";

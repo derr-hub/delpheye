@@ -1,3 +1,4 @@
+import { UsbHolders } from "../../components/UsbHolders";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
@@ -27,9 +28,10 @@ function useWords() {
 
 const gb = (b: number) => `${(b / 1024 ** 3).toFixed(b < 10 * 1024 ** 3 ? 1 : 0)}`;
 
-function Verdict({ tone, title, text, children }: { tone: "ok" | "warn" | "bad"; title: string; text: string; children?: ReactNode }) {
+function Verdict({ tone, title, text, children }: { tone: "ok" | "warn" | "bad" | "busy"; title: string; text: string; children?: ReactNode }) {
   const w = useWords();
-  const color = tone === "ok" ? "text-safe" : tone === "warn" ? "text-warn" : "text-risk";
+  const color = tone === "ok" ? "text-safe" : tone === "warn" ? "text-warn" : tone === "busy" ? "text-muted" : "text-risk";
+  const label = tone === "ok" ? w("Усе гаразд", "All good") : tone === "warn" ? w("Варто глянути", "Worth a look") : tone === "busy" ? w("Зачекай хвилинку", "One moment") : w("Потрібна увага", "Needs attention");
   return (
     <motion.section
       initial={{ opacity: 0, y: 8 }}
@@ -38,7 +40,8 @@ function Verdict({ tone, title, text, children }: { tone: "ok" | "warn" | "bad";
       data-testid="simple-verdict"
     >
       <div className="min-w-0 flex-1">
-        <div className={`text-[0.75rem] font-medium ${color}`}>● {tone === "ok" ? w("Усе гаразд", "All good") : tone === "warn" ? w("Варто глянути", "Worth a look") : w("Потрібна увага", "Needs attention")}</div>
+        {/* The tone in words, unless the title already says the same. */}
+        {label !== title && <div className={`text-[0.75rem] font-medium ${color}`}>● {label}</div>}
         <h2 className="mt-1 font-display text-[1.75rem] font-semibold leading-tight tracking-tight">{title}</h2>
         <p className="mt-1.5 max-w-[60ch] text-[0.875rem] leading-relaxed text-muted">{text}</p>
       </div>
@@ -160,6 +163,7 @@ export function SimpleDisk() {
           {w("Звільнити місце", "Free up space")}
         </button>
       </Verdict>
+      <UsbHolders />
       <div className="grid gap-3 md:grid-cols-2">
         {drives.map((d) => {
           const used = 1 - d.available / Math.max(1, d.total);
@@ -241,7 +245,7 @@ export function Care() {
       {row(
         <Trash2 size={18} />,
         w("Сміття", "Clutter"),
-        cl.phase === "scanning" || !cl.report ? w("Шукаю…", "Looking…") : cl.result ? w(`Звільнено ${gb(cl.result.freedBytes ?? 0)} ГБ`, `Freed ${gb(cl.result.freedBytes ?? 0)} GB`) : w(`Можна звільнити ${gb(junk)} ГБ`, `${gb(junk)} GB can be freed`),
+        cl.phase === "scanning" || !cl.report ? w("Шукаю…", "Looking…") : cl.result ? w(`Звільнено ${gb(cl.result.freedBytes ?? 0)} ГБ`, `Freed ${gb(cl.result.freedBytes ?? 0)} GB`) : junk < 50 * 1_048_576 ? w("Сміття немає — тут чисто", "No clutter — all clean") : w(`Можна звільнити ${gb(junk)} ГБ`, `${gb(junk)} GB can be freed`),
         <button className={quiet} disabled={!junk || cl.phase === "cleaning"} onClick={() => void clean()}>
           {w("Очистити", "Clean")}
         </button>,
@@ -329,7 +333,7 @@ export function SimpleSecurity() {
   return (
     <div className="grid gap-4">
       <Verdict
-        tone={tone}
+        tone={score === null ? "busy" : tone}
         title={score === null ? w("Перевіряю захист…", "Checking protection…") : tone === "ok" ? w("Ви під захистом", "You are protected") : w("Захист можна посилити", "Protection can be stronger")}
         text={risky.length ? w(`Знайдено важливе: ${risky.length}. Подробиці й виправлення — у повному вигляді.`, `Important findings: ${risky.length}. Details and fixes are in the full view.`) : w("Модулі DelphEye стежать за системою наживо і зупиняють небезпечне.", "DelphEye's modules watch the system live and stop what is dangerous.")}
       >

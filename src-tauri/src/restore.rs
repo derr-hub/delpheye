@@ -92,6 +92,11 @@ pub fn restore_auto(journal: tauri::State<'_, Journal>, on: bool) {
     crate::watcher::kv_set(&journal, "restore.auto", if on { "1" } else { "0" });
 }
 
+/// A restore point for other modules (the ransomware rollback's daily snapshot).
+pub fn create_point(description: &str) -> Result<&'static str, String> {
+    create(description)
+}
+
 /// "created", "skipped" (Windows made one less than a day ago and would not make another),
 /// "need-admin", "protection-off".
 fn create(description: &str) -> Result<&'static str, String> {

@@ -1,3 +1,4 @@
+import { tourOnce } from "./Tour";
 import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
@@ -208,7 +209,7 @@ export function Onboarding() {
               <ArrowRight size={14} className="ml-1 inline" />
             </Button>
           ) : (
-            <Button variant="primary" onClick={close} data-testid="onboarding-done">
+            <Button variant="primary" onClick={() => (close(), tourOnce())} data-testid="onboarding-done">
               {w("До справи", "Let's go")}
             </Button>
           )}

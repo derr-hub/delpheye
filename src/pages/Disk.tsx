@@ -1,3 +1,4 @@
+import { UsbHolders } from "../components/UsbHolders";
 import { SpaceAdvice } from "./disk/SpaceAdvice";
 import { lazy, Suspense } from "react";
 import { useMetrics } from "../lib/metrics";
@@ -107,6 +108,7 @@ function Intro() {
         </div>
       )}
     </Hero>
+    <UsbHolders />
     {/* Advice needs no index: games and Downloads are read directly. */}
     <SpaceAdvice />
     </div>

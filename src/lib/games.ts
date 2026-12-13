@@ -9,7 +9,7 @@ export interface Drop {
   from: number;
   to: number;
   seconds: number;
-  cause: "heat" | "background" | "cpu" | "unknown";
+  cause: "heat" | "background" | "cpu" | "core" | "gpu" | "vram" | "memory" | "unknown";
   who: string | null;
 }
 
@@ -88,7 +88,7 @@ addLook("games", async () => {
       const fps = s.fpsAvg !== null ? `${s.fpsAvg} FPS on average, ${s.fpsLow ?? "?"} at its worst 1%` : "FPS not measured (needs administrator rights)";
       const temps = [s.cpuTempMax !== null && `processor up to ${s.cpuTempMax} °C`, s.gpuTempMax !== null && `graphics up to ${s.gpuTempMax} °C`].filter(Boolean).join(", ");
       const drops = s.drops.length
-        ? `drops: ${s.drops.map((d) => `${d.from}→${d.to} FPS for ${d.seconds} s (${d.cause === "background" ? `${exe(d.who ?? "another program")} was busy` : d.cause === "heat" ? "the processor slowed from heat" : d.cause === "cpu" ? "the processor was fully busy" : "cause unclear"})`).join("; ")}`
+        ? `drops: ${s.drops.map((d) => `${d.from}→${d.to} FPS for ${d.seconds} s (${d.cause === "background" ? `${exe(d.who ?? "another program")} was busy` : d.cause === "heat" ? "the processor slowed from heat" : d.cause === "cpu" ? "the processor was fully busy" : d.cause === "core" ? "one processor core at its limit while the card waited" : d.cause === "gpu" ? "the graphics card at its limit" : d.cause === "vram" ? "video memory full" : d.cause === "memory" ? "the PC's memory full" : "cause unclear"})`).join("; ")}`
         : "no drops";
       return `- ${exe(s.name)}, ${when}, ${s.minutes} min: ${fps}; ${temps || "no temperatures"}${s.hotSeconds ? `; slowed from heat for ${Math.round(s.hotSeconds / 60)} min` : ""}; ${drops}`;
     }),

@@ -28,12 +28,19 @@ fn snapshot(windows: &PathBuf, wmi_too: bool) -> Option<BTreeSet<(String, String
         return None;
     }
     let mut set: BTreeSet<(String, String, String)> = tasks.into_iter().map(|(t, c, _)| ("task".into(), t, c)).collect();
-    set.extend(deep::services_list().into_iter().map(|s| ("service".into(), s.name, s.image)));
+    // Per-user copies of Windows' own services ("CDPUserSvc_e15fd55") are made anew, with a new suffix, at
+    // every sign-in: not something taking root.
+    set.extend(deep::services_list().into_iter().filter(|s| !per_user(&s.name)).map(|s| ("service".into(), s.name, s.image)));
     if wmi_too {
         let facts = super::helper_facts();
         set.extend(facts.wmi_subscriptions.items.into_iter().filter(|s| s.kind == "command" || s.kind == "script").map(|s| ("wmi".into(), s.name, s.detail)));
     }
     Some(set)
+}
+
+/// A per-user service instance: a template's name, "_", and a hex suffix of 4–8 digits.
+pub fn per_user(name: &str) -> bool {
+    name.rsplit_once('_').is_some_and(|(head, tail)| !head.is_empty() && (4..=8).contains(&tail.len()) && tail.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 fn load(j: &Journal) -> Option<BTreeSet<(String, String, String)>> {
@@ -109,5 +116,7 @@ mod tests {
         assert_eq!(judge("service", "x", r"C:\Users\me\AppData\Local\Temp\svc.exe"), Some("service"));
         assert_eq!(judge("service", "Spooler", r"C:\Windows\System32\spoolsv.exe"), None);
         assert_eq!(judge("wmi", "x", "cmd"), Some("wmi"));
+        assert!(per_user("CDPUserSvc_e15fd55") && per_user("BluetoothUserService_e15fd55"));
+        assert!(!per_user("Spooler") && !per_user("my_service") && !per_user("Dhcp"));
     }
 }

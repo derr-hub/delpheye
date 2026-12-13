@@ -33,6 +33,13 @@ struct Second {
     hot: bool,
     /// The busiest program other than the game, and its share of the processor.
     other: Option<(String, f32)>,
+    /// The busiest single processor core (%): a game resting on one core shows here, not in the total.
+    core_max: Option<f32>,
+    /// Video memory and the PC's memory in use (%).
+    vram: Option<f32>,
+    mem: Option<f32>,
+    /// The slowest frame of the second (ms): stutter shows here even when the average holds.
+    worst_ms: Option<f32>,
 }
 
 struct Live {
@@ -76,10 +83,45 @@ pub struct Report {
     /// Seconds the processor slowed itself from heat.
     pub hot_seconds: u32,
     pub drops: Vec<Drop>,
+    /// Seconds with a frame far slower than the rest (a hitch you feel even when the average holds) — 1.1.
+    #[serde(default)]
+    pub stutters: u32,
+    /// The busiest core at its limit while the card was not (share of seconds, %) — 1.1.
+    #[serde(default)]
+    pub core_bound_pct: u32,
+    /// The card at its limit (share of seconds, %) — 1.1.
+    #[serde(default)]
+    pub gpu_bound_pct: u32,
 }
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// Why the frame rate fell in these seconds, from what was measured in them. In order: heat; the card's video
+/// memory full; the PC's memory full; another program taking the processor; one core at its limit while the
+/// card waits (the commonest reason a game "jumps" with a half-idle card); the whole processor busy; the
+/// card at its limit; or unknown.
+fn cause_of(part: &[Second], other: Option<(String, f32)>) -> (&'static str, Option<String>) {
+    let most = |f: fn(&Second) -> Option<f32>| part.iter().filter_map(f).fold(None, |m: Option<f32>, x| Some(m.map_or(x, |m| m.max(x))));
+    let gpu = most(|s| s.gpu);
+    if part.iter().any(|s| s.hot) {
+        ("heat", None)
+    } else if most(|s| s.vram).is_some_and(|v| v >= 95.0) {
+        ("vram", None)
+    } else if most(|s| s.mem).is_some_and(|m| m >= 92.0) {
+        ("memory", None)
+    } else if let Some((name, _)) = other.filter(|(_, share)| *share >= 8.0) {
+        ("background", Some(name))
+    } else if most(|s| s.core_max).is_some_and(|c| c >= 95.0) && part.iter().all(|s| s.cpu < 85.0) && gpu.is_none_or(|g| g < 80.0) {
+        ("core", None)
+    } else if part.iter().any(|s| s.cpu >= 90.0) {
+        ("cpu", None)
+    } else if gpu.is_some_and(|g| g >= 97.0) {
+        ("gpu", None)
+    } else {
+        ("unknown", None)
+    }
 }
 
 /// The frame-rate drops of a session: below 60% of the last half minute's usual rate for two seconds or more.
@@ -109,16 +151,7 @@ fn drops(secs: &[Second]) -> Vec<Drop> {
                 if j - i >= 2 {
                     let part = &secs[i..j];
                     let other = part.iter().filter_map(|s| s.other.clone()).max_by(|a, b| a.1.total_cmp(&b.1));
-                    let (cause, who) = if part.iter().any(|s| s.hot) {
-                        ("heat", None)
-                    } else if let Some((name, share)) = other.filter(|(_, share)| *share >= 8.0) {
-                        let _ = share;
-                        ("background", Some(name))
-                    } else if part.iter().any(|s| s.cpu >= 90.0) {
-                        ("cpu", None)
-                    } else {
-                        ("unknown", None)
-                    };
+                    let (cause, who) = cause_of(part, other);
                     let d = Drop { t: secs[i].t, from: u.round(), to: low.round(), seconds: (j - i) as u32, cause: cause.into(), who };
                     // Drops close together are one.
                     match out.last_mut() {
@@ -175,7 +208,96 @@ fn report(live: &Live) -> Report {
         gpu_temp_max: max(|x| x.gpu_temp).map(f32::round),
         hot_seconds: s.iter().filter(|x| x.hot).count() as u32,
         drops: d,
+        stutters: s.iter().filter(|x| x.fps.zip(x.worst_ms).is_some_and(|(f, w)| f >= 20.0 && w >= 50.0 && w >= 3.0 * 1000.0 / f)).count() as u32,
+        core_bound_pct: share(s, |x| x.core_max.is_some_and(|c| c >= 95.0) && x.gpu.is_none_or(|g| g < 80.0)),
+        gpu_bound_pct: share(s, |x| x.gpu.is_some_and(|g| g >= 97.0)),
     }
+}
+
+/// The share of seconds (%) where `f` holds.
+fn share(s: &[Second], f: impl Fn(&Second) -> bool) -> u32 {
+    if s.is_empty() { 0 } else { (s.iter().filter(|x| f(x)).count() * 100 / s.len()) as u32 }
+}
+
+/// Why the frame rate of a session jumps, as a page: the main reason with its numbers, then the drops.
+pub fn explain(r: &Report, uk: bool) -> String {
+    let t = |a: String, b: String| if uk { a } else { b };
+    let game = r.name.trim_end_matches(".exe");
+    let mut causes: Vec<(&str, u32)> = Vec::new();
+    for d in &r.drops {
+        match causes.iter_mut().find(|(c, _)| *c == d.cause) {
+            Some(x) => x.1 += d.seconds,
+            None => causes.push((&d.cause, d.seconds)),
+        }
+    }
+    causes.sort_by(|a, b| b.1.cmp(&a.1));
+    let main = causes.first().map(|c| c.0).unwrap_or(if r.core_bound_pct >= 20 { "core" } else if r.gpu_bound_pct >= 30 { "gpu" } else { "" });
+    let why = match (main, uk) {
+        ("core", true) => format!("гра впирається в **одне ядро процесора** (воно на межі {}% часу), а відеокарта в цей час чекає — тому її навантаження низьке.", r.core_bound_pct),
+        ("core", false) => format!("the game rests on **one processor core** (at its limit {}% of the time) while the graphics card waits — which is why the card's load is low.", r.core_bound_pct),
+        ("gpu", true) => format!("**відеокарта на межі** ({}% часу): налаштування графіки зависокі для неї.", r.gpu_bound_pct),
+        ("gpu", false) => format!("**the graphics card is at its limit** ({}% of the time): the graphics settings are too high for it.", r.gpu_bound_pct),
+        ("vram", true) => "**закінчується відеопам'ять**: текстури підвантажуються з оперативної пам'яті.".into(),
+        ("vram", false) => "**video memory runs out**: textures are fetched from the PC's memory.".into(),
+        ("memory", true) => "**закінчується оперативна пам'ять**: Windows скидає частину на диск.".into(),
+        ("memory", false) => "**the PC's memory runs out**: Windows moves part of it to the disk.".into(),
+        ("heat", true) => "**процесор гальмує від нагріву**.".into(),
+        ("heat", false) => "**the processor slows itself from heat**.".into(),
+        ("background", true) => format!("**інша програма** забирає процесор ({}).", r.drops.iter().find_map(|d| d.who.clone()).unwrap_or_default()),
+        ("background", false) => format!("**another program** takes the processor ({}).", r.drops.iter().find_map(|d| d.who.clone()).unwrap_or_default()),
+        ("cpu", true) => "**увесь процесор завантажений** повністю.".into(),
+        ("cpu", false) => "**the whole processor** is fully loaded.".into(),
+        (_, true) => "явної причини в замірах немає.".into(),
+        (_, false) => "the measurements show no clear reason.".into(),
+    };
+    let fix = match (main, uk) {
+        ("core", true) => "Зменш навантаження на процесор у грі: дальність прорисовки, кількість об'єктів/юнітів, обмеж FPS трохи нижче звичайного; закрий фонові програми. Налаштування графіки відеокарти тут майже не допоможуть.",
+        ("core", false) => "Lighten the processor's work in the game: view distance, number of objects or units, cap FPS a little below its usual; close background programs. The card's graphics settings will barely help here.",
+        ("gpu", true) => "Знизь роздільну здатність рендеру, тіні, згладжування або увімкни DLSS/FSR.",
+        ("gpu", false) => "Lower the render resolution, shadows, anti-aliasing, or turn on DLSS/FSR.",
+        ("vram", true) => "Знизь якість текстур на один рівень.",
+        ("vram", false) => "Lower texture quality by one step.",
+        ("memory", true) => "Закрий браузер та інші важкі програми під час гри.",
+        ("memory", false) => "Close the browser and other heavy programs while playing.",
+        ("heat", true) => "Почисть систему охолодження й став ноутбук на тверду поверхню.",
+        ("heat", false) => "Clean the cooling and put the laptop on a hard surface.",
+        ("background", true) | ("cpu", true) => "Закрий програми, що працюють у фоні, на час гри.",
+        ("background", false) | ("cpu", false) => "Close programs running in the background while playing.",
+        (_, true) => "Зіграй ще раз з DelphEye від адміністратора — тоді FPS міряється точніше.",
+        (_, false) => "Play again with DelphEye as administrator — FPS is measured more precisely then.",
+    };
+    let mut out = t(format!("## FPS у {game}
+**Головне:** {why}
+
+| | |
+|---|--:|
+| Середній FPS | **{}** |
+| 1% найгірших | **{}** |
+| Процесор / відеокарта | **{}% / {}%** |
+| Різкі смикання | **{}** |", r.fps_avg.map(|x| x.to_string()).unwrap_or("—".into()), r.fps_low.map(|x| x.to_string()).unwrap_or("—".into()), r.cpu_avg, r.gpu_avg.map(|x| x.to_string()).unwrap_or("—".into()), r.stutters), format!("## FPS in {game}
+**The main thing:** {why}
+
+| | |
+|---|--:|
+| Average FPS | **{}** |
+| 1% lows | **{}** |
+| Processor / card | **{}% / {}%** |
+| Sharp hitches | **{}** |", r.fps_avg.map(|x| x.to_string()).unwrap_or("—".into()), r.fps_low.map(|x| x.to_string()).unwrap_or("—".into()), r.cpu_avg, r.gpu_avg.map(|x| x.to_string()).unwrap_or("—".into()), r.stutters));
+    if r.stutters > 10 && main != "core" {
+        out += &t("
+
+> Смикання без падіння середнього FPS — це підвантаження шейдерів чи текстур. Часто минає після перших хвилин гри або після повторного запуску.".into(), "
+
+> Hitches without a lower average are shaders or textures being loaded. They often pass after the first minutes or the next launch.".into());
+    }
+    out += &t(format!("
+
+### Що зробити
+{fix}"), format!("
+
+### What to do
+{fix}"));
+    out
 }
 
 fn path(app: &AppHandle) -> Option<std::path::PathBuf> {
@@ -242,13 +364,22 @@ fn tick(app: &AppHandle) {
         let gpu_temp = frame.as_ref().and_then(|f| f.gpu_temp()).filter(|x| *x > 0.0 && *x < 130.0).map(|x| x as f32);
         let gpu = frame.as_ref().and_then(|f| f.sensors().filter(|(h, s)| h.kind.starts_with("Gpu") && s.kind == "Load" && (s.name == "GPU Core" || s.name == "D3D 3D")).map(|(_, s)| s.value).max_by(f64::total_cmp)).map(|x| x as f32);
         let hot = frame.as_ref().and_then(|f| f.throttle.as_ref()).is_some_and(|th| matches!(th.state, crate::monitor::throttle::State::Thermal));
+        // The busiest core, video memory in use, the PC's memory in use.
+        let core_max = frame.as_ref().and_then(|f| f.sensors().filter(|(h, s)| h.kind == "Cpu" && s.kind == "Load" && s.name.starts_with("CPU Core")).map(|(_, s)| s.value).max_by(f64::total_cmp)).map(|x| x as f32);
+        let vram = frame.as_ref().and_then(|f| {
+            let used = f.sensors().find(|(h, s)| h.kind.starts_with("Gpu") && s.kind == "SmallData" && (s.name == "GPU Memory Used" || s.name == "D3D Dedicated Memory Used")).map(|(_, s)| s.value);
+            let total = f.sensors().find(|(h, s)| h.kind.starts_with("Gpu") && s.kind == "SmallData" && (s.name == "GPU Memory Total" || s.name == "D3D Dedicated Memory Total")).map(|(_, s)| s.value);
+            used.zip(total).filter(|(_, t)| *t > 0.0).map(|(u, t)| (u / t * 100.0) as f32)
+        });
+        let mem = crate::monitor::slowdown::memory_load().map(|m| m as f32);
+        let worst_ms = fps.as_ref().filter(|f| f.worst_ms > 0.0).map(|f| f.worst_ms as f32);
         let (cpu, other) = crate::processes::peek(|s| {
             let cpu: f32 = s.iter().map(|x| x.cpu).sum();
             let other = s.iter().filter(|x| x.pid != pid && x.name != live.name).max_by(|a, b| a.cpu.total_cmp(&b.cpu)).map(|x| (x.name.clone(), x.cpu));
             (cpu.min(100.0), other)
         });
         if live.secs.len() < MAX_SAMPLES {
-            live.secs.push(Second { t, fps: fps.filter(|f| f.fps >= 1.0).map(|f| f.fps as f32), cpu, gpu, cpu_temp, gpu_temp, hot, other });
+            live.secs.push(Second { t, fps: fps.filter(|f| f.fps >= 1.0).map(|f| f.fps as f32), cpu, gpu, cpu_temp, gpu_temp, hot, other, core_max, vram, mem, worst_ms });
         }
     } else if slot.as_ref().is_some_and(|l| t - l.last_front > AWAY) {
         if let Some(old) = slot.take() {
@@ -289,8 +420,27 @@ pub fn games_sessions(app: AppHandle, limit: Option<usize>) -> Vec<Report> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_game_on_one_core_is_told() {
+        // A steady 130 FPS, then the main core at its limit, the card at 31% and FPS at 50 for ten seconds.
+        let mut v: Vec<Second> = (0..40).map(|t| sec(t, 130.0)).collect();
+        for t in 40..50 {
+            let mut x = sec(t, 50.0);
+            x.core_max = Some(100.0);
+            x.gpu = Some(31.0);
+            x.cpu = 28.0;
+            v.push(x);
+        }
+        let d = drops(&v);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].cause, "core", "{d:?}");
+        let r = Report { name: "League of Legends.exe".into(), start: 0, end: 60, minutes: 1, fps_avg: Some(110.0), fps_low: Some(50.0), cpu_avg: 30.0, gpu_avg: Some(40.0), cpu_temp_max: None, gpu_temp_max: None, hot_seconds: 0, drops: d, stutters: 0, core_bound_pct: 20, gpu_bound_pct: 0 };
+        let md = explain(&r, true);
+        assert!(md.contains("одне ядро") && md.contains("League of Legends"), "{md}");
+    }
+
     fn sec(t: i64, fps: f32) -> Second {
-        Second { t, fps: Some(fps), cpu: 40.0, gpu: Some(90.0), cpu_temp: Some(70.0), gpu_temp: Some(65.0), hot: false, other: Some(("discord.exe".into(), 1.0)) }
+        Second { t, fps: Some(fps), cpu: 40.0, gpu: Some(90.0), cpu_temp: Some(70.0), gpu_temp: Some(65.0), hot: false, other: Some(("discord.exe".into(), 1.0)), core_max: Some(60.0), vram: Some(50.0), mem: Some(60.0), worst_ms: Some(20.0) }
     }
 
     #[test]

@@ -1,8 +1,8 @@
 /** The texts of "phone", in every language DelphEye speaks. */
 export const uk = {
   phone: {
-    introTitle: "Телефон як датчик",
-    introText: "Застосунок DelphEye Companion на Android передає на комп'ютер те, чого ноутбук не має: компас, кроки й сигнали Wi-Fi з того місця, де ти стоїш. З ним DelphEye показує живий компас до роутера й робить заміри мапи квартири з телефона. Зв'язок — лише в домашній мережі, без інтернету й хмари.",
+    introTitle: "Твій дім — у телефоні",
+    introText: "Під'єднай Android-телефон, і він покаже стан цього ПК і всього дому, надішле сповіщення про чужий пристрій чи атаку, дасть спитати Око звідусіль у домі, а цей ПК зможе знайти телефон, якщо він загубився. Зв'язок — лише в домашній мережі й зашифрований, без інтернету й хмари. Займе хвилину: натисни кнопку й наведи камеру телефона на QR-код.",
     start: "Під'єднати телефон",
     stop: "Відключити телефон",
     error: "Не вдалося відкрити під'єднання: {{error}}",
@@ -45,8 +45,8 @@ export const uk = {
 
 export const en: typeof uk = {
   phone: {
-    introTitle: "The phone as a sensor",
-    introText: "The DelphEye Companion app on Android sends the computer what a laptop lacks: a compass, steps and the Wi-Fi heard where you stand. With it DelphEye shows a live compass to the router and takes home-map measurements from the phone. The link stays on the home network — no internet, no cloud.",
+    introTitle: "Your home on your phone",
+    introText: "Connect an Android phone and it shows this PC and the whole home, alerts you about a stranger's device or an attack, lets you ask the Eye from anywhere in the home, and this PC can find the phone if it is lost. The link stays on the home network and is encrypted — no internet, no cloud. It takes a minute: press the button and point the phone's camera at the QR code.",
     start: "Connect a phone",
     stop: "Disconnect the phone",
     error: "Could not open the link: {{error}}",

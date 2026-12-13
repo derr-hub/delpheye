@@ -9,6 +9,8 @@ mod backup;
 mod certs;
 pub mod canary;
 mod deep;
+pub mod drivers;
+pub mod rollback;
 mod exposure;
 pub mod etw;
 pub mod extensions;
@@ -93,6 +95,11 @@ fn scan(windows: &Path, elevated: bool) -> ScanReport {
     findings.extend(persistence::run_commands());
     findings.extend(persistence::startup_scripts());
     findings.extend(persistence::browser_policies());
+    // Vulnerable drivers (1.1): installed or loaded ones of the known list.
+    findings.extend(drivers::found().into_iter().map(|d| {
+        let severity = if d.loaded || d.starts { finding::Severity::High } else { finding::Severity::Medium };
+        Finding::new("persistence", "vulnerable-driver", severity, d.file.clone(), format!("{} — {}", d.owner, d.allows), d.path.clone())
+    }));
     // The deeper look (security/deep.rs): footholds and redirections the lists above do not reach.
     findings.extend(deep::odd_run_lists());
     findings.extend(deep::boot_execute());

@@ -405,6 +405,11 @@ pub fn start(app: &AppHandle) {
     let r = unsafe { PowerRegisterSuspendResumeNotification(DEVICE_NOTIFY_CALLBACK, windows::Win32::Foundation::HANDLE(params as *mut _), &mut handle) };
     crate::errlog::write("home", &format!("sleep and wake notices: {}", r.0 == 0));
     crate::scheduler::add("home.members", Duration::from_secs(3), Duration::from_secs(15), false, read_members);
+    // The Eye's report "while you were away": looked at soon after start and every few minutes (a wake from
+    // sleep is caught at the next turn), made only when it is due.
+    // A daily snapshot of the files while the ransomware shield is on (with administrator rights).
+    crate::scheduler::add("rollback.daily", Duration::from_secs(600), Duration::from_secs(3600), true, crate::security::rollback::daily);
+    crate::scheduler::add("eye.report", Duration::from_secs(90), Duration::from_secs(300), false, crate::eye::report::maybe);
     // A member just started: tell the centre it is awake.
     let app = app.clone();
     std::thread::spawn(move || {
