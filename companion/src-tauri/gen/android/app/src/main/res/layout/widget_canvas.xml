@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A 2.0 widget: one drawn picture, with up to four buttons laid over its foot. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <ImageView
+        android:id="@+id/w_img"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="@null" />
+    <LinearLayout
+        android:id="@+id/w_actions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="horizontal"
+        android:padding="8dp"
+        android:visibility="gone">
+        <TextView android:id="@+id/w_a0" style="@style/WidgetBtn" />
+        <TextView android:id="@+id/w_a1" style="@style/WidgetBtn" />
+        <TextView android:id="@+id/w_a2" style="@style/WidgetBtn" />
+        <TextView android:id="@+id/w_a3" style="@style/WidgetBtn" />
+    </LinearLayout>
+</FrameLayout>

@@ -69,7 +69,10 @@ const power = (): Record<Power, { label: string; ask: string; yes: string; done:
  * protection, refreshed every two seconds; a few actions behind a confirmation; DelphEye's alerts as phone
  * notifications. Only on the home network, only with the pairing.
  */
-export function Panel({ node }: { node: Node }) {
+export type PanelPart = "state" | "protect" | "busy" | "procs" | "remote" | "alerts";
+
+export function Panel({ node, only }: { node: Node; only?: PanelPart }) {
+  const show = (k: PanelPart) => !only || only === k;
   const hubState = useHub();
   const live = hubState.live[node.id];
   const [fast, setFast] = useState<Status | null>(null);
@@ -117,6 +120,7 @@ export function Panel({ node }: { node: Node }) {
     }
   };
 
+  const [pausing, setPausing] = useState(false);
   const pause = async (name: string, how: "hour" | "resume") => {
     setBusy(true);
     try {
@@ -138,7 +142,7 @@ export function Panel({ node }: { node: Node }) {
   const shown = allAlerts ? groups : groups.slice(0, 5);
   return (
     <>
-      <section className="card">
+      {show("state") && <section className="card">
         <h2>{s.name || L("Комп'ютер", "Computer")}</h2>
         <p className="muted small">
           {lost ? L("Зв'язок перервався, показую останнє відоме.", "Lost touch; showing the last known.") : s.on ? `${L("Увімкнений", "On since")} ${clock(s.on)} · ${span(s.uptime)}` : `${L("Працює", "Running")} ${span(s.uptime)}`}
@@ -165,11 +169,11 @@ export function Panel({ node }: { node: Node }) {
             <span>{L("процесор, °C", "CPU, °C")}</span>
           </div>
           <div className={`tile ${tone(s.gpu, 90, 99)}`}>
-            <b>{s.gpu === null ? "—" : `${s.gpu}%`}</b>
+            <b>{s.gpu == null ? "—" : `${s.gpu}%`}</b>
             <span>{L("відеокарта", "GPU")}</span>
           </div>
           <div className={`tile ${tone(s.gpuTemp, 82, 90)}`}>
-            <b>{s.gpuTemp ?? "—"}°</b>
+            <b>{s.gpuTemp == null ? "—" : `${s.gpuTemp}°`}</b>
             <span>{L("відеокарта, °C", "GPU, °C")}</span>
           </div>
           <div className={`tile ${tone(s.ram, 85, 95)}`}>
@@ -201,9 +205,9 @@ export function Panel({ node }: { node: Node }) {
           )}
         </div>
         {s.fps === null && s.game && <p className="muted small">{L("FPS видно, коли DelphEye на комп'ютері запущений з правами адміністратора і гра попереду.", "FPS shows when DelphEye runs with administrator rights on the computer and the game is in front.")}</p>}
-      </section>
+      </section>}
 
-      {p && (
+      {p && show("protect") && (
         <section className="card">
           <h2>{L("Захист", "Protection")}</h2>
           {p.hit ? (
@@ -219,9 +223,9 @@ export function Panel({ node }: { node: Node }) {
             <p className="state ok">{L("Усе працює: автоматичний захист, щит від шифрувальників, нагляд за USB, мережею, закріпленням і скриптами.", "All working: automatic protection, the ransomware shield, USB, network, persistence and script watch.")}</p>
           )}
           {/* A pause, not an off: it ends by itself (the admin's; the PC checks it too). */}
-          {can.control(hubState.role) && (
+          {can.control(hubState.role) && (p.paused?.length || pausing) ? (
             <div className="chips">
-              {Object.keys(offNames()).filter((n) => !p.off.includes(n)).map((n) => {
+              {Object.keys(offNames()).filter((n) => !p.off.includes(n) && (pausing || p.paused?.some((x) => x.name === n))).map((n) => {
                 const on = p.paused?.some((x) => x.name === n);
                 return (
                   <button key={n} className="chip" disabled={busy} onClick={() => pause(n, on ? "resume" : "hour")}>
@@ -230,11 +234,15 @@ export function Panel({ node }: { node: Node }) {
                 );
               })}
             </div>
-          )}
+          ) : can.control(hubState.role) ? (
+            <button className="chip" onClick={() => setPausing(true)}>
+              {L("Поставити захист на паузу…", "Pause protection…")}
+            </button>
+          ) : null}
         </section>
       )}
 
-      {s.busy && (
+      {s.busy && show("busy") && (
         <section className="card">
           <h2>{L("Зараз навантажує", "Loading it now")}</h2>
           {busyNow.length ? (
@@ -253,10 +261,10 @@ export function Panel({ node }: { node: Node }) {
         </section>
       )}
 
-      {can.control(hubState.role) && <Procs node={node} />}
+      {can.control(hubState.role) && show("procs") && <Procs node={node} />}
 
       {/* Controlling the PC (power, game mode) is the admin's (the PC checks it too). */}
-      {s.gameModeAllowed !== undefined && can.control(hubState.role) && (
+      {s.gameModeAllowed !== undefined && can.control(hubState.role) && show("remote") && (
         <section className="card">
           <h2>{L("Керування", "Control")}</h2>
           <button className={`switch ${s.gameModeAllowed ? "on" : ""}`} disabled={busy} onClick={() => act("gamemode", !s.gameModeAllowed)}>
@@ -298,7 +306,7 @@ export function Panel({ node }: { node: Node }) {
         </section>
       )}
 
-      <section className="card">
+      {show("alerts") && <section className="card">
         <h2>{L("Тривоги", "Alarms")}</h2>
         {!groups.length ? (
           <p className="muted">{L("Тихо: жодних тривог.", "Quiet: no alarms.")}</p>
@@ -319,7 +327,7 @@ export function Panel({ node }: { node: Node }) {
           </button>
         )}
         <p className="muted small">{L("Нові тривоги приходять сповіщенням, поки застосунок відкритий або згорнутий нещодавно — без сервера, лише вдома.", "New alarms arrive as notifications while the app is open or recently minimised — no server, only at home.")}</p>
-      </section>
+      </section>}
     </>
   );
 }

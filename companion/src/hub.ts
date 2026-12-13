@@ -27,6 +27,8 @@ export interface Alert {
   quiet?: boolean;
   /** A message from the Eye (a found cause, a report): Markdown, into the Eye's conversation. */
   eye?: boolean;
+  /** The Eye asks, with answers to tap (2.0). */
+  choices?: { label: string; route?: string; body?: Record<string, unknown>; ask?: string }[] | null;
   /** A message: who wrote it, and to whom. */
   from?: string | null;
   to?: string | null;
@@ -179,7 +181,7 @@ function ingest(n: Node, list: Alert[]) {
     if (a.kind === "message") {
       const from = a.from ?? "";
       const chat = a.eye ? "eye" : from && from !== pcName && state.phones.includes(from) ? `phone:${from}` : `${n.kind === "linux" ? "server" : "pc"}:${n.id}`;
-      addMsgs(chat, [{ id, at: a.at, who: "them", text: bodyOf(a) }]);
+      addMsgs(chat, [{ id, at: a.at, who: "them", text: bodyOf(a), choices: a.choices ?? undefined }]);
     } else {
       events.push({ id, at: a.at, who: "event", title: titleOf(a), text: bodyOf(a), level: a.level });
     }
@@ -299,6 +301,8 @@ export interface Group {
   /** Off the router's Wi-Fi now; a daily pause ("22:00"–"07:00"). */
   wifiOff?: boolean;
   pause?: { from: string; to: string } | null;
+  /** Off the Wi-Fi until then (Unix seconds): a pause for a while from the phone. */
+  offUntil?: number | null;
 }
 
 /** Saves the home's groups on the main PC (the centre): every phone of the family sees the same. */
@@ -453,6 +457,8 @@ export async function refresh(n: Node) {
       const status = await call<Record<string, any>>({ ...n, host }, "/status", {}, host === n.host ? 4000 : 2500);
       patch(n.id, { status, at: Date.now(), lost: false, forgotten: false });
       catchUp(n, status);
+      // Kept for when it sleeps: where to send the "wake up" packet.
+      if (Array.isArray(status.wake) && status.wake.length) localStorage.setItem(`companion.wake.${n.id}`, JSON.stringify(status.wake));
       misses[n.id] = 0;
       due[n.id] = Date.now() + 15_000;
       // Where it answered, and every address it has now; the name it gives itself now.
@@ -671,6 +677,7 @@ export async function refreshPresence() {
 
 /** The picture for the home-screen widgets, while the app is open and sees the home. */
 let widgetAt = 0;
+const cpuHist: Record<string, number[]> = {};
 function pushWidget() {
   if (Date.now() - widgetAt < 20_000) return;
   widgetAt = Date.now();
@@ -679,14 +686,25 @@ function pushWidget() {
     const l = state.live[n.id];
     const st = l?.status;
     const power = st?.power as string | undefined;
-    return { name: n.name, kind: n.kind, state: !l ? "lost" : !l.lost ? "active" : power === "asleep" ? "asleep" : power === "off" ? "off" : "lost", cpu: st?.cpu ?? 0, ram: st?.ram ?? 0, ...(st?.cpuTemp ? { temp: st.cpuTemp } : {}) };
+    if (typeof st?.cpu === "number" && l && !l.lost) {
+      const h = (cpuHist[n.id] ??= []);
+      h.push(Math.round(st.cpu));
+      if (h.length > 30) h.shift();
+    }
+    return { id: n.id, name: n.name, kind: n.kind, state: !l ? "lost" : !l.lost ? "active" : power === "asleep" ? "asleep" : power === "off" ? "off" : "lost", cpu: st?.cpu ?? 0, ram: st?.ram ?? 0, ...(st?.cpuTemp ? { temp: st.cpuTemp } : {}), ...(st?.game?.name ? { game: st.game.name, fps: st.fps ?? null } : {}), hist: cpuHist[n.id] ?? [], wake: wakeOf(n.id) };
   });
   const alerts = [...Object.entries(state.live).flatMap(([id, l]) => l.alerts.map((a) => ({ a, node: state.nodes.find((n) => n.id === id)?.name ?? "" }))), ...state.homeAlerts.map((a) => ({ a, node: L("Дім", "Home") }))]
     .filter(({ a }) => !a.quiet && a.kind !== "message")
     .sort((x, y) => y.a.at - x.a.at)
     .slice(0, 3)
     .map(({ a, node }) => ({ title: titleOf(a), node, at: a.at, level: a.level }));
-  const picture = { at: Date.now(), level: v.level, online: devices.filter((d) => d.state === "active").length, devices, alerts };
+  // For the network, child and remote widgets (2.0): the home's newest unsorted device, the child's group, who I am.
+  const all = state.home?.devices ?? [];
+  const unsortedNow = all.filter((d) => !d.trust && !d.thisPc && d.online).sort((a, b) => b.firstSeen - a.firstSeen);
+  const kid = (state.home?.groups ?? []).find((g) => /дит|kid|child|діт|син|доч/i.test(g.name));
+  const home = { online: all.filter((d) => d.online).length, strangers: all.filter((d) => d.trust === "stranger" && d.online).length, fresh: unsortedNow.slice(0, 1).map((d) => ({ mac: d.mac, name: d.name || d.maker || d.ip, ip: d.ip })), unsorted: unsortedNow.length };
+  const child = kid ? { id: kid.id, name: kid.name, off: !!kid.wifiOff, until: kid.offUntil ?? null, devices: kid.macs.length } : null;
+  const picture = { at: Date.now(), level: v.level, online: devices.filter((d) => d.state === "active").length, devices, alerts, home, child, role: state.role, main: mainPc(state)?.id ?? null, uk: L("1", "") === "1" };
   invoke("widget", { picture }).catch(() => {});
 }
 
@@ -774,3 +792,21 @@ async function checkUpdate() {
 
 /** Downloads the new version from the PC; Android then asks to install it over this one. */
 export const installUpdate = (url: string) => invoke("open_update", { url });
+
+/** The PC's cards to wake it with (what it said while awake). */
+export const wakeOf = (id: string): { mac: string; ip: string; kind: string }[] => {
+  try {
+    return JSON.parse(localStorage.getItem(`companion.wake.${id}`) ?? "[]");
+  } catch {
+    return [];
+  }
+};
+
+/** Wake-on-LAN: the magic packet to every card the PC told about. */
+export async function wakeUp(id: string): Promise<boolean> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const cards = wakeOf(id);
+  if (!cards.length) return false;
+  for (const c of cards) await invoke("wake", { mac: c.mac, ip: c.ip });
+  return true;
+}

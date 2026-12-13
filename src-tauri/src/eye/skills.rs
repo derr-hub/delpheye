@@ -52,6 +52,7 @@ pub const TITLES: &[(&str, &str, &str)] = &[
     ("rollback", "Повернення файлів", "Files back"),
     ("extensions", "Розширення браузерів", "Browser extensions"),
     ("enable_dumps", "Дампи збоїв", "Crash dumps"),
+    ("close_app", "Закрити програму", "Close a program"),
     ("repair_settings", "Ремонт налаштувань", "Settings repair"),
     ("send_bug_report", "Звіт про помилку", "Bug report"),
     ("explorer", "Провідник", "Explorer"),
@@ -460,6 +461,32 @@ pub const ALL: &[Skill] = &[
         run: |c, a| Ok(super::doctor::plan("enable_dumps", a, c.t("Увімкнути збереження дампів збоїв", "Turn on crash dumps"), vec![c.t("Windows зберігатиме малий дамп при синьому екрані (кілька сотень КБ).", "Windows will keep a small dump on a blue screen (a few hundred KB)."), c.t("І до 5 малих дампів збоїв програм.", "And up to 5 small dumps of program crashes."), c.t("Тоді наступного разу Око назве точний драйвер чи модуль.", "Next time the Eye can name the exact driver or module.")], None)),
     },
     Skill {
+        name: "close_app",
+        about: "Propose closing a running program by name (its windows get \"close\", as if the person closed them; it may still ask to save). name = the program's name, e.g. chrome or steam.",
+        words: &["закрий", "заверши", "вимкни програм", "close app", "close the", "kill"],
+        params: r#"{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}"#,
+        risk: Risk::Confirm,
+        roles: ADMIN,
+        run: |c, a| {
+            let name = a["name"].as_str().map(str::to_string).unwrap_or_else(|| app_in(a["q"].as_str().unwrap_or_default()));
+            let want = name.trim().trim_end_matches(".exe").to_lowercase();
+            if want.chars().count() < 3 {
+                return Err(c.t("Скажи, яку саме програму закрити — наприклад «закрий steam».", "Say which program to close — for example “close steam”."));
+            }
+            let Ok(mut sys) = sysinfo::System::new() else { return Err("processes".into()) };
+            sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing());
+            let mut found: Vec<(u32, String)> = sys.processes().iter().map(|(pid, p)| (pid.as_u32(), p.name().to_string_lossy().to_string())).filter(|(_, n)| n.to_lowercase().trim_end_matches(".exe").contains(&want)).collect();
+            found.sort_by(|a, b| a.1.cmp(&b.1));
+            if found.is_empty() {
+                return Err(c.t(&format!("Програму «{name}» зараз не запущено."), &format!("“{name}” is not running now.")));
+            }
+            let mut names: Vec<String> = found.iter().map(|(_, n)| n.clone()).collect();
+            names.dedup();
+            let pids: Vec<u32> = found.iter().map(|(p, _)| *p).collect();
+            Ok(super::doctor::plan("close_app", &json!({ "pids": pids, "name": name }), c.t(&format!("Закрити {}", names.join(", ")), &format!("Close {}", names.join(", "))), vec![c.t(&format!("Процесів: {}. Вікна отримають «закрити» — програма ще може спитати про збереження.", pids.len()), &format!("Processes: {}. Their windows get “close” — the program may still ask to save.", pids.len()))], None))
+        },
+    },
+    Skill {
         name: "repair_settings",
         about: "Propose resetting DelphEye's settings that hold invalid values to their defaults.",
         words: &["полагод налаштуван", "repair settings"],
@@ -557,3 +584,24 @@ pub const ALL: &[Skill] = &[
         run: |_, a| Ok(json!({ "kind": "act-plan", "action": arg(a, "action"), "args": a["args"].clone() })),
     },
 ];
+
+/// The program named in "закрий steam" / "close the chrome": the words after the verb.
+fn app_in(q: &str) -> String {
+    let l = q.to_lowercase();
+    for verb in ["закрий програму", "закрий", "заверши", "close the", "close", "kill"] {
+        if let Some(i) = l.find(verb) {
+            return l[i + verb.len()..].trim().trim_matches(|c: char| !c.is_alphanumeric()).split_whitespace().next().unwrap_or_default().trim_matches(|c: char| !c.is_alphanumeric() && c != '.').to_string();
+        }
+    }
+    String::new()
+}
+
+#[cfg(test)]
+mod app_in_tests {
+    #[test]
+    fn names_the_program() {
+        assert_eq!(super::app_in("Закрий Steam, будь ласка"), "steam");
+        assert_eq!(super::app_in("close the chrome"), "chrome");
+        assert_eq!(super::app_in("що там"), "");
+    }
+}

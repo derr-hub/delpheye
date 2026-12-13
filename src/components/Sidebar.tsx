@@ -40,6 +40,7 @@ export const ICONS: Record<Page, ComponentType<IconProps>> = {
   lab: EyeIcons.lab,
   report: EyeIcons.journal,
   care: EyeIcons.cleanup,
+  widgets: EyeIcons.widgets,
 };
 
 /** The computer's own name, as Windows calls it: the group of everything about this PC carries it. */
@@ -55,7 +56,9 @@ function Item({ page, active, wave, onChange }: { page: Page; active: boolean; w
   const pinned = useNav((s) => s.pins.includes(page));
   const fresh = unread(useWatcher((s) => s.alerts));
   const Icon = ICONS[page];
-  const name = t(`nav.${page}`);
+  const simple = useMode((s) => s.mode === "simple");
+  // In Simple, a section is named by the question it answers ("Speed", not "Monitoring").
+  const name = simple ? t(`nav.simple.${page}`, { defaultValue: t(`nav.${page}`) }) : t(`nav.${page}`);
   return (
     <li className="group/item relative shrink-0" data-wave={wave}>
       <button

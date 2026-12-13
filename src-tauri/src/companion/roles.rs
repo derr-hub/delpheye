@@ -21,13 +21,13 @@ pub const ROLES: &[&str] = &["admin", "family", "child", "guest"];
 /// Whether `role` may ask `route` of this PC.
 pub fn allowed(role: &str, route: &str) -> bool {
     // Everyone paired may see that the home is there and talk.
-    const ALL: &[&str] = &["/status", "/alerts", "/phones", "/message/send", "/ask", "/presence", "/presence/set", "/events", "/members", "/whoami", "/frame"];
+    const ALL: &[&str] = &["/status", "/alerts", "/phones", "/message/send", "/ask", "/speak", "/look", "/presence", "/presence/set", "/events", "/members", "/whoami", "/frame"];
     // The family also sees the home's network and groups.
-    const FAMILY: &[&str] = &["/home", "/home/groups:read"];
+    const FAMILY: &[&str] = &["/home", "/home/groups:read", "/stories", "/games"];
     match role {
         "admin" => true,
         "family" => ALL.contains(&route) || FAMILY.contains(&route),
-        "child" => matches!(route, "/phones" | "/message/send" | "/ask" | "/presence" | "/presence/set" | "/whoami"),
+        "child" => matches!(route, "/phones" | "/message/send" | "/ask" | "/speak" | "/presence" | "/presence/set" | "/whoami"),
         "guest" => matches!(route, "/presence/set" | "/whoami"),
         _ => false,
     }

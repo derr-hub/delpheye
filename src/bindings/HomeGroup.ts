@@ -17,4 +17,8 @@ wifiOff: boolean,
 /**
  * Off the Wi-Fi every day between these times ("22:00", "07:00"); None: no schedule.
  */
-pause: HomePause | null, };
+pause: HomePause | null, 
+/**
+ * Off the Wi-Fi until then (Unix seconds): a pause "for an hour" from the phone, ending by itself.
+ */
+offUntil: number | null, };

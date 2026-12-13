@@ -287,6 +287,36 @@ pub fn block_macs(macs: &[String], block: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// The router's guest Wi-Fi networks that are on, with their passwords (for a QR on the admin's phone).
+/// Errors as `block_macs`; an ASUS router only.
+pub fn guest_wifi() -> Result<Vec<serde_json::Value>, String> {
+    let host = host().ok_or("unreachable")?;
+    let (vendor, _) = vendor_at(&host);
+    if vendor != "asus" {
+        return Err("unsupported".into());
+    }
+    let (user, password) = vault::load(&host).ok_or("no-saved")?;
+    let token = asus::login(&host, &user, &password).map_err(|e| match e {
+        asus::LoginError::Wrong => "wrong".to_string(),
+        _ => "unreachable".to_string(),
+    })?;
+    let slots: Vec<(u32, u32)> = (0..3).flat_map(|u| (1..4).map(move |s| (u, s))).collect();
+    let keys: String = slots.iter().flat_map(|(u, s)| ["ssid", "wpa_psk", "bss_enabled", "auth_mode_x"].map(|k| format!("nvram_get(wl{u}.{s}_{k})"))).collect::<Vec<_>>().join(";");
+    let nv = asus::hook(&host, &token, &keys)?;
+    let get = |k: String| nv[k.as_str()].as_str().unwrap_or_default().to_string();
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    for (u, s) in slots {
+        let ssid = get(format!("wl{u}.{s}_ssid"));
+        if get(format!("wl{u}.{s}_bss_enabled")) != "1" || ssid.is_empty() || out.iter().any(|g| g["ssid"] == ssid.as_str()) {
+            continue;
+        }
+        let open = get(format!("wl{u}.{s}_auth_mode_x")) == "open";
+        let band = ["2.4", "5", "5-2"][u as usize];
+        out.push(serde_json::json!({ "ssid": ssid, "password": if open { String::new() } else { get(format!("wl{u}.{s}_wpa_psk")) }, "band": band }));
+    }
+    Ok(out)
+}
+
 pub fn has_saved_login() -> bool {
     host().is_some_and(|h| vault::exists(&h))
 }

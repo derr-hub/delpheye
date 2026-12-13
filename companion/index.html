@@ -2,63 +2,149 @@
 <html lang="uk">
   <head>
     <meta charset="UTF-8" />
-    <meta name="theme-color" content="#101318" />
+    <meta name="theme-color" content="#06080c" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>DelphEye Companion</title>
     <!--
-      The launch: our icon draws itself while the app wakes — the eye's rim is traced, the iris opens, the pupil
-      settles, a glint lands, and the two arcs of the link to the home reach out. Plain HTML and CSS, so it shows
-      before any script; main.tsx fades it away once the drawing has finished.
+      The launch (2.0): the Eye wakes. In the dark a thin line of light opens into an eye; the fibres of its
+      iris grow out from the pupil while the pupil narrows to the light; a wave of light leaves it. Then the Eye
+      flies to its place in the header and the home's tiles rise one after another (main.tsx). Plain script on
+      a canvas, so it runs before the app's code has arrived.
     -->
     <style>
-      #launch { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #101318; transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+      #launch { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #06080c; transition: background-color 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
       html.light #launch { background: #f2f2f5; }
-      #launch.gone { opacity: 0; transform: scale(1.04); pointer-events: none; }
-      #launch svg { width: 46vmin; max-width: 240px; height: auto; overflow: visible; }
-      #launch .rim { stroke-dasharray: 1700; stroke-dashoffset: 1700; animation: draw 0.9s cubic-bezier(0.65, 0, 0.35, 1) 0.1s forwards; }
-      #launch .iris { transform-origin: 512px 530px; transform: scale(0); animation: open 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.7s forwards; }
-      #launch .pupil { transform-origin: 512px 530px; transform: scale(1.8); opacity: 0; animation: settle 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.95s forwards; }
-      #launch .glint { opacity: 0; transform-origin: 482px 496px; transform: scale(0.2); animation: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) 1.2s forwards; }
-      #launch .arc { stroke-dasharray: 400; stroke-dashoffset: 400; animation: draw 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-      #launch .arc.a1 { animation-delay: 1.25s; }
-      #launch .arc.a2 { animation-delay: 1.4s; }
-      #launch .glow { opacity: 0; animation: glow 1.2s ease-out 0.8s forwards; }
-      @keyframes draw { to { stroke-dashoffset: 0; } }
-      @keyframes open { to { transform: scale(1); } }
-      @keyframes settle { to { transform: scale(1); opacity: 1; } }
-      @keyframes pop { to { transform: scale(1); opacity: 0.92; } }
-      @keyframes glow { to { opacity: 1; } }
-      @media (prefers-reduced-motion: reduce) { #launch * { animation-duration: 0.01s !important; animation-delay: 0s !important; } }
+      #launch { clip-path: circle(150% at var(--x, 50%) var(--y, 50%)); transition: clip-path 0.72s cubic-bezier(0.7, 0, 0.25, 1), background-color 0.5s; }
+      #launch.leaving { clip-path: circle(0px at var(--x, 50%) var(--y, 50%)); pointer-events: none; }
+      #launch canvas { width: min(62vmin, 300px); height: min(62vmin, 300px); transition: transform 0.62s cubic-bezier(0.65, 0, 0.2, 1), opacity 0.3s ease 0.45s; will-change: transform; }
+      #launch .word { position: absolute; top: calc(50% + min(36vmin, 172px)); left: 0; right: 0; text-align: center; font: 600 15px/1 "Segoe UI Variable Display", "SF Pro Display", Roboto, system-ui, sans-serif; letter-spacing: 0.32em; color: #c9d6ea; opacity: 0; transform: translateY(8px); transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+      html.light #launch .word { color: #3a4152; }
+      #launch .word.on { opacity: 0.85; transform: none; }
+      #launch.leaving .word { opacity: 0; transition-duration: 0.2s; }
     </style>
     <script>
       // The launch screen in the chosen look before the app's own styles arrive.
       try {
         const t = localStorage.getItem("companion.theme") || "system";
         if (t === "light" || (t === "system" && matchMedia("(prefers-color-scheme: light)").matches)) document.documentElement.classList.add("light");
+        if (t === "oled") document.documentElement.classList.add("oled");
       } catch (e) {}
     </script>
   </head>
   <body>
     <div id="launch" aria-hidden="true">
-      <svg viewBox="200 160 620 600">
-        <defs>
-          <linearGradient id="l-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6CC2F8" /><stop offset="0.5" stop-color="#6FA6FB" /><stop offset="1" stop-color="#8A7CFF" /></linearGradient>
-          <radialGradient id="l-iris" cx="0.5" cy="0.5" r="0.5"><stop offset="0.38" stop-color="#2E6FB8" /><stop offset="0.7" stop-color="#4C8FE0" /><stop offset="0.92" stop-color="#6B78F0" /><stop offset="1" stop-color="#2A2F66" /></radialGradient>
-          <radialGradient id="l-glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#64B9F5" stop-opacity="0.32" /><stop offset="1" stop-color="#64B9F5" stop-opacity="0" /></radialGradient>
-        </defs>
-        <circle class="glow" cx="512" cy="530" r="330" fill="url(#l-glow)" />
-        <g class="iris">
-          <circle cx="512" cy="530" r="118" fill="url(#l-iris)" />
-          <circle cx="512" cy="530" r="116" fill="none" stroke="#1B2150" stroke-width="5" />
-          <circle cx="512" cy="530" r="59" fill="none" stroke="#9FD8FF" stroke-width="3" stroke-opacity="0.35" />
-        </g>
-        <circle class="pupil" cx="512" cy="530" r="50" fill="#070A10" />
-        <circle class="glint" cx="482" cy="496" r="22" fill="#FFFFFF" />
-        <path class="rim" d="M222 530s108-188 290-188 290 188 290 188-108 188-290 188-290-188-290-188Z" fill="none" stroke="url(#l-rim)" stroke-width="44" stroke-linejoin="round" />
-        <path class="arc a1" d="M624 262a150 150 0 0 1 84 84" fill="none" stroke="#8A7CFF" stroke-width="30" stroke-linecap="round" />
-        <path class="arc a2" d="M636 190a226 226 0 0 1 144 144" fill="none" stroke="#64B9F5" stroke-width="30" stroke-linecap="round" stroke-opacity="0.6" />
-      </svg>
+      <canvas id="launch-eye"></canvas>
+      <div class="word">DELPHEYE</div>
     </div>
+    <script>
+      (function () {
+        var cv = document.getElementById("launch-eye");
+        var word = document.querySelector("#launch .word");
+        if (!cv) return;
+        var S = Math.min(Math.min(innerWidth, innerHeight) * 0.62, 300);
+        var dpr = Math.min(devicePixelRatio || 1, 2.5);
+        cv.width = S * dpr;
+        cv.height = S * dpr;
+        var g = cv.getContext("2d");
+        var TAU = Math.PI * 2;
+        var seed = 11;
+        function rnd() { return (seed = (seed * 16807) % 2147483647) / 2147483647; }
+        var C = [[100, 185, 245], [138, 124, 255], [75, 199, 176]];
+        var fibres = [];
+        for (var i = 0; i < 260; i++) fibres.push({ a: rnd() * TAU, len: 0.55 + rnd() * 0.45, bend: (rnd() - 0.5) * 0.5, ph: rnd() * TAU, sp: 0.5 + rnd() * 1.5, c: Math.floor(rnd() * 3), d: rnd() * 0.35 });
+        var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var t0 = performance.now();
+        // "?slow" in the address: four times slower, to look at the launch frame by frame.
+        var slow = /[?&]slow/.test(location.search) ? 4 : 1;
+        window.__launchSlow = slow;
+        function ease(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); }
+        function inout(x) { x = Math.max(0, Math.min(1, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+        window.__launchStart = t0;
+        function draw(now) {
+          var t = reduced ? 3 : (now - t0) / 1000 / slow;
+          var cx = S / 2, cy = S / 2, R = S * 0.42;
+          g.setTransform(dpr, 0, 0, dpr, 0, 0);
+          g.clearRect(0, 0, S, S);
+          // 0.15–0.5 s: a line of light; 0.45–1.05 s: the lids open; then the iris grows.
+          var line = ease((t - 0.15) / 0.35);
+          var open = inout((t - 0.45) / 0.6);
+          var grow = ease((t - 0.6) / 0.75);
+          var pupil = R * (0.3 + 0.22 * (1 - ease((t - 0.8) / 0.6))) * (1 + Math.sin(t * 0.8) * 0.02);
+          // The wave of light leaving the eye, at about 1.1 s.
+          var wave = (t - 1.1) / 0.9;
+          if (wave > 0 && wave < 1) {
+            g.strokeStyle = "rgba(138,124,255," + (0.5 * (1 - wave)) + ")";
+            g.lineWidth = 2 + 6 * (1 - wave);
+            g.beginPath();
+            g.arc(cx, cy, Math.min(S / 2 - 4, R * (1 + wave * 0.6)), 0, TAU);
+            g.stroke();
+          }
+          // The line of light before the lids part.
+          if (open < 1) {
+            var lg = g.createLinearGradient(cx - R * 1.2, cy, cx + R * 1.2, cy);
+            lg.addColorStop(0, "rgba(100,185,245,0)");
+            lg.addColorStop(0.5, "rgba(200,230,255," + (0.9 * line * (1 - open)) + ")");
+            lg.addColorStop(1, "rgba(138,124,255,0)");
+            g.fillStyle = lg;
+            g.fillRect(cx - R * 1.2 * line, cy - 1.2, R * 2.4 * line, 2.4);
+          }
+          if (open > 0) {
+            g.save();
+            g.beginPath();
+            g.ellipse(cx, cy, R * (0.6 + 0.4 * open), Math.max(0.6, R * open), 0, 0, TAU);
+            g.clip();
+            var bg = g.createRadialGradient(cx, cy, pupil * 0.4, cx, cy, R);
+            bg.addColorStop(0, "#03060b");
+            bg.addColorStop(0.6, "rgba(138,124,255," + (0.22 * grow) + ")");
+            bg.addColorStop(1, "#05080d");
+            g.fillStyle = bg;
+            g.fillRect(0, 0, S, S);
+            g.globalCompositeOperation = "lighter";
+            g.lineCap = "round";
+            g.lineWidth = Math.max(0.6, S / 240);
+            for (var k = 0; k < fibres.length; k++) {
+              var f = fibres[k];
+              var gk = ease((grow - f.d) / (1 - f.d));
+              if (gk <= 0) continue;
+              var a = f.a + Math.sin(t * f.sp + f.ph) * 0.02;
+              var r0 = pupil * 1.02;
+              var r1 = r0 + (R * (0.62 + f.len * 0.36) - r0) * gk;
+              var rm = (r0 + r1) / 2;
+              var c = C[f.c];
+              g.strokeStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + ((0.3 + f.len * 0.35) * gk) + ")";
+              g.beginPath();
+              g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+              g.quadraticCurveTo(cx + Math.cos(a + f.bend * 0.3) * rm, cy + Math.sin(a + f.bend * 0.3) * rm, cx + Math.cos(a + f.bend * 0.12) * r1, cy + Math.sin(a + f.bend * 0.12) * r1);
+              g.stroke();
+            }
+            g.globalCompositeOperation = "source-over";
+            var ring = g.createRadialGradient(cx, cy, R * 0.86, cx, cy, R * 1.02);
+            ring.addColorStop(0, "rgba(0,0,0,0)");
+            ring.addColorStop(1, "rgba(2,4,8,0.9)");
+            g.fillStyle = ring;
+            g.fillRect(0, 0, S, S);
+            var pg = g.createRadialGradient(cx, cy, 0, cx, cy, pupil);
+            pg.addColorStop(0, "#000");
+            pg.addColorStop(0.85, "#010204");
+            pg.addColorStop(1, "rgba(1,3,6,0.7)");
+            g.fillStyle = pg;
+            g.beginPath();
+            g.arc(cx, cy, pupil, 0, TAU);
+            g.fill();
+            // The glint lands last.
+            var glint = ease((t - 1.0) / 0.35);
+            g.fillStyle = "rgba(240,248,255," + (0.88 * glint) + ")";
+            g.beginPath();
+            g.ellipse(cx - pupil * 0.36, cy - pupil * 0.4, Math.max(0.01, pupil * 0.2 * glint), Math.max(0.01, pupil * 0.13 * glint), -0.6, 0, TAU);
+            g.fill();
+            g.restore();
+          }
+          if (t > 1.0 && word && !word.classList.contains("on")) word.classList.add("on");
+          if (!window.__launchGone) requestAnimationFrame(draw);
+        }
+        requestAnimationFrame(draw);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

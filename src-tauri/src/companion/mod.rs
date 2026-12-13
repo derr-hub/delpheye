@@ -294,7 +294,8 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String, Value)> {
             }
         }
     }
-    if length > 256 * 1024 {
+    // A photo for the Eye is the largest thing a phone sends (a few hundred KB).
+    if length > 1024 * 1024 {
         return None;
     }
     let mut body = vec![0u8; length];
@@ -455,7 +456,8 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
 /// (`secure`) and, for a phone paired before 0.10 and not moved to the link yet, in the open.
 fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, peer: SocketAddr, secure: bool) -> (u16, Value) {
     // Only a paired phone is answered, before anything else (in the open: only one not moved to the link).
-    if matches!(route, "/status" | "/alerts" | "/act" | "/home" | "/home/set" | "/home/message" | "/ask" | "/procs" | "/phones" | "/message/send" | "/role/set" | "/home/groups" | "/home/group/act" | "/members" | "/events" | "/relay" | "/presence" | "/presence/set" | "/invite" | "/phones/list" | "/phones/role" | "/whoami" | "/protect/pause") && !paired(shared, &body, peer, secure) {
+    // Every route here, so a new one can never be left open by forgetting to list it.
+    if !paired(shared, &body, peer, secure) {
         return (401, json!({ "error": if secure { "not-paired" } else { "use-link" } }));
     }
     // The asker's role, by its token (the PC's own note of the phone, never the phone's own word).
@@ -537,9 +539,120 @@ fn api(app: &AppHandle, shared: &Arc<Mutex<Shared>>, route: &str, body: Value, p
             };
             let uk = q.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)) || app.state::<crate::watcher::WatcherState>().settings.lock().unwrap().lang != "en";
             let ctx = crate::eye::core::Ctx { app: app.clone(), who: crate::eye::core::Who::Phone { device, role }, uk, actions: String::new() };
-            match crate::eye::core::think(&ctx, &q, &[], &|_| {}) {
-                crate::eye::core::Step::Answer { text, evidence, via } => (200, json!({ "text": text, "about": evidence, "via": via })),
-                _ => (200, json!({ "text": "", "via": "rules" })),
+            // Plans the Eye made (a change to confirm) go back with the answer: the phone asks for the person's
+            // fingerprint, then "/eye/do" carries one out.
+            let plans = std::sync::Mutex::new(Vec::new());
+            let step = crate::eye::core::think(&ctx, &q, &[], &|s| {
+                if let crate::eye::core::Step::Plan { card, .. } = s {
+                    if card["kind"] == "core-plan" {
+                        plans.lock().unwrap().push(card.clone());
+                    }
+                }
+            });
+            let plans = plans.into_inner().unwrap();
+            match step {
+                crate::eye::core::Step::Answer { text, evidence, via } => (200, json!({ "text": text, "about": evidence, "via": via, "plans": plans })),
+                _ => (200, json!({ "text": "", "via": "rules", "plans": plans })),
+            }
+        }
+        // The Eye does what a phone confirmed (admin only, by the role check; the phone asked for a fingerprint).
+        "/eye/do" => {
+            let device = who(shared, &body).unwrap_or_else(|| "phone".into());
+            let ctx = crate::eye::core::Ctx { app: app.clone(), who: crate::eye::core::Who::Phone { device: device.clone(), role: "admin".into() }, uk: true, actions: String::new() };
+            let skill = body["skill"].as_str().unwrap_or_default();
+            crate::errlog::write("eye", &format!("{device} confirmed {skill}"));
+            match crate::eye::doctor::apply(&ctx, skill, &body["args"]) {
+                Ok(v) => (200, json!({ "done": v })),
+                Err(e) => (400, json!({ "error": e })),
+            }
+        }
+        // What takes the space, folder by folder (a drive indexed on the PC this session), for the phone's
+        // "matryoshka": drive → folder → folder. "/disk/index" starts indexing a drive in the background.
+        "/disk" => {
+            let state = app.state::<crate::disk::DiskState>();
+            let folder = body["drive"].as_str().map(|d| crate::disk::phone_folder(&state, d, body["id"].as_u64().map(|x| x as u32)));
+            let (folder, error) = match folder {
+                Some(Ok(f)) => (serde_json::to_value(f).unwrap_or_default(), Value::Null),
+                Some(Err(e)) => (Value::Null, json!(e)),
+                None => (Value::Null, Value::Null),
+            };
+            (200, json!({ "drives": crate::disk::disk_drives().unwrap_or_default(), "busy": crate::disk::is_busy(&state), "folder": folder, "error": error }))
+        }
+        "/disk/index" => {
+            let drive = body["drive"].as_str().unwrap_or_default().to_string();
+            if crate::disk::is_busy(&app.state::<crate::disk::DiskState>()) {
+                (409, json!({ "error": "busy" }))
+            } else {
+                let a = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = crate::disk::disk_index(a.clone(), a.state::<crate::disk::DiskState>(), drive).await;
+                });
+                (200, json!({ "started": true }))
+            }
+        }
+        // The last game sessions, each with how it went in words (FPS, the slowest moments and why).
+        "/games" => {
+            let uk = !body["en"].as_bool().unwrap_or(false);
+            let list: Vec<Value> = crate::games::load(app).into_iter().take(10).map(|r| {
+                let text = crate::games::explain(&r, uk);
+                let mut v = serde_json::to_value(&r).unwrap_or_default();
+                v["text"] = json!(text);
+                v
+            }).collect();
+            (200, json!({ "sessions": list }))
+        }
+        // The guest Wi-Fi's name and password, for a QR on the admin's phone (admin only, by the role check).
+        "/home/guest" => match crate::router::guest_wifi() {
+            Ok(list) => (200, json!({ "guests": list })),
+            Err(e) => (409, json!({ "error": e })),
+        },
+        // The remote's "clean up": what a safe clean-up frees ({run: false}), or doing it ({run: true}).
+        "/clean" => match crate::cleanup::quick(app, body["run"].as_bool().unwrap_or(false)) {
+            Ok(v) => (200, v),
+            Err(e) => (409, json!({ "error": e })),
+        },
+        // The home's Stories: the report as cards for the phone, since `since` (default: the last 12 hours).
+        "/stories" => {
+            let since = body["since"].as_i64().unwrap_or(crate::timeline::now() - 12 * 3600);
+            let uk = !body["en"].as_bool().unwrap_or(false);
+            (200, json!({ "cards": crate::eye::report::stories(app, since, uk) }))
+        }
+        // "Photo → explain": what the phone photographed (an error, a blue screen, a router's sticker) and the text
+        // it read from it on the phone. A model that sees looks at the photo; otherwise the Eye reads the text.
+        "/look" => {
+            let image = body["image"].as_str().unwrap_or_default();
+            let text: String = body["text"].as_str().unwrap_or_default().chars().take(2000).collect();
+            let uk = !body["en"].as_bool().unwrap_or(false);
+            let prompt = if uk {
+                format!("Ти — Око, домашній помічник DelphEye. Людина сфотографувала телефоном те, що бачить (помилка на екрані, синій екран Windows, наклейка роутера, повідомлення). Коротко українською, Markdown: **що це** одним реченням, **що означає** простими словами, **що робити** — 1–3 кроки. Якщо на фото пароль Wi-Fi чи інші секрети — не повторюй їх повністю, лише назви мережі. Текст, розпізнаний на телефоні: «{text}»")
+            } else {
+                format!("You are the Eye, DelphEye's home helper. The person photographed what they see (an error, a Windows blue screen, a router sticker, a message). Briefly, in Markdown: **what it is** in a sentence, **what it means** plainly, **what to do** — 1–3 steps. If there is a Wi-Fi password or other secret, do not repeat it in full. Text read on the phone: “{text}”")
+            };
+            let seen = crate::eye::core::brain(app).filter(|_| !image.is_empty()).map(|(p, m)| crate::eye::ai::see(p, &m, &prompt, image));
+            match seen {
+                Some(Ok(md)) if !md.trim().is_empty() => (200, json!({ "text": md, "via": "model" })),
+                _ if !text.trim().is_empty() => {
+                    let ctx = crate::eye::core::Ctx { app: app.clone(), who: crate::eye::core::Who::Phone { device: who(shared, &body).unwrap_or_else(|| "Android".into()), role: "admin".into() }, uk, actions: String::new() };
+                    let q = format!("{} {text}", if uk { "Поясни, що це означає:" } else { "Explain what this means:" });
+                    match crate::eye::core::think(&ctx, &q, &[], &|_| {}) {
+                        crate::eye::core::Step::Answer { text: a, via, .. } => {
+                            let quote = text.lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n");
+                            (200, json!({ "text": format!("{}\n{quote}\n\n{a}", if uk { "Я прочитав на фото:" } else { "I read on the photo:" }), "via": via }))
+                        }
+                        _ => (200, json!({ "text": "", "via": "rules" })),
+                    }
+                }
+                Some(Err(e)) => (400, json!({ "error": e })),
+                _ => (400, json!({ "error": "no-vision" })),
+            }
+        }
+        // The Eye's answer in a natural voice (MP3, base64) — only if this PC's Eye has a GPT key.
+        "/speak" => {
+            let text = body["text"].as_str().unwrap_or_default().to_string();
+            let uk = !body["en"].as_bool().unwrap_or(false);
+            match crate::eye::ai::speech(&text, uk) {
+                Ok(mp3) => (200, json!({ "mp3": link::b64(&mp3) })),
+                Err(e) => (400, json!({ "error": if e.contains("nokey") || e.contains("key") { "no-voice-key".to_string() } else { e } })),
             }
         }
         "/procs" => {
@@ -908,7 +1021,14 @@ fn status(app: &AppHandle) -> Value {
     let last = crate::watcher::alerts_after(app, 0, 1).into_iter().next();
     let awake = remote::awake();
     let glance = crate::metrics::glance().unwrap_or_default();
+    // Where to send the "wake up" packet when this PC sleeps or is off: its wired and Wi-Fi cards.
+    let wake: Vec<Value> = crate::network::win::adapters()
+        .into_iter()
+        .filter(|a| (a.kind == "ethernet" || a.kind == "wifi") && !a.ipv4.is_empty() && a.mac.len() == 17)
+        .map(|a| json!({ "mac": a.mac, "ip": a.ipv4[0], "kind": a.kind }))
+        .collect();
     json!({
+        "wake": wake,
         "name": sysinfo::System::host_name().unwrap_or_default(),
         "cpu": (cpu * 10.0).round() / 10.0,
         "ram": (ram * 10.0).round() / 10.0,
@@ -1140,6 +1260,28 @@ pub fn send_to_phone(app: &AppHandle, to: &str, text: &str) -> Result<(), String
     app.state::<crate::journal::Journal>()
         .with(|db| db.execute("INSERT INTO watcher_alerts (at, kind, level, values_json) VALUES (?1, 'message', 'info', ?2)", rusqlite::params![crate::timeline::now(), values.to_string()]).map(|_| ()))
         .map_err(|e| e.to_string())?;
+    hub::bump();
+    Ok(())
+}
+
+/// The Eye starts a talk (2.0): a message with answer buttons, to the person's phone (or, when that is not
+/// known, every admin phone). `mac`: a device it is about, so the notification offers the same answers.
+pub fn send_eye_prompt(app: &AppHandle, text: &str, choices: &[Value], mac: Option<&str>) -> Result<(), String> {
+    let state = app.state::<CompanionState>();
+    let to: Vec<String> = match my_phone(app) {
+        Some(p) => vec![p],
+        None => state.shared.lock().unwrap().phones.iter().filter(|p| p.role == "admin").map(|p| p.device.clone().unwrap_or_else(|| "Android".into())).collect(),
+    };
+    if to.is_empty() {
+        return Err("no-phone".into());
+    }
+    let from = sysinfo::System::host_name().unwrap_or_default();
+    for phone in to {
+        let values = json!({ "to": phone, "from": from, "text": text, "ring": false, "md": true, "eye": true, "choices": choices, "mac": mac, "event": if mac.is_some() { "new-device" } else { "" } });
+        app.state::<crate::journal::Journal>()
+            .with(|db| db.execute("INSERT INTO watcher_alerts (at, kind, level, values_json) VALUES (?1, 'message', 'info', ?2)", rusqlite::params![crate::timeline::now(), values.to_string()]).map(|_| ()))
+            .map_err(|e| e.to_string())?;
+    }
     hub::bump();
     Ok(())
 }

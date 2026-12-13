@@ -204,6 +204,53 @@ pub fn build(app: &AppHandle, since: i64, uk: bool, week: bool) -> (String, Stri
     (format!("{title}\n**{headline}**\n\n{}", sections.join("\n\n")), headline)
 }
 
+/// The report as Stories (2.0): cards to swipe through on the phone, each with its picture's data — the
+/// night's stretches, the events, a crash and its cause, the home's watch, what to do (with one-tap answers).
+pub fn stories(app: &AppHandle, since: i64, uk: bool) -> Vec<Value> {
+    let t = |a: &str, b: &str| if uk { a.to_string() } else { b.to_string() };
+    let now = crate::timeline::now();
+    let mut cards = Vec::new();
+    let ps = periods(since);
+    let away: i64 = ps.iter().filter(|p| p.state != "standby").map(|p| p.to.min(now) - p.from.max(since)).sum();
+    cards.push(json!({
+        "kind": "night",
+        "title": if ps.is_empty() { t("ПК не спав", "The PC stayed awake") } else { t("Як спав ПК", "How the PC slept") },
+        "big": if away > 0 { span(away, uk) } else { t("увесь час працював", "on the whole time") },
+        "from": since, "to": now,
+        "periods": ps.iter().map(|p| json!({ "from": p.from.max(since), "to": p.to.min(now), "state": p.state, "awake": p.awake_pct, "words": state_words(p, uk) })).collect::<Vec<_>>(),
+    }));
+    let alerts: Vec<Value> = crate::watcher::alerts_after(app, 0, 200).into_iter().filter(|a| a["at"].as_i64().unwrap_or(0) >= since && a["kind"] != "message").collect();
+    let risky = alerts.iter().filter(|a| a["level"] == "risk").count();
+    cards.push(json!({
+        "kind": "events",
+        "title": if alerts.is_empty() { t("Тихо", "Quiet") } else { t("Що сталося", "What happened") },
+        "big": alerts.len(),
+        "risky": risky,
+        "items": alerts.iter().take(5).map(|a| json!({ "title": if uk { a["titleUk"].clone() } else { a["titleEn"].clone() }, "fallback": a["title"], "level": a["level"], "at": a["at"] })).collect::<Vec<_>>(),
+    }));
+    let days = ((now - since) / 86_400 + 1).max(1);
+    if let Some((crashes, v)) = super::causes::why_crash(app, "", days, uk).filter(|(c, _)| c.first().is_some_and(|c| c.at >= since)) {
+        cards.push(json!({ "kind": "crash", "title": t("Збій", "A crash"), "app": crashes[0].app.trim_end_matches(".exe"), "times": crashes.len(), "cause": v.cause, "certainty": v.certainty, "advice": v.advice }));
+    }
+    let role = crate::home::centre::role(app);
+    if (role.role == "centre" || role.role.is_empty() || role.role == "none") && away > 30 * 60 && !crate::companion::hub::members(app).iter().any(|m| m.kind == "linux" && m.power == "active") {
+        cards.push(json!({ "kind": "watch", "title": t("Дім уночі", "The home at night"), "big": span(away, uk), "text": t("Мережу ніхто не стеріг, поки ПК не працював.", "Nobody watched the network while the PC was not running.") }));
+    }
+    let mut todo: Vec<Value> = Vec::new();
+    for d in crate::disk::disk_drives().unwrap_or_default() {
+        let v = serde_json::to_value(&d).unwrap_or_default();
+        let (free, total) = (v["available"].as_f64().or(v["free"].as_f64()).unwrap_or(0.0), v["total"].as_f64().unwrap_or(1.0));
+        if total > 0.0 && free / total < 0.08 {
+            todo.push(json!({ "text": t(&format!("Диск {} майже повний ({} вільно)", v["mount"].as_str().unwrap_or("?"), super::core::size(free)), &format!("Drive {} is nearly full ({} free)", v["mount"].as_str().unwrap_or("?"), super::core::size(free))), "choice": super::prompts::choice(&t("Що видалити?", "What to remove?"), None, Some(&t("Що видалити, щоб звільнити місце?", "What can I remove to free space?"))) }));
+        }
+    }
+    for (k, _) in crate::settings::pauses() {
+        todo.push(json!({ "text": t(&format!("Захист «{k}» на паузі"), &format!("Protection “{k}” is paused")), "choice": super::prompts::choice(&t("Увімкнути", "Turn on"), Some(("/protect/pause", json!({ "name": match k.as_str() { "guard_auto" => "guard", "shield_ransom" => "ransom", "shield_usb" => "usb", "shield_persist" => "persist", "shield_lolbin" => "lolbin", _ => "net" }, "for": "resume" }))), None) }));
+    }
+    cards.push(json!({ "kind": "todo", "title": if todo.is_empty() { t("Нічого робити не треба", "Nothing to do") } else { t("Варто зробити", "Worth doing") }, "items": todo }));
+    cards
+}
+
 const LAST: &str = "eye.report.at";
 
 /// Makes the report when it is due: the first use in the morning (5:00–13:00, none in the last 14 hours), or

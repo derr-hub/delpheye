@@ -544,6 +544,37 @@ pub async fn cleanup_run(
     Ok(report)
 }
 
+/// From the phone: what a safe clean-up would free (`run` = false), or doing it. Only the categories marked
+/// safe, none held by a program running now, and only what this run's rights can reach.
+pub fn quick(app: &AppHandle, run: bool) -> Result<serde_json::Value, String> {
+    use tauri::Manager;
+    let report = tauri::async_runtime::block_on(cleanup_scan(app.clone(), app.state::<CleanupState>()))?;
+    let mut bytes = 0u64;
+    let mut files = 0u64;
+    let mut parts = Vec::new();
+    let pick: Vec<Selection> = report
+        .categories
+        .iter()
+        .filter(|c| matches!(c.risk, catalog::Risk::Safe) && c.running.is_none())
+        .filter_map(|c| {
+            let targets: Vec<&TargetReport> = c.targets.iter().filter(|t| t.bytes > 0 && (!t.needs_admin || report.elevated)).collect();
+            if targets.is_empty() {
+                return None;
+            }
+            let b: u64 = targets.iter().map(|t| t.bytes).sum();
+            bytes += b;
+            files += targets.iter().map(|t| t.files).sum::<u64>();
+            parts.push(serde_json::json!({ "id": c.id, "title": c.title, "bytes": b }));
+            Some(Selection { category: c.id.clone(), targets: targets.iter().map(|t| t.id.clone()).collect() })
+        })
+        .collect();
+    if !run {
+        return Ok(serde_json::json!({ "bytes": bytes, "files": files, "parts": parts }));
+    }
+    let done = tauri::async_runtime::block_on(cleanup_run(app.clone(), app.state::<CleanupState>(), app.state::<Journal>(), report.scan_id, pick))?;
+    Ok(serde_json::json!({ "freed": done.freed_bytes, "files": done.deleted_files, "skipped": done.in_use + done.denied + done.failed }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::engine::testing::{Sandbox, age, write};

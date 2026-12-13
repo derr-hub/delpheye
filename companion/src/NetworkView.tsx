@@ -1,3 +1,4 @@
+import { HomeControl } from "./HomeControl";
 import { useMemo, useRef, useState } from "react";
 import { can, isNew, mainPc, refreshHome, saveGroups, useHub, type Device } from "./hub";
 import { Groups } from "./Groups";
@@ -347,6 +348,7 @@ export function NetworkView() {
 
   return (
     <div className="screen">
+      <HomeControl />
       {pc && todo.length > 0 && (
         <section className="card hero check">
           <p className="greet">{L("Розбери свою мережу", "Sort your network")}</p>

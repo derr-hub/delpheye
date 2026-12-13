@@ -9,7 +9,12 @@ const GB = 1024 ** 3;
 export function installDevMock() {
   mockWindows("main");
   mockIPC(
-    (cmd) => {
+    (cmd, args) => {
+      if (cmd === "widgets_get") return (window as any).__widgets ?? { enabled: false, items: [] };
+      if (cmd === "widgets_set") return ((window as any).__widgets = (args as any).layout);
+      if (cmd === "widgets_screens") return [{ name: "DISPLAY1", x: 0, y: 0, width: 2560, height: 1392, scale: 1.25, primary: true }];
+      if (cmd === "widgets_wallpaper" || cmd === "widgets_edit") return null;
+      if (cmd === "widgets_tick") return { cpuTemp: 58 + Math.random() * 6, gpuTemp: 61, gpuLoad: 40 + Math.random() * 20, fps: { fps: 118 + Math.random() * 20, frameMs: 8 }, game: { name: "Cyber Racer", since: 0 } };
       if (cmd === "app_status") return { elevated: false, sandbox: true, version: "preview" };
       if (cmd === "admin_status" || cmd === "admin_always_set") return { elevated: false, always: cmd === "admin_always_set" };
       if (cmd === "companion_invite") return { pages: ["http://192.168.1.10:47811/get?i=preview&k=preview"], link: "delpheye://pair?i=preview", invite: { until: 0 } };

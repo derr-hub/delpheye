@@ -91,6 +91,11 @@ pub fn apply(ctx: &Ctx, skill: &str, args: &Value) -> Result<Value, String> {
         "repair_settings" => repair_settings(&ctx.app),
         "send_bug_report" => send_bug_report(ctx, args),
         "rollback" => crate::security::rollback::restore(),
+        "close_app" => {
+            let pids: Vec<u32> = args["pids"].as_array().into_iter().flatten().filter_map(|p| p.as_u64()).map(|p| p as u32).collect();
+            let closed = pids.iter().filter(|p| crate::locks::close(**p, false).unwrap_or(false)).count();
+            Ok(json!({ "closed": closed, "of": pids.len() }))
+        }
         "close_holder" => {
             let pid = args["pid"].as_u64().ok_or("pid")? as u32;
             let closed = crate::locks::close(pid, args["force"].as_bool().unwrap_or(false))?;

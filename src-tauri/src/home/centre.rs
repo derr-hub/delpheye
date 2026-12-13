@@ -77,6 +77,10 @@ pub struct Group {
     /// Off the Wi-Fi every day between these times ("22:00", "07:00"); None: no schedule.
     #[serde(default)]
     pub pause: Option<Pause>,
+    /// Off the Wi-Fi until then (Unix seconds): a pause "for an hour" from the phone, ending by itself.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub off_until: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -112,9 +116,20 @@ pub fn keep_pauses(app: &AppHandle) {
     let m = u32::from(t.wHour) * 60 + u32::from(t.wMinute);
     let mut list = groups(app);
     let mut changed = false;
+    let now = crate::timeline::now();
     for g in list.iter_mut() {
-        let Some(p) = &g.pause else { continue };
-        let want = paused_at(p, m);
+        // A pause for a while that has run out: over, unless the daily one holds it now.
+        let held = g.off_until.is_some_and(|u| u > now);
+        let ended = g.off_until.is_some() && !held;
+        if ended {
+            g.off_until = None;
+            changed = true;
+        }
+        // Nothing here runs by the clock: the Wi-Fi switch is the person's own.
+        if g.pause.is_none() && !held && !ended {
+            continue;
+        }
+        let want = held || g.pause.as_ref().is_some_and(|p| paused_at(p, m));
         if want != g.wifi_off && !g.macs.is_empty() {
             match crate::router::block_macs(&g.macs, want) {
                 Ok(()) => {
@@ -185,10 +200,12 @@ pub fn act(app: &AppHandle, id: &str, action: &str, value: &Value) -> Result<Vec
             }
         }
         // Off the Wi-Fi now, or back: through the router, with its saved login.
+        // With "minutes": only for that long, then back by itself.
         "wifi" => {
             let off = !value["on"].as_bool().unwrap_or(true);
             crate::router::block_macs(&g.macs, off)?;
             g.wifi_off = off;
+            g.off_until = value["minutes"].as_i64().filter(|m| off && *m > 0).map(|m| crate::timeline::now() + m * 60);
         }
         // A daily pause ("22:00" to "07:00"), or none.
         "pause" => {
@@ -270,7 +287,7 @@ mod tests {
 
     #[test]
     fn a_quiet_group_keeps_its_devices_out_of_notifications() {
-        let g = vec![Group { id: "a".into(), name: "Cams".into(), macs: vec!["AA:BB:CC:00:11:22".into()], quiet: true, wifi_off: false, pause: None }];
+        let g = vec![Group { id: "a".into(), name: "Cams".into(), macs: vec!["AA:BB:CC:00:11:22".into()], quiet: true, wifi_off: false, pause: None, off_until: None }];
         assert!(matches!(hush_for(&role("centre"), &g, "home", &json!({ "event": "watched-down", "mac": "aa:bb:cc:00:11:22" })), Hush::Quiet));
         assert!(matches!(hush_for(&role("centre"), &g, "home", &json!({ "event": "new-device", "mac": "11:11:11:11:11:11" })), Hush::Tell));
     }
@@ -290,13 +307,13 @@ mod tests {
     #[test]
     fn groups_are_tidied() {
         let t = tidy(vec![
-            Group { id: "".into(), name: "  Kids\n room ".into(), macs: vec!["aa:bb:cc:dd:ee:ff".into()], quiet: false, wifi_off: false, pause: None },
-            Group { id: "x".into(), name: "Again".into(), macs: vec!["AA:BB:CC:DD:EE:FF".into(), "11:22:33:44:55:66".into()], quiet: false, wifi_off: false, pause: None },
+            Group { id: "".into(), name: "  Kids\n room ".into(), macs: vec!["aa:bb:cc:dd:ee:ff".into()], quiet: false, wifi_off: false, pause: None, off_until: None },
+            Group { id: "x".into(), name: "Again".into(), macs: vec!["AA:BB:CC:DD:EE:FF".into(), "11:22:33:44:55:66".into()], quiet: false, wifi_off: false, pause: None, off_until: None },
         ])
         .unwrap();
         assert_eq!(t[0].name, "Kids room");
         assert!(!t[0].id.is_empty());
         assert_eq!(t[1].macs, vec!["11:22:33:44:55:66".to_string()], "a device sits in one group");
-        assert!(tidy(vec![Group { id: "".into(), name: " ".into(), macs: vec![], quiet: false, wifi_off: false, pause: None }]).is_err());
+        assert!(tidy(vec![Group { id: "".into(), name: " ".into(), macs: vec![], quiet: false, wifi_off: false, pause: None, off_until: None }]).is_err());
     }
 }

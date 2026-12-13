@@ -124,6 +124,140 @@ async fn watch_state(app: tauri::AppHandle) -> Result<Value, String> {
     }
 }
 
+/// Wake-on-LAN: the magic packet for a sleeping or switched-off PC.
+#[tauri::command]
+async fn wake(app: tauri::AppHandle, mac: String, ip: String) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("wake", serde_json::json!({ "mac": mac, "ip": ip })).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, mac, ip);
+        Err("android-only".into())
+    }
+}
+
+/// "Photo → explain": a photo from the camera or the gallery and the text read on it, on the phone.
+#[tauri::command]
+async fn photo(app: tauri::AppHandle, source: String) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("photo", serde_json::json!({ "source": source })).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, source);
+        Err("android-only".into())
+    }
+}
+
+/// The person confirms an admin action with a fingerprint, face or PIN (Android's own prompt).
+#[tauri::command]
+async fn confirm_identity(app: tauri::AppHandle, title: String, subtitle: String) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("confirmIdentity", serde_json::json!({ "title": title, "subtitle": subtitle })).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, title, subtitle);
+        Ok(serde_json::json!({ "ok": true }))
+    }
+}
+
+/// Says the Eye's answer aloud with Android's own voice; returns when it has been said.
+#[tauri::command]
+async fn speak(app: tauri::AppHandle, text: String, lang: String) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("speak", serde_json::json!({ "text": text, "lang": lang })).map(|_| ()).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, text, lang);
+        Err("android-only".into())
+    }
+}
+
+#[tauri::command]
+async fn stop_speaking(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("stopSpeaking", serde_json::json!({})).map(|_| ()).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(())
+    }
+}
+
+/// A spoken question (Android's own speech recognition): its text.
+#[tauri::command]
+async fn listen(app: tauri::AppHandle, lang: String, prompt: String) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("listen", serde_json::json!({ "lang": lang, "prompt": prompt })).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, lang, prompt);
+        Err("android-only".into())
+    }
+}
+
+/// The wallpaper's colours (Android 12+), for the app to wear when the person wants.
+#[tauri::command]
+async fn system_colors(app: tauri::AppHandle) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>("systemColors", serde_json::json!({})).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(serde_json::json!({}))
+    }
+}
+
+/// Widgets (2.0): their look, "add to the home screen", and what a widget opened the app for.
+#[tauri::command]
+async fn widget_style(app: tauri::AppHandle, style: String) -> Result<Value, String> {
+    mobile(app, "widgetStyle", serde_json::json!({ "style": style }))
+}
+
+#[tauri::command]
+async fn pin_widget(app: tauri::AppHandle, kind: String) -> Result<Value, String> {
+    mobile(app, "pinWidget", serde_json::json!({ "kind": kind }))
+}
+
+#[tauri::command]
+async fn launch_action(app: tauri::AppHandle) -> Result<Value, String> {
+    mobile(app, "launchAction", serde_json::json!({}))
+}
+
+/// One call to the Android side; elsewhere (a desktop preview) nothing happens.
+fn mobile(app: tauri::AppHandle, cmd: &str, args: Value) -> Result<Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let wifi = app.state::<Wifi<tauri::Wry>>();
+        return wifi.handle.run_mobile_plugin::<Value>(cmd, args).map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, cmd, args);
+        Ok(serde_json::json!({}))
+    }
+}
+
 /// Opens the app's new version from the home's PC (the browser downloads it; Android asks to install).
 #[tauri::command]
 async fn open_update(app: tauri::AppHandle, url: String) -> Result<(), String> {
@@ -356,7 +490,7 @@ pub fn run() {
         .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(wifi_plugin())
-        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint, widget, call_relay, open_update])
+        .invoke_handler(tauri::generate_handler![wifi_scan, wifi_permission, find_pc, watch, watch_state, call, link_keys, link_pake, link_fingerprint, widget, call_relay, open_update, system_colors, listen, speak, stop_speaking, confirm_identity, photo, wake, widget_style, pin_widget, launch_action])
         .run(tauri::generate_context!())
         .expect("error while running DelphEye Companion");
 }

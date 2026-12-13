@@ -199,5 +199,14 @@ export const EyeIcons = {
     </>,
     [12, 9.5],
   ),
+  widgets: make(
+    "Widgets",
+    <>
+      <rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2" />
+      <rect x="13" y="3.5" width="7.5" height="7.5" rx="2" />
+      <rect x="3.5" y="13" width="17" height="7.5" rx="2" />
+    </>,
+    [16.75, 7.25],
+  ),
 };
 export type EyeIconName = keyof typeof EyeIcons;

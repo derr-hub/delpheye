@@ -22,6 +22,7 @@ mod monitor;
 mod network;
 mod headphones;
 mod overlay;
+mod widgets;
 mod pcmap;
 mod privacy;
 mod processes;
@@ -152,6 +153,7 @@ pub fn run() {
             metrics::spawn(app.handle().clone());
             monitor::spawn(app.handle().clone(), &app.state::<monitor::MonitorState>());
             overlay::start(app);
+            widgets::start(app.handle());
             history::start(app.handle().clone());
             timeline::start(app.handle().clone());
             gamemode::start(app.handle().clone());
@@ -188,6 +190,14 @@ pub fn run() {
             headphones::headphones_now,
             headphones::headphones_switch,
             overlay::overlay_settings,
+            widgets::widgets_get,
+            widgets::widgets_set,
+            widgets::widgets_screens,
+            widgets::widgets_moved,
+            widgets::widgets_edit,
+            widgets::widgets_open,
+            widgets::widgets_wallpaper,
+            widgets::widgets_tick,
             overlay::overlay_save,
             overlay::overlay_interactive,
             overlay::overlay_test,

@@ -25,16 +25,17 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   { id: "protect", pages: ["security", "privacy", "watcher"] },
 ];
-export const NAV_BOTTOM: Page[] = ["journal", "modules", "lab"];
+export const NAV_BOTTOM: Page[] = ["widgets", "journal", "modules", "lab"];
 
 /** Simple mode (1.0): fewer sections, each in its simple form. Care is one page that puts things in order. */
 export const SIMPLE_TOP: Page[] = ["overview"];
+// Six sections (1.2): is all OK (the top), speed, space, programs, safety, the home and the phone.
 export const SIMPLE_GROUPS: NavGroup[] = [
-  { id: "home", pages: ["home", "phone", "wifi"] },
-  { id: "pc", pages: ["monitoring", "processes", "disk", "care"] },
-  { id: "protect", pages: ["security", "privacy"] },
+  { id: "pc", pages: ["monitoring", "disk", "programs"] },
+  { id: "protect", pages: ["security"] },
+  { id: "home", pages: ["home"] },
 ];
-export const SIMPLE_BOTTOM: Page[] = ["journal", "modules"];
+export const SIMPLE_BOTTOM: Page[] = ["widgets", "journal", "modules"];
 
 /** The panel's shape for a mode. */
 export const navFor = (mode: "simple" | "full") =>

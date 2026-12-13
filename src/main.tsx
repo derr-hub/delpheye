@@ -28,6 +28,13 @@ async function boot() {
       ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<Overlay />);
       return;
     }
+    // A desktop widget's window: only its card.
+    if (getCurrentWindow().label.startsWith("widget-")) {
+      const { WidgetHost } = await import("./widgets/Host");
+      startTheme();
+      ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<WidgetHost />);
+      return;
+    }
   }
   startTheme();
   // Languages and themes from modules: applied as soon as they are read.

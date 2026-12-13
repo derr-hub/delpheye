@@ -404,6 +404,11 @@ impl DiskIndex {
         }
     }
 
+    /// The drive's own folder: the one with nothing above it.
+    pub fn root_id(&self) -> u32 {
+        (0..self.nodes.len() as u32).find(|&i| self.nodes[i as usize].parent == NO_PARENT && self.nodes[i as usize].is_dir).unwrap_or(0)
+    }
+
     /// A folder's entries, biggest first, with the way back up to the root.
     pub fn folder(&self, id: u32) -> Option<Folder> {
         let node = self.nodes.get(id as usize).filter(|n| n.is_dir && !n.removed)?;
@@ -666,6 +671,20 @@ impl Drop for Busy<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
     }
+}
+
+/// For the phone: a folder of a drive indexed this session (without changing which drive the PC's page shows);
+/// no `id` = the drive's root. Errors: "no-index", "not-a-folder".
+pub fn phone_folder(state: &DiskState, drive: &str, id: Option<u32>) -> Result<Folder, String> {
+    let all = state.indexes.read().unwrap();
+    let index = all.get(&drive_key(drive)).ok_or("no-index")?;
+    let id = id.unwrap_or_else(|| index.root_id());
+    index.folder(id).ok_or_else(|| "not-a-folder".to_string())
+}
+
+/// Whether indexing (or a duplicate search, or trashing) is running now.
+pub fn is_busy(state: &DiskState) -> bool {
+    state.busy.load(Ordering::SeqCst)
 }
 
 /// Whether `path` is something DelphEye never moves or deletes (Windows, whole profiles…).

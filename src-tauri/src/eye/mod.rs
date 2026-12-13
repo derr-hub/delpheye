@@ -7,6 +7,7 @@ pub mod ai;
 pub mod causes;
 pub mod core;
 pub mod doctor;
+pub mod prompts;
 pub mod report;
 pub mod skills;
 pub mod context;

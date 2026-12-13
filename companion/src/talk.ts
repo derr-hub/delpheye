@@ -16,6 +16,16 @@ export interface Msg {
   /** The Eye answered from plain facts (no model chosen on the PC). */
   plain?: boolean;
   failed?: boolean;
+  /** The Eye wrote first and offers answers (2.0): a request to the PC, or a question to the Eye. */
+  choices?: { label: string; route?: string; body?: Record<string, unknown>; ask?: string }[];
+  /** A small picture shown in the bubble (a photo sent to the Eye), as a data URL. */
+  image?: string;
+  /** A change the Eye proposes (it happens on the PC only after the person confirms with a fingerprint). */
+  plan?: { skill: string; args: unknown; title: string; lines: string[]; warn?: string | null };
+  /** What became of the plan: done, or the reason it was not. */
+  planState?: "done" | "busy" | string;
+  /** The answer chosen, once tapped. */
+  chosen?: string;
 }
 
 export type ChatKind = "eye" | "pc" | "server" | "phone";

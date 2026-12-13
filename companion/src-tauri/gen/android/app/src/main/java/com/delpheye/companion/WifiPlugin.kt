@@ -45,6 +45,46 @@ class WatchArgs {
 }
 
 @InvokeArg
+class WidgetStyleArgs {
+    var style: String = "{}"
+}
+
+@InvokeArg
+class PinArgs {
+    var kind: String = ""
+}
+
+@InvokeArg
+class WakeArgs {
+    var mac: String = ""
+    var ip: String = ""
+}
+
+@InvokeArg
+class PhotoArgs {
+    /** "camera" or "gallery". */
+    var source: String = "camera"
+}
+
+@InvokeArg
+class ConfirmArgs {
+    var title: String = ""
+    var subtitle: String = ""
+}
+
+@InvokeArg
+class SpeakArgs {
+    var text: String = ""
+    var lang: String = "uk-UA"
+}
+
+@InvokeArg
+class ListenArgs {
+    var lang: String = "uk-UA"
+    var prompt: String = ""
+}
+
+@InvokeArg
 class OpenArgs {
     /** Only an address on the home network: the app's own new version, served by the home's PC. */
     var url: String = ""
@@ -237,6 +277,229 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /** The app, while open, keeps the home-screen widgets current with what it sees. */
+    /**
+     * Wake-on-LAN: the "magic packet" (six 0xFF, then the card's address sixteen times) to the whole home
+     * network, on the usual ports. The PC's card and BIOS must allow waking; nothing answers either way.
+     */
+    @Command
+    fun wake(invoke: Invoke) {
+        val args = invoke.parseArgs(WakeArgs::class.java)
+        Executors.newSingleThreadExecutor().execute {
+            try {
+                Widgets2.magicPacket(args.mac, args.ip)
+                invoke.resolve(JSObject().put("sent", true))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "wake-failed")
+            }
+        }
+    }
+
+    private var photoFile: java.io.File? = null
+
+    /**
+     * "Photo → explain": the camera (or a picture from the gallery), then the text on it read right here on the
+     * phone (ML Kit, nothing leaves the phone for that). Resolves {image: JPEG base64 (≤ ~300 KB), text}.
+     */
+    @Command
+    fun photo(invoke: Invoke) {
+        val args = invoke.parseArgs(PhotoArgs::class.java)
+        if (args.source == "gallery") {
+            val i = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*")
+            startActivityForResult(invoke, i, "photoTaken")
+            return
+        }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            androidx.core.app.ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.CAMERA), 4711)
+            invoke.reject("camera-permission")
+            return
+        }
+        val dir = java.io.File(activity.cacheDir, "eye").apply { mkdirs() }
+        val f = java.io.File(dir, "photo.jpg").apply { delete() }
+        photoFile = f
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, activity.packageName + ".fileprovider", f)
+        val i = android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+            .putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try {
+            startActivityForResult(invoke, i, "photoTaken")
+        } catch (e: Exception) {
+            invoke.reject("no-camera")
+        }
+    }
+
+    @app.tauri.annotation.ActivityCallback
+    fun photoTaken(invoke: Invoke, result: androidx.activity.result.ActivityResult) {
+        if (result.resultCode != Activity.RESULT_OK) { invoke.reject("cancelled"); return }
+        Executors.newSingleThreadExecutor().execute {
+            try {
+                val picked = result.data?.data
+                val bitmap = if (picked != null) decode({ activity.contentResolver.openInputStream(picked)!! }) else decode({ java.io.FileInputStream(photoFile!!) }, photoFile!!.absolutePath)
+                photoFile?.delete()
+                if (bitmap == null) { invoke.reject("no-photo"); return@execute }
+                // The photo for the PC: small enough for the link, sharp enough to read.
+                var quality = 80
+                var bytes: ByteArray
+                do {
+                    val out = java.io.ByteArrayOutputStream()
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)
+                    bytes = out.toByteArray()
+                    quality -= 12
+                } while (bytes.size > 280_000 && quality > 20)
+                val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                val recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                recognizer.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, 0))
+                    .addOnSuccessListener { t -> invoke.resolve(JSObject().put("image", b64).put("text", t.text)) }
+                    .addOnFailureListener { invoke.resolve(JSObject().put("image", b64).put("text", "")) }
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "no-photo")
+            }
+        }
+    }
+
+    /** A picture at most 1600 px on its long side, turned upright. */
+    private fun decode(open: () -> java.io.InputStream, path: String? = null): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open().use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
+        val raw = open().use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return null
+        val turn = try {
+            val exif = if (path != null) android.media.ExifInterface(path) else open().use { android.media.ExifInterface(it) }
+            when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        } catch (e: Exception) { 0f }
+        val long = maxOf(raw.width, raw.height)
+        val scale = if (long > 1600) 1600f / long else 1f
+        if (turn == 0f && scale == 1f) return raw
+        val m = android.graphics.Matrix().apply { postScale(scale, scale); postRotate(turn) }
+        return android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+    }
+
+    /**
+     * The person confirms an admin action with a fingerprint or face (or the phone's PIN): Android's own prompt.
+     * Resolves {ok: true} when it is them; rejects otherwise.
+     */
+    @Command
+    fun confirmIdentity(invoke: Invoke) {
+        val args = invoke.parseArgs(ConfirmArgs::class.java)
+        if (Build.VERSION.SDK_INT < 30) {
+            // Older Android: the screen lock's own check.
+            val km = activity.getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+            if (!km.isDeviceSecure) { invoke.resolve(JSObject().put("ok", true).put("unsecured", true)); return }
+            val i = km.createConfirmDeviceCredentialIntent(args.title, args.subtitle)
+            if (i == null) { invoke.resolve(JSObject().put("ok", true)); return }
+            startActivityForResult(invoke, i, "confirmed")
+            return
+        }
+        val prompt = android.hardware.biometrics.BiometricPrompt.Builder(activity)
+            .setTitle(args.title)
+            .setSubtitle(args.subtitle)
+            .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+        val cancel = android.os.CancellationSignal()
+        activity.runOnUiThread {
+            prompt.authenticate(cancel, activity.mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+                    invoke.resolve(JSObject().put("ok", true))
+                }
+                override fun onAuthenticationError(code: Int, msg: CharSequence?) {
+                    invoke.reject(msg?.toString() ?: "cancelled")
+                }
+            })
+        }
+    }
+
+    @app.tauri.annotation.ActivityCallback
+    fun confirmed(invoke: Invoke, result: androidx.activity.result.ActivityResult) {
+        if (result.resultCode == Activity.RESULT_OK) invoke.resolve(JSObject().put("ok", true)) else invoke.reject("cancelled")
+    }
+
+    // The Eye's voice: Android's own speech (Google's neural voices where installed), offline.
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var ttsReady = false
+    private val waiting = HashMap<String, Invoke>()
+
+    private fun voice(then: () -> Unit) {
+        if (tts != null && ttsReady) { then(); return }
+        tts = android.speech.tts.TextToSpeech(activity.applicationContext) { status ->
+            ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { id?.let { waiting.remove(it)?.resolve() } }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) { id?.let { waiting.remove(it)?.reject("tts") } }
+            })
+            then()
+        }
+    }
+
+    /** Says the text aloud; resolves when it has been said (so a talk can listen again). */
+    @Command
+    fun speak(invoke: Invoke) {
+        val args = invoke.parseArgs(SpeakArgs::class.java)
+        voice {
+            val t = tts
+            if (t == null || !ttsReady) { invoke.reject("no-voice"); return@voice }
+            val loc = java.util.Locale.forLanguageTag(args.lang)
+            if (t.isLanguageAvailable(loc) >= android.speech.tts.TextToSpeech.LANG_AVAILABLE) t.language = loc
+            // The best voice for the language: a network-free neural one if Android has it.
+            t.voices?.filter { it.locale.language == loc.language && !it.isNetworkConnectionRequired }?.maxByOrNull { it.quality }?.let { t.voice = it }
+            val id = System.nanoTime().toString()
+            waiting[id] = invoke
+            t.speak(args.text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, id)
+        }
+    }
+
+    @Command
+    fun stopSpeaking(invoke: Invoke) {
+        tts?.stop()
+        waiting.values.forEach { it.resolve() }
+        waiting.clear()
+        invoke.resolve()
+    }
+
+    /** A spoken question for the Eye: Android's own speech recognition, the text comes back. */
+    @Command
+    fun listen(invoke: Invoke) {
+        val args = invoke.parseArgs(ListenArgs::class.java)
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, args.lang)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, args.prompt)
+        try {
+            startActivityForResult(invoke, i, "spoken")
+        } catch (e: Exception) {
+            invoke.reject("no-speech")
+        }
+    }
+
+    @app.tauri.annotation.ActivityCallback
+    fun spoken(invoke: Invoke, result: androidx.activity.result.ActivityResult) {
+        val text = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: ""
+        val ret = JSObject()
+        ret.put("text", text)
+        invoke.resolve(ret)
+    }
+
+    /** The colours Android takes from the wallpaper (Android 12+): the app may wear them if the person wants. */
+    @Command
+    fun systemColors(invoke: Invoke) {
+        val ret = JSObject()
+        if (Build.VERSION.SDK_INT >= 31) {
+            val ctx = activity.applicationContext
+            fun hex(id: Int) = String.format("#%06X", 0xFFFFFF and ctx.getColor(id))
+            ret.put("accent", hex(android.R.color.system_accent1_300))
+            ret.put("accentLight", hex(android.R.color.system_accent1_600))
+            ret.put("second", hex(android.R.color.system_accent3_300))
+            ret.put("secondLight", hex(android.R.color.system_accent3_600))
+        }
+        invoke.resolve(ret)
+    }
+
     /** Opens the app's new version from the home's PC: the browser downloads it, Android asks to install. */
     @Command
     fun openUrl(invoke: Invoke) {
@@ -264,7 +527,39 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
         // The alerts the app knows join those the watch remembered.
         p.edit().putString("picture", args.picture).apply()
         HomeWidget.updateAll(ctx)
+        Widgets2.updateAll(ctx)
         invoke.resolve(JSObject())
+    }
+
+    /** The widgets' look, chosen in the app: theme ("dark", "light", "wall"), opacity, which device. */
+    @Command
+    fun widgetStyle(invoke: Invoke) {
+        val args = invoke.parseArgs(WidgetStyleArgs::class.java)
+        val ctx = activity.applicationContext
+        HomeLink.prefs(ctx).edit().putString("widgetStyle", args.style).apply()
+        HomeWidget.updateAll(ctx)
+        Widgets2.updateAll(ctx)
+        invoke.resolve(JSObject())
+    }
+
+    /** "Add to the home screen" from inside the app (Android 8+, when the launcher allows it). */
+    @Command
+    fun pinWidget(invoke: Invoke) {
+        val args = invoke.parseArgs(PinArgs::class.java)
+        val ctx = activity.applicationContext
+        val m = android.appwidget.AppWidgetManager.getInstance(ctx)
+        val cls = Widgets2.providerOf(args.kind)
+        if (cls == null || Build.VERSION.SDK_INT < 26 || !m.isRequestPinAppWidgetSupported) { invoke.reject("unsupported"); return }
+        m.requestPinAppWidget(android.content.ComponentName(ctx, cls), null, null)
+        invoke.resolve(JSObject().put("asked", true))
+    }
+
+    /** What the app was opened for from a widget ("eye-voice", "stories", "network"), once. */
+    @Command
+    fun launchAction(invoke: Invoke) {
+        val a = activity.intent?.getStringExtra("launch") ?: ""
+        activity.intent?.removeExtra("launch")
+        invoke.resolve(JSObject().put("action", a))
     }
 
     @Command

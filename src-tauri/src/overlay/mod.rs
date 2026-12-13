@@ -277,6 +277,11 @@ struct Tick {
     elevated: bool,
 }
 
+/// The island's numbers now (temperatures, the card's load, FPS, ping), for the desktop widgets too.
+pub fn tick_json(app: &AppHandle) -> serde_json::Value {
+    serde_json::to_value(tick(app)).unwrap_or_default()
+}
+
 fn tick(app: &AppHandle) -> Tick {
     let frame = app.state::<crate::monitor::MonitorState>().sensors.latest();
     let gpu_load = frame.as_ref().and_then(|f| {

@@ -409,6 +409,8 @@ pub fn start(app: &AppHandle) {
     // sleep is caught at the next turn), made only when it is due.
     // A daily snapshot of the files while the ransomware shield is on (with administrator rights).
     crate::scheduler::add("rollback.daily", Duration::from_secs(600), Duration::from_secs(3600), true, crate::security::rollback::daily);
+    // The Eye writes first when something is worth a person's word.
+    crate::scheduler::add("eye.prompts", Duration::from_secs(120), Duration::from_secs(60), false, crate::eye::prompts::look);
     crate::scheduler::add("eye.report", Duration::from_secs(90), Duration::from_secs(300), false, crate::eye::report::maybe);
     // A member just started: tell the centre it is awake.
     let app = app.clone();

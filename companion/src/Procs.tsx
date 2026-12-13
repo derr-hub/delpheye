@@ -3,6 +3,7 @@ import { Skeleton } from "./Skeleton";
 import { call, why, type Node } from "./nodes";
 import { mb } from "./words";
 import { L } from "./lang";
+import { confirmed } from "./ui";
 
 interface Proc {
   pid: number;
@@ -31,6 +32,8 @@ export function Procs({ node }: { node: Node }) {
   };
 
   const end = async (p: Proc) => {
+    // Closing a program on another computer: the admin's fingerprint first.
+    if (!(await confirmed(L(`Закрити ${p.name}?`, `Close ${p.name}?`), L("Незбережене в ній може пропасти", "Unsaved work in it may be lost")))) return;
     setBusy(true);
     setSaid(null);
     try {

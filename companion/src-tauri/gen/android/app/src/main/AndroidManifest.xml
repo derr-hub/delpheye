@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Wi-Fi scanning: Android shares scan results only with location permission. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -94,6 +96,92 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_large_info" />
         </receiver>
+
+        <!-- 2.0 widgets: device, Eye, network, child, remote, the report's cards; their buttons; the QS tile. -->
+        <receiver
+            android:name=".DeviceWidget"
+            android:exported="false"
+            android:label="DelphEye · пристрій">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_device_info" />
+        </receiver>
+        <receiver
+            android:name=".EyeWidget"
+            android:exported="false"
+            android:label="DelphEye · Око">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_eye_info" />
+        </receiver>
+        <receiver
+            android:name=".NetWidget"
+            android:exported="false"
+            android:label="DelphEye · мережа">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_net_info" />
+        </receiver>
+        <receiver
+            android:name=".ChildWidget"
+            android:exported="false"
+            android:label="DelphEye · дитина">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_child_info" />
+        </receiver>
+        <receiver
+            android:name=".RemoteWidget"
+            android:exported="false"
+            android:label="DelphEye · пульт">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_remote_info" />
+        </receiver>
+        <receiver
+            android:name=".StoryWidget"
+            android:exported="false"
+            android:label="DelphEye · звіт">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_story_info" />
+        </receiver>
+        <receiver
+            android:name=".WidgetAct"
+            android:exported="false" />
+        <service
+            android:name=".StoryService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <service
+            android:name=".HomeTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_eye"
+            android:label="@string/tile_home"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
 
         <provider
           android:name="androidx.core.content.FileProvider"

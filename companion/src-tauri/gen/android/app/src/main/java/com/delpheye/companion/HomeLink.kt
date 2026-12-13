@@ -121,8 +121,26 @@ object HomeLink {
             for (i in 0 until minOf(3, a.length())) alerts.put(a.getJSONObject(i))
         } catch (e: Exception) {
         }
+        // What only the app knows (the network, the child, the role, each device's id, history and wake address)
+        // stays from the app's last picture; the CPU history grows here too.
+        val old = try { JSONObject(prefs(ctx).getString("picture", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+        val before = old.optJSONArray("devices") ?: JSONArray()
+        for (i in 0 until list.length()) {
+            val d = list.getJSONObject(i)
+            for (j in 0 until before.length()) {
+                val b = before.getJSONObject(j)
+                if (b.optString("name") != d.optString("name")) continue
+                for (k in listOf("id", "wake", "game")) if (b.has(k) && !d.has(k)) d.put(k, b.get(k))
+                val h = b.optJSONArray("hist") ?: JSONArray()
+                if (d.has("cpu")) h.put(d.optDouble("cpu").toInt())
+                while (h.length() > 30) h.remove(0)
+                d.put("hist", h)
+            }
+        }
         val p = JSONObject().put("at", System.currentTimeMillis()).put("level", worst).put("online", online).put("devices", list).put("alerts", alerts)
+        for (k in listOf("home", "child", "role", "main", "uk")) if (old.has(k)) p.put(k, old.get(k))
         prefs(ctx).edit().putString("picture", p.toString()).apply()
+        try { Widgets2.updateAll(ctx) } catch (e: Throwable) {}
         return p
     }
 

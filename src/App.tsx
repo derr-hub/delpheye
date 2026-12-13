@@ -52,16 +52,21 @@ import { Overview } from "./pages/Overview";
 import { Timeline } from "./pages/Timeline";
 import { Modules } from "./pages/Modules";
 import { Programs } from "./pages/Programs";
-import { Care, SimpleDisk, SimpleModules, SimpleProcesses, SimpleSecurity, SimpleState } from "./pages/simple/Simple";
+import { Care, SimpleModules, SimpleProcesses } from "./pages/simple/Simple";
+import { WidgetsPage } from "./pages/Widgets";
+import { SimpleHome, SimpleOk, SimplePrograms, SimpleProtect, SimpleSpace, SimpleSpeed } from "./pages/simple/Six";
 import { showAll, showSimple, useMode, useSimple } from "./lib/mode";
 
 /** Pages that have a simple face (1.0); the rest look the same in both modes. */
 const SIMPLE_FACES: Partial<Record<Page, () => React.ReactElement>> = {
-  monitoring: () => <SimpleState />,
+  overview: () => <SimpleOk />,
+  monitoring: () => <SimpleSpeed />,
+  disk: () => <SimpleSpace />,
+  security: () => <SimpleProtect />,
+  programs: () => <SimplePrograms />,
+  home: () => <SimpleHome />,
   processes: () => <SimpleProcesses />,
-  disk: () => <SimpleDisk />,
   modules: () => <SimpleModules />,
-  security: () => <SimpleSecurity />,
 };
 /** Pages whose own simple view the page itself draws (Wi-Fi, Journal). */
 const SELF_SIMPLE: Page[] = ["wifi", "journal"];
@@ -122,6 +127,8 @@ function PageBody({ page }: { page: Page }) {
       return <Report />;
     case "security":
       return <Security />;
+    case "widgets":
+      return <WidgetsPage />;
     case "lab":
       return <Lab />;
     case "modules":
@@ -197,6 +204,7 @@ function useRevealLight() {
 function App() {
   const { t } = useTranslation();
   const page = useApp((s) => s.page);
+  const simpleHere = useSimple(page);
   const main = useRef<HTMLElement>(null);
   // The page heading shrinks into a compact, blurred bar as the page scrolls.
   const { scrollY } = useScroll({ container: main });
@@ -224,6 +232,14 @@ function App() {
     // The overlay's "open DelphEye" can ask for a page.
     if ("__TAURI_INTERNALS__" in window)
       listen<string>("navigate", ({ payload }) => (payload === "eye" ? openEye() : go(payload as Page)));
+    // From a desktop widget: a section to open, or a question for the Eye.
+    if ("__TAURI_INTERNALS__" in window)
+      listen<{ page?: string | null; ask?: string | null }>("widgets:open", ({ payload }) => {
+        if (payload.ask) {
+          openEye();
+          void import("./lib/eyeBrain").then((m) => m.ask(payload.ask!));
+        } else if (payload.page) go(payload.page as Page);
+      });
     // "Who is holding this?" from Explorer's right-click menu: asked at this start, or while DelphEye runs.
     if ("__TAURI_INTERNALS__" in window) {
       invoke<string | null>("locks_pending").then((p) => { if (p) void whoHolds(p); }).catch(() => {});
@@ -297,11 +313,13 @@ function App() {
                   className="relative font-display font-semibold leading-none"
                 >
                   <motion.span key={page} ref={flyIn} className="inline-block origin-top-left">
-                    {page === "overview"
-                      ? t("overview.title")
-                      : page === "report"
-                        ? t("report.title")
-                        : t(`nav.${page}`)}
+                    {simpleHere && page in SIMPLE_FACES
+                      ? t(`nav.simple.${page}`, { defaultValue: t(`nav.${page}`) })
+                      : page === "overview"
+                        ? t("overview.title")
+                        : page === "report"
+                          ? t("report.title")
+                          : t(`nav.${page}`)}
                   </motion.span>
                 </motion.h1>
                 <ModeBar page={page} />

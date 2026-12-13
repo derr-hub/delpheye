@@ -20,15 +20,15 @@ import { scan as scanSecurity, shieldScore, useSecurity } from "../../lib/securi
  * large surfaces. The full page is one click away ("Show everything" at the top).
  */
 
-function useWords() {
+export function useWords() {
   const { i18n } = useTranslation();
   const uk = i18n.language.startsWith("uk");
   return (u: string, e: string) => (uk ? u : e);
 }
 
-const gb = (b: number) => `${(b / 1024 ** 3).toFixed(b < 10 * 1024 ** 3 ? 1 : 0)}`;
+export const gb = (b: number) => `${(b / 1024 ** 3).toFixed(b < 10 * 1024 ** 3 ? 1 : 0)}`;
 
-function Verdict({ tone, title, text, children }: { tone: "ok" | "warn" | "bad" | "busy"; title: string; text: string; children?: ReactNode }) {
+export function Verdict({ tone, title, text, children }: { tone: "ok" | "warn" | "bad" | "busy"; title: string; text: string; children?: ReactNode }) {
   const w = useWords();
   const color = tone === "ok" ? "text-safe" : tone === "warn" ? "text-warn" : tone === "busy" ? "text-muted" : "text-risk";
   const label = tone === "ok" ? w("Усе гаразд", "All good") : tone === "warn" ? w("Варто глянути", "Worth a look") : tone === "busy" ? w("Зачекай хвилинку", "One moment") : w("Потрібна увага", "Needs attention");
@@ -50,7 +50,7 @@ function Verdict({ tone, title, text, children }: { tone: "ok" | "warn" | "bad" 
   );
 }
 
-function Tile({ icon, label, value, sub }: { icon: ReactNode; label: string; value: string; sub?: string }) {
+export function Tile({ icon, label, value, sub }: { icon: ReactNode; label: string; value: string; sub?: string }) {
   return (
     <div className="rounded-[18px] bg-surface/70 px-5 py-4">
       <div className="flex items-center gap-2 text-[0.75rem] text-muted">
@@ -63,8 +63,8 @@ function Tile({ icon, label, value, sub }: { icon: ReactNode; label: string; val
   );
 }
 
-const primary = "rounded-xl bg-accent px-4 py-2.5 text-[0.8125rem] font-semibold text-bg transition hover:brightness-110 disabled:opacity-50";
-const quiet = "rounded-xl px-4 py-2.5 text-[0.8125rem] text-muted transition hover:bg-surface hover:text-fg";
+export const primary = "rounded-xl bg-accent px-4 py-2.5 text-[0.8125rem] font-semibold text-bg transition hover:brightness-110 disabled:opacity-50";
+export const quiet = "rounded-xl px-4 py-2.5 text-[0.8125rem] text-muted transition hover:bg-surface hover:text-fg";
 
 // ───────────────────────── State ─────────────────────────
 

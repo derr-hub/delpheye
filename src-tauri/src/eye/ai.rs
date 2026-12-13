@@ -44,6 +44,52 @@ pub fn has_key(p: Provider) -> bool {
 pub fn forget_key(p: Provider) {
     crate::router::vault::forget_secret(&p.key_name());
 }
+/// A natural voice for the Eye's answer (OpenAI's speech model, with the GPT key the person gave the Eye):
+/// MP3 bytes. Only when someone turned the natural voice on — it costs a little of that key's money.
+pub fn speech(text: &str, uk: bool) -> Result<Vec<u8>, String> {
+    let k = key(Provider::Gpt)?;
+    let body = json!({
+        "model": "gpt-4o-mini-tts",
+        "voice": "nova",
+        "input": text.chars().take(3000).collect::<String>(),
+        "response_format": "mp3",
+        "instructions": if uk { "Говори українською природно, спокійно й дружньо, як уважний помічник удома." } else { "Speak naturally, calmly and kindly, like an attentive helper at home." },
+    });
+    let mut r = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(60))).http_status_as_error(false).build().new_agent()
+        .post("https://api.openai.com/v1/audio/speech")
+        .header("Authorization", &format!("Bearer {k}"))
+        .send_json(&body)
+        .map_err(|e| e.to_string())?;
+    if r.status().as_u16() >= 400 {
+        return Err(format!("tts {}", r.status().as_u16()));
+    }
+    r.body_mut().with_config().limit(20_000_000).read_to_vec().map_err(|e| e.to_string())
+}
+
+/// The model looks at a photo (a JPEG, base64) and answers `prompt` about it, in Markdown. A local model or
+/// DeepSeek cannot see: "no-vision".
+pub fn see(p: Provider, model: &str, prompt: &str, jpeg_b64: &str) -> Result<String, String> {
+    if matches!(p, Provider::Local | Provider::Deepseek) {
+        return Err("no-vision".into());
+    }
+    let k = key(p)?;
+    let a = agent();
+    if p == Provider::Claude {
+        let body = json!({ "model": model, "max_tokens": 1200, "messages": [{ "role": "user", "content": [
+            { "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": jpeg_b64 } },
+            { "type": "text", "text": prompt },
+        ] }] });
+        let v = read(a.post("https://api.anthropic.com/v1/messages").header("x-api-key", &k).header("anthropic-version", "2023-06-01").send_json(&body).map_err(|e| e.to_string())?)?;
+        return Ok(v["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n"));
+    }
+    let body = json!({ "model": model, "messages": [{ "role": "user", "content": [
+        { "type": "text", "text": prompt },
+        { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{jpeg_b64}") } },
+    ] }] });
+    let v = read(a.post(format!("{}/chat/completions", p.openai_base(0))).header("Authorization", &format!("Bearer {k}")).send_json(&body).map_err(|e| e.to_string())?)?;
+    Ok(v["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_string())
+}
+
 fn key(p: Provider) -> Result<String, String> {
     if p == Provider::Local {
         return Ok(super::local::key().to_string());

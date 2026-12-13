@@ -4,4 +4,11 @@
     <string name="widget_small">Пульс дому одним поглядом</string>
     <string name="widget_medium">Пульс і стан кожного пристрою</string>
     <string name="widget_large">Пульс, пристрої, останні події й кнопки</string>
+    <string name="widget_device">Один ПК наживо: навантаження, графік, температура, гра</string>
+    <string name="widget_eye">Око: торкнись — і говори</string>
+    <string name="widget_net">Хто в мережі, і новий пристрій з кнопками «Моє / Чуже»</string>
+    <string name="widget_child">Інтернет дитини: пауза одним дотиком</string>
+    <string name="widget_remote">Пульт: розбудити, заблокувати, приспати</string>
+    <string name="widget_story">Звіт дому — картки, що гортаються</string>
+    <string name="tile_home">Стан дому</string>
 </resources>

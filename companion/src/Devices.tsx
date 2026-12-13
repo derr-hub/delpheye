@@ -3,11 +3,11 @@ import { AddNode } from "./AddNode";
 import { can, checkNow, removeNode, useHub } from "./hub";
 import { Icon } from "./icons";
 import { fingerprint, type Node } from "./nodes";
-import { Panel } from "./Panel";
 import { HomeMap } from "./HomeMap";
 import { People } from "./People";
-import { ServerPanel } from "./ServerPanel";
 import { L } from "./lang";
+import { Nest, move } from "./Nest";
+import { Deck } from "./Deck";
 
 /** How a device is reached: over the secure link (with the PC key's fingerprint, to compare with the PC's screen), or in the open. */
 function Secured({ node }: { node: Node }) {
@@ -25,7 +25,7 @@ function Secured({ node }: { node: Node }) {
 }
 
 /** Every paired PC and server; one opens into its full panel. */
-export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Node | null) => void }) {
+export function Devices({ open, setOpen, path, setPath }: { open: Node | null; setOpen: (n: Node | null) => void; path: string[]; setPath: (p: string[]) => void }) {
   const s = useHub();
   const [adding, setAdding] = useState(s.nodes.length === 0);
   const [forgetting, setForgetting] = useState(false);
@@ -35,10 +35,8 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
     const l = s.live[open.id];
     return (
       <>
-        <button className="ghost back" onClick={() => setOpen(null)}>
-          <Icon name="back" /> {L("Усі пристрої", "All devices")}
-        </button>
-        {l?.forgotten && (
+        <Nest node={open} path={path} go={setPath} leave={() => setOpen(null)} />
+        {path.length === 0 && l?.forgotten && (
           <div className="confirm" data-testid="forgotten">
             <p className="error">{L(`${open.name} не впізнає цей телефон. Під'єднай його знову — код чи QR на ПК, у розділі «Телефон».`, `${open.name} does not recognise this phone. Connect it again — the code or QR is on the PC, in the Phone section.`)}</p>
             <div className="actions">
@@ -55,9 +53,8 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
             </div>
           </div>
         )}
-        {open.kind === "linux" ? <ServerPanel node={open} /> : <Panel node={open} />}
-        <Secured node={open} />
-        {forgetting ? (
+        {path.length === 0 && <Secured node={open} />}
+        {path.length > 0 ? null : forgetting ? (
           <div className="confirm">
             <p>{L(`Прибрати ${open.name} з телефона? Щоб повернути, треба буде знову ввести код.`, `Remove ${open.name} from the phone? To bring it back you will enter the code again.`)}</p>
             <div className="actions">
@@ -91,16 +88,10 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
       setChecking(false);
     }
   };
-  const ago = (t?: number) => {
-    if (!t) return "";
-    const s2 = Math.round((Date.now() - t) / 1000);
-    return s2 < 10 ? L("щойно", "just now") : s2 < 60 ? L(`${s2} с тому`, `${s2} s ago`) : L(`${Math.round(s2 / 60)} хв тому`, `${Math.round(s2 / 60)} min ago`);
-  };
 
   return (
     <div className="screen">
-      {s.nodes.length > 0 && can.control(s.role) && <HomeMap />}
-      {s.nodes.length > 0 && s.role === "admin" && <People />}
+      <Deck nodes={s.nodes} open={(n) => move(() => setOpen(n))} />
       <section className="card">
         <div className="card-head">
           <h2>{L("Зв'язок", "Connection")}</h2>
@@ -113,34 +104,8 @@ export function Devices({ open, setOpen }: { open: Node | null; setOpen: (n: Nod
           {checking ? L("Перевіряю…", "Checking…") : L("Перевірити зв'язок", "Check the connection")}
         </button>
       </section>
-      {s.nodes.map((n) => {
-        const l = s.live[n.id];
-        const st = l?.status;
-        const disk = st?.diskTotal ? 100 - (st.diskFree / st.diskTotal) * 100 : st?.disks?.length ? Math.max(...st.disks.map((d: { used: number; total: number }) => (d.used / Math.max(1, d.total)) * 100)) : null;
-        return (
-          <section key={n.id} className={`card node ${!l ? "" : l.lost ? "lost" : "ok"}`} onClick={() => setOpen(n)}>
-            <div className="node-head">
-              <span className={`dev-icon ${l && !l.lost ? "mine" : ""}`}>
-                <Icon name={n.kind === "linux" ? "server" : "pc"} />
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <h2>{n.name}</h2>
-                <p className="muted small">
-                  {n.kind === "linux" ? L("сервер", "server") : L("ПК", "PC")} · {n.host} · {!l ? "…" : l.forgotten ? L("забув телефон", "forgot the phone") : l.lost ? L("не на зв'язку", "out of touch") : `${L("на зв'язку", "in touch")} · ${ago(l.at)}`}
-                </p>
-              </div>
-              <i className={l && !l.lost ? "dot on" : "dot"} />
-            </div>
-            {st && !l.lost && (
-              <p className="small">
-                {L("процесор", "CPU")} {Math.round(st.cpu)}% · {L("пам'ять", "memory")} {Math.round(st.ram)}%{st.cpuTemp ? ` · ${st.cpuTemp}°` : ""}
-                {disk !== null ? ` · ${L("диск", "disk")} ${Math.round(disk)}%` : ""}
-                {st.game?.name ? ` · 🎮 ${st.game.name}` : ""}
-              </p>
-            )}
-          </section>
-        );
-      })}
+      {s.nodes.length > 0 && can.control(s.role) && <HomeMap />}
+      {s.nodes.length > 0 && s.role === "admin" && <People />}
       {adding ? (
         <AddNode done={() => setAdding(false)} />
       ) : (
