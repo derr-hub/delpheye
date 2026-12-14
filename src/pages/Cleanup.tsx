@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Hero } from "../components/Hero";
 import { FileX2, Globe, Package } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -42,6 +43,14 @@ function Intro({ error }: { error: string | null }) {
 function Working({ progress, cleaning }: { progress: Progress | null; cleaning: boolean }) {
   const { t } = useTranslation();
   const percent = progress && progress.total > 0 ? (progress.done / progress.total) * 100 : 0;
+  // A long first step (the disk is busy, often with DelphEye's own disk map) looked like a hang at 0 %: say why.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (percent > 0) return;
+    const id = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(id);
+  }, [percent > 0]);
   return (
     <div className="flex h-full flex-col items-center justify-center text-center">
       <Ring value={percent} color={cleaning ? "var(--color-safe)" : "var(--color-accent)"} size={168}>
@@ -62,6 +71,7 @@ function Working({ progress, cleaning }: { progress: Progress | null; cleaning: 
       </div>
       {/* Fixed height: the line must not make the layout jump as paths come and go. */}
       <div className="num mt-3 h-4 w-[70%] truncate text-[0.6875rem] text-muted/70">{progress?.path ?? ""}</div>
+      {slow && percent === 0 && <p className="mt-2 max-w-[46ch] text-[0.75rem] leading-relaxed text-muted">{t("cleanup.slowStart")}</p>}
       <Button variant="quiet" className="mt-5" onClick={cancel} data-testid="cancel">
         {t("cleanup.cancel")}
       </Button>

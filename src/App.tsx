@@ -54,7 +54,7 @@ import { Modules } from "./pages/Modules";
 import { Programs } from "./pages/Programs";
 import { Care, SimpleModules, SimpleProcesses } from "./pages/simple/Simple";
 import { WidgetsPage } from "./pages/Widgets";
-import { SimpleHome, SimpleOk, SimplePrograms, SimpleProtect, SimpleSpace, SimpleSpeed } from "./pages/simple/Six";
+import { SimpleApp, SimpleHome, SimpleOk, SimplePrograms, SimpleProtect, SimpleSpace, SimpleSpeed } from "./pages/simple/Six";
 import { showAll, showSimple, useMode, useSimple } from "./lib/mode";
 
 /** Pages that have a simple face (1.0); the rest look the same in both modes. */
@@ -65,6 +65,7 @@ const SIMPLE_FACES: Partial<Record<Page, () => React.ReactElement>> = {
   security: () => <SimpleProtect />,
   programs: () => <SimplePrograms />,
   home: () => <SimpleHome />,
+  phone: () => <SimpleApp />,
   processes: () => <SimpleProcesses />,
   modules: () => <SimpleModules />,
 };

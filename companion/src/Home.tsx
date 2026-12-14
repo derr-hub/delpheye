@@ -145,7 +145,7 @@ export function Home({ open, go, chat, askEye }: { open: (n: Node) => void; go: 
             {todo > 0 && <em className="count">{todo}</em>}
           </span>
           <b className="big">{s.home ? <CountUp value={online} /> : "—"}</b>
-          <small>{strangers ? L(`чужих: ${strangers}`, `strangers: ${strangers}`) : fresh ? L(`нових: ${fresh}`, `new: ${fresh}`) : L("у мережі", "online")}</small>
+          <small>{strangers ? L(`у мережі · чужих: ${strangers}`, `online · strangers: ${strangers}`) : fresh ? L(`у мережі · нових: ${fresh}`, `online · new: ${fresh}`) : L("у мережі", "online")}</small>
         </button>
         <button className={`ltile ${protect.tone}`} onClick={() => setSheet("protect")}>
           <span className="ltile-top">

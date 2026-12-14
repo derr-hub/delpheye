@@ -836,3 +836,15 @@ form.compose .shot-pick button { display: inline-flex; width: auto; padding: 11p
 /* Rounded sheets clipped to their corners: Android's WebView painted the scrolling layer's square corners white. */
 .drawer { clip-path: inset(0 round 26px 26px 0 0); }
 .sheet { clip-path: inset(0 round 28px 28px 0 0); }
+.clear-ask { margin: 8px 0; }
+.primary.danger { background: var(--risk, #e0707a); color: #fff; }
+
+/* 1.2.2 fixes */
+/* The settings drawer: the rounded box itself does not scroll (WebView painted a scrolling box's corners white); its inside does. */
+.drawer { overflow: hidden; padding: 0; display: flex; flex-direction: column; }
+.drawer-body { overflow-y: auto; padding: 10px 16px calc(env(safe-area-inset-bottom) + 18px); overscroll-behavior: contain; }
+/* Edge to edge: the page scrolled under Android's clock and icons. A strip the colour of the page sits under them. */
+body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 38; pointer-events: none; }
+/* The last message stays above the typing box, not under it. */
+.bubbles { padding-bottom: 16px; scroll-padding-bottom: 120px; }
+form.compose { margin-top: 8px; }

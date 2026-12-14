@@ -1,3 +1,4 @@
+import i18n from "../../i18n";
 import { UsbHolders } from "../../components/UsbHolders";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,7 +27,14 @@ export function useWords() {
   return (u: string, e: string) => (uk ? u : e);
 }
 
-export const gb = (b: number) => `${(b / 1024 ** 3).toFixed(b < 10 * 1024 ** 3 ? 1 : 0)}`;
+/** Gigabytes in the reader's own way ("1,5" in Ukrainian, "1.5" in English). */
+/** Ukrainian noun form for a count: plural(1, "програма", "програми", "програм"). */
+export const plural = (n: number, one: string, few: string, many: string) => {
+  const d = n % 10, h = n % 100;
+  return d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+};
+
+export const gb = (b: number) => (b / 1024 ** 3).toLocaleString(i18n.language?.startsWith("uk") ? "uk-UA" : "en-US", { maximumFractionDigits: b < 10 * 1024 ** 3 ? 1 : 0 });
 
 export function Verdict({ tone, title, text, children }: { tone: "ok" | "warn" | "bad" | "busy"; title: string; text: string; children?: ReactNode }) {
   const w = useWords();
@@ -253,7 +261,7 @@ export function Care() {
       {row(
         <Rocket size={18} />,
         w("Старт Windows", "Windows start"),
-        !st.report ? w("Дивлюся…", "Looking…") : slow.length ? w(`${slow.length} програм гальмують старт і не потрібні одразу`, `${slow.length} programs slow the start and are not needed at once`) : w("Нічого зайвого", "Nothing extra"),
+        !st.report ? w("Дивлюся…", "Looking…") : slow.length ? w(`${slow.length} ${plural(slow.length, "програма гальмує", "програми гальмують", "програм гальмують")} старт і не потрібні одразу`, `${slow.length} programs slow the start and are not needed at once`) : w("Нічого зайвого", "Nothing extra"),
         <button className={quiet} disabled={!slow.length} onClick={() => void disableRecommended(slow)}>
           {w("Прибрати зі старту", "Take off the start")}
         </button>,
@@ -295,7 +303,7 @@ export function SimpleModules() {
     <div className="grid gap-4">
       <Verdict
         tone={paused.length ? "warn" : "ok"}
-        title={paused.length ? w(`На паузі: ${paused.length}`, `Paused: ${paused.length}`) : w(`Працюють усі ${items.length} модулів`, `All ${items.length} modules working`)}
+        title={paused.length ? w(`На паузі: ${paused.length}`, `Paused: ${paused.length}`) : w(`Працюють усі модулі: ${items.length}`, `All ${items.length} modules working`)}
         text={w("Модулі DelphEye працюють разом, як одна система: кожен слухає своє й передає іншим. Захисні можна поставити на паузу в повному вигляді.", "DelphEye's modules work together as one system: each listens to its own part and passes it on. Protective ones can be paused in the full view.")}
       />
       <ul className="grid gap-2">

@@ -127,6 +127,10 @@ export interface Hello {
   kind?: string;
   name?: string;
   version?: string;
+  /** The version of the phone app this PC carries (1.2.2 and later); empty when it has none. */
+  phoneApp?: string;
+  /** The PC's clock, ms (1.2.2 and later). */
+  now?: number;
   /** Versions of the secure link the PC speaks (0.10 and later). */
   link?: number[];
 }
@@ -200,6 +204,7 @@ export async function pairNode(hosts: string[], port: number, code: string, key?
 /** Words for an error of a request, for people. */
 export function why(e: unknown): string {
   const s = String(e).replace(/^Error: /, "");
+  if (s.includes("no-answer")) return L("ПК отримав запит, але ще не відповів. Модель Ока могла саме завантажуватись — спитай ще раз за хвилину.", "The PC got the request but has not answered yet. The Eye's model may still be loading — ask again in a minute.");
   if (s.includes("wrong-code")) return L("Неправильний код.", "Wrong code.");
   if (s.includes("bad-invite")) return L("Запрошення вже використане або застаріле (діє 24 год). Попроси нове.", "The invite is used up or expired (it lasts 24 h). Ask for a new one.");
   if (s.includes("not-allowed")) return L("Твоя роль у домі цього не дозволяє — попроси адміністратора.", "Your role in the home does not allow this — ask the admin.");

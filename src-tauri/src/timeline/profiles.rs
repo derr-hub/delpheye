@@ -105,7 +105,7 @@ pub fn profiles(line: &Timeline, from: i64, to: i64) -> Vec<Profile> {
     let mut runs = line.with(|db| programs::load(db, from, to)).unwrap_or_default();
     runs.extend(line.runs.lock().unwrap().iter().cloned());
     runs.extend(programs::with(|t| t.going()));
-    runs.retain(|r| (r.game || programs::in_game_folder(&r.exe)) && r.front >= MIN_FRONT);
+    runs.retain(|r| (r.game || programs::in_game_folder(&r.exe)) && !crate::gamemode::is_app_not_game(&r.exe) && r.front >= MIN_FRONT);
     runs.sort_by_key(|r| r.start);
     runs.dedup_by(|b, a| a.exe == b.exe && a.start == b.start);
 

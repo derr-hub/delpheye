@@ -77,6 +77,32 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// How far each device's clock is from ours (ms), learnt when it refused a request as "stale" (more than two
+/// minutes off its own time): a server with a wrong clock would otherwise never be reached again.
+static SKEW: std::sync::Mutex<Option<std::collections::HashMap<String, i64>>> = std::sync::Mutex::new(None);
+
+fn skew(host: &str) -> i64 {
+    SKEW.lock().unwrap().as_ref().and_then(|m| m.get(host).copied()).unwrap_or(0)
+}
+
+/// Asks a device its time ("/hello", in the open) and keeps the difference; true when it told it.
+fn learn_clock(host: &str, port: u16) -> bool {
+    let Ok(addr) = format!("{host}:{port}").parse::<SocketAddr>() else { return false };
+    let before = now_ms();
+    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) else { return false };
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok();
+    if write!(s, "GET /hello HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n").is_err() {
+        return false;
+    }
+    let mut r = Vec::new();
+    let _ = s.read_to_end(&mut r);
+    let after = now_ms();
+    let r = String::from_utf8_lossy(&r);
+    let Some(theirs) = r.split_once("\r\n\r\n").and_then(|x| serde_json::from_str::<Value>(x.1).ok()).and_then(|v| v["now"].as_i64()) else { return false };
+    SKEW.lock().unwrap().get_or_insert_with(Default::default).insert(host.to_string(), theirs - (before + after) / 2);
+    true
+}
+
 /// One HTTP POST on the home network, JSON in and out.
 pub fn post(host: &str, port: u16, path: &str, body: &Value, timeout: Duration) -> Result<Value, String> {
     let ip: std::net::IpAddr = host.parse().map_err(|_| "bad-host".to_string())?;
@@ -93,7 +119,12 @@ pub fn post(host: &str, port: u16, path: &str, body: &Value, timeout: Duration) 
     s.read_to_end(&mut r).map_err(|e| e.to_string())?;
     let r = String::from_utf8_lossy(&r);
     let body = r.split_once("\r\n\r\n").map(|x| x.1).unwrap_or("");
-    serde_json::from_str(body).map_err(|_| "bad-answer".to_string())
+    let v: Value = serde_json::from_str(body).map_err(|_| "bad-answer".to_string())?;
+    // A refusal comes in the open ({"error": "stale"}): say it, rather than try to open it as a sealed answer.
+    match v["error"].as_str() {
+        Some(e) if v.get("ct").is_none() && v.get("c").is_none() => Err(e.to_string()),
+        _ => Ok(v),
+    }
 }
 
 /// One request to a peer over the secure link, as this PC (its own key), at whichever address answers.
@@ -102,13 +133,20 @@ pub fn ask_peer(p: &Peer, path: &str, body: &Value, timeout: Duration) -> Result
     let key = link::unb64(&p.key)?;
     let mut last = "unreachable".to_string();
     for host in &p.hosts {
-        let (wire, pending) = link::request(&me, &key, path, body, now_ms())?;
-        match post(host, p.port, "/v1/link", &wire, timeout) {
-            Ok(answer) => {
-                let (status, body) = pending.answer(&answer)?;
-                return if status >= 400 { Err(body["error"].as_str().unwrap_or("failed").to_string()) } else { Ok(body) };
+        for attempt in 0..2 {
+            let (wire, pending) = link::request(&me, &key, path, body, now_ms() + skew(host))?;
+            match post(host, p.port, "/v1/link", &wire, timeout) {
+                Ok(answer) => {
+                    let (status, body) = pending.answer(&answer)?;
+                    return if status >= 400 { Err(body["error"].as_str().unwrap_or("failed").to_string()) } else { Ok(body) };
+                }
+                // Clocks apart: learn by how much and send a new request once.
+                Err(e) if e == "stale" && attempt == 0 && learn_clock(host, p.port) => last = e,
+                Err(e) => {
+                    last = e;
+                    break;
+                }
             }
-            Err(e) => last = e,
         }
     }
     Err(last)

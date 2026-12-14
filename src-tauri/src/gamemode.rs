@@ -28,7 +28,71 @@ static SINCE: Mutex<Option<Instant>> = Mutex::new(None);
 pub fn full_screen() -> bool {
     use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
     // SAFETY: no arguments; only returns a value.
-    unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_BUSY || s == QUNS_PRESENTATION_MODE)
+    let state = unsafe { SHQueryUserNotificationState() };
+    if state.as_ref().is_ok_and(|s| *s == QUNS_RUNNING_D3D_FULL_SCREEN) {
+        return !front_is_app();
+    }
+    // "Busy" is also Windows' "do not disturb" and a presentation: it counts only when the window in front
+    // really fills its screen and is not an ordinary program (a browser, a messenger, an editor).
+    state.is_ok_and(|s| s == QUNS_BUSY || s == QUNS_PRESENTATION_MODE) && front_fills_screen() && !front_is_app()
+}
+
+/// Programs that fill the screen without being games: browsers, messengers, editors, players, DelphEye itself.
+const NOT_GAMES: &[&str] = &[
+    "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "zen", "arc", "yandex", "telegram", "discord", "slack", "teams", "ms-teams",
+    "zoom", "whatsapp", "viber", "signal", "skype", "claude", "chatgpt", "code", "cursor", "codex", "windsurf", "devenv", "rider64", "idea64", "pycharm64",
+    "webstorm64", "clion64", "studio64", "notepad", "notepad++", "obsidian", "notion", "spotify", "vlc", "mpc-hc64", "mpc-be64", "potplayermini64", "wmplayer",
+    "video.ui", "photos", "microsoft.photos", "acrobat", "acrord32", "winword", "excel", "powerpnt", "outlook", "olk", "onenote", "explorer", "delpheye",
+    "wallpaper32", "wallpaper64", "ui32", "obs64", "steamwebhelper", "steam", "epicgameslauncher", "riotclientux", "riotclientservices", "battle.net",
+    "galaxyclient", "eadesktop", "ubisoftconnect", "applicationframehost", "searchhost", "shellexperiencehost", "msedgewebview2", "phoneexperiencehost",
+    "lockapp", "filmora", "wondershare filmora", "premiere pro", "afterfx", "photoshop", "blender", "figma", "postman", "windowsterminal", "powershell",
+];
+
+/// A program by its file name ("chrome.exe" or a full path) that is never counted as a game.
+pub fn is_app_not_game(name: &str) -> bool {
+    let n = name.rsplit(['\\', '/']).next().unwrap_or(name).to_lowercase();
+    NOT_GAMES.contains(&n.trim_end_matches(".exe"))
+}
+
+/// The window in front belongs to a Chromium or Electron program (Chrome, Edge, Discord, Claude, VS Code…) or to
+/// a program from the list above.
+pub fn front_is_app() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId};
+    // SAFETY: reads the foreground window's class name and process id into local buffers.
+    unsafe {
+        let w = GetForegroundWindow();
+        let mut buf = [0u16; 128];
+        let n = GetClassNameW(w, &mut buf);
+        let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        if class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass" || class == "CabinetWClass" {
+            return true;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(w, Some(&mut pid));
+        pid == std::process::id() || crate::processes::peek(|s| s.iter().find(|x| x.pid == pid).map(|x| is_app_not_game(&x.name))).unwrap_or(false)
+    }
+}
+
+/// The window in front covers its whole monitor (taskbar included), as a full-screen game does.
+fn front_fills_screen() -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
+    // SAFETY: reads the foreground window's rectangle and its monitor's into local structs.
+    unsafe {
+        let w = GetForegroundWindow();
+        let mut r = RECT::default();
+        if GetWindowRect(w, &mut r).is_err() {
+            return false;
+        }
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(m, &mut mi).as_bool() {
+            return false;
+        }
+        let s = mi.rcMonitor;
+        r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom
+    }
 }
 
 /// Whether game mode is on right now.

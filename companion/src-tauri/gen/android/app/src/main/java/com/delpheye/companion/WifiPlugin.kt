@@ -157,6 +157,8 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
     fun http(invoke: Invoke) {
         val args = invoke.parseArgs(HttpArgs::class.java)
         Thread {
+            // Once connected, the request may already be with the PC: the app must not send it again.
+            var sent = false
             try {
                 val cm = activity.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                 @Suppress("DEPRECATION")
@@ -171,6 +173,10 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                     conn.requestMethod = "POST"
                     conn.doOutput = true
                     conn.setRequestProperty("Content-Type", "application/json")
+                }
+                conn.connect()
+                sent = true
+                if (body != null) {
                     conn.outputStream.use { it.write(body.toByteArray()) }
                 }
                 val status = conn.responseCode
@@ -182,7 +188,7 @@ class WifiPlugin(private val activity: Activity) : Plugin(activity) {
                 ret.put("wifi", wifi != null)
                 invoke.resolve(ret)
             } catch (e: Exception) {
-                invoke.reject(e.toString())
+                invoke.reject(if (sent) "[sent] $e" else e.toString())
             }
         }.start()
     }

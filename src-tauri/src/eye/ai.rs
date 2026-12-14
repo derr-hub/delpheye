@@ -222,7 +222,13 @@ fn chat_once(p: Provider, model: &str, system: &str, messages: &[Message], tools
         });
     }
     let tools: Vec<Value> = tools.iter().map(|t| json!({ "type": "function", "function": { "name": t.name, "description": t.description, "parameters": t.parameters } })).collect();
-    let body = json!({ "model": model, "messages": msgs, "tools": tools });
+    let mut body = json!({ "model": model, "messages": msgs, "tools": tools });
+    if p == Provider::Local {
+        // Qwen thinks aloud for minutes on a laptop card before it answers: the phone stops waiting, and the
+        // thinking is thrown away anyway. The answer, without it.
+        body["chat_template_kwargs"] = json!({ "enable_thinking": false });
+        body["max_tokens"] = json!(1500);
+    }
     let mut req = a.post(format!("{}/chat/completions", p.openai_base(0)));
     if !k.is_empty() {
         req = req.header("Authorization", format!("Bearer {k}"));

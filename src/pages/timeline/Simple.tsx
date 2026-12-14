@@ -102,7 +102,7 @@ export function TimelineSimple({ stats, events }: { stats: Stats | null; events:
 
   const why = async (n: Notable) => {
     setOpen((o) => ({ ...o, [n.e.id]: "loading" }));
-    const s = n.problem === "heat" ? await heatStory({ from: n.e.t - 30 * 60, to: n.e.t + 5 * 60 }) : await crashStory(n.e.kind === "crash" ? "" : n.e.name);
+    const s = n.problem === "heat" ? await heatStory({ from: n.e.t - 30 * 60, to: n.e.t + 5 * 60, at: n.e.t }) : await crashStory(n.e.kind === "crash" ? "" : n.e.name, n.e.id);
     setOpen((o) => ({ ...o, [n.e.id]: s }));
   };
   const send = (q: string) => {

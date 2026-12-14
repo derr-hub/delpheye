@@ -281,8 +281,10 @@ function Consumers() {
   const { t } = useTranslation();
   const fmt = useFmt();
   const groups = useGroups();
-  const byCpu = [...groups].sort((a, b) => b.cpu - a.cpu).slice(0, 5);
-  const byMemory = [...groups].sort((a, b) => b.memory - a.memory).slice(0, 5);
+  // Near-equal values (0.1 % and 0.1 %) swapped places every second and the rows flew through each other:
+  // rank by what is shown, ties by name, so the order only moves when the numbers really differ.
+  const byCpu = [...groups].sort((a, b) => Math.round(b.cpu * 2) - Math.round(a.cpu * 2) || a.id.localeCompare(b.id)).slice(0, 5);
+  const byMemory = [...groups].sort((a, b) => Math.round(b.memory / 2 ** 23) - Math.round(a.memory / 2 ** 23) || a.id.localeCompare(b.id)).slice(0, 5);
   const top = byMemory[0];
   const busiest = byCpu[0];
   const list = (items: typeof groups, metric: "cpu" | "memory") => {
@@ -291,7 +293,7 @@ function Consumers() {
     return (
       <ul className="space-y-1.5">
         {items.map((g) => (
-          <motion.li key={g.id} layout="position" transition={{ type: "spring", stiffness: 160, damping: 26 }}>
+          <motion.li key={g.id} layout="position" transition={{ type: "spring", stiffness: 420, damping: 40 }}>
             <button className="group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left hover:bg-raised/60" onClick={() => useProcesses.setState({ selected: keyOf(g.main) })}>
               <ProcIcon proc={g.main} size={16} />
               <span className="min-w-0 flex-1">

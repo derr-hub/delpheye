@@ -234,7 +234,7 @@ pub fn stories(app: &AppHandle, since: i64, uk: bool) -> Vec<Value> {
     }
     let role = crate::home::centre::role(app);
     if (role.role == "centre" || role.role.is_empty() || role.role == "none") && away > 30 * 60 && !crate::companion::hub::members(app).iter().any(|m| m.kind == "linux" && m.power == "active") {
-        cards.push(json!({ "kind": "watch", "title": t("Дім уночі", "The home at night"), "big": span(away, uk), "text": t("Мережу ніхто не стеріг, поки ПК не працював.", "Nobody watched the network while the PC was not running.") }));
+        cards.push(json!({ "kind": "watch", "title": t("Дім без нагляду", "The home unwatched"), "big": span(away, uk), "text": t("Мережу ніхто не стеріг, поки ПК не працював.", "Nobody watched the network while the PC was not running.") }));
     }
     let mut todo: Vec<Value> = Vec::new();
     for d in crate::disk::disk_drives().unwrap_or_default() {

@@ -165,8 +165,22 @@ fn apply(app: &AppHandle, l: &Layout) {
         };
         let _ = w.set_size(PhysicalSize::new(pw, ph));
         let _ = w.set_position(PhysicalPosition::new(px, py));
+        to_bottom(&w);
     }
     let _ = app.emit("widgets:changed", l);
+}
+
+/// Under every other window, now: Windows keeps a window "at the bottom" only when the order changes, and a new
+/// or moved window stays on top until then (the widgets covered DelphEye's own window).
+fn to_bottom(w: &tauri::WebviewWindow) {
+    use windows::Win32::UI::WindowsAndMessaging::{HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+    let _ = w.set_always_on_bottom(true);
+    if let Ok(hwnd) = w.hwnd() {
+        // SAFETY: the handle is this live window's own.
+        unsafe {
+            let _ = SetWindowPos(windows::Win32::Foundation::HWND(hwnd.0 as _), Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
 }
 
 /// At launch: the widgets as they were left.
@@ -200,6 +214,7 @@ pub async fn widgets_screens(app: AppHandle) -> Vec<Screen> {
 #[tauri::command]
 pub async fn widgets_moved(app: AppHandle, id: String) -> Option<Layout> {
     let w = app.get_webview_window(&format!("{PREFIX}{id}"))?;
+    to_bottom(&w);
     let pos = w.outer_position().ok()?;
     let size = w.outer_size().ok()?;
     let all = screens(&app);

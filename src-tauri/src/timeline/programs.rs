@@ -102,7 +102,7 @@ impl Live {
             cpu: (self.cpu / self.n.max(1) as f64 * 10.0).round() / 10.0,
             mem: (self.mem / 1_048_576) as i64,
             disk: (self.disk / 1_048_576.0) as i64,
-            game: in_game_folder(&self.exe) || self.full >= 120,
+            game: in_game_folder(&self.exe) || (self.full >= 120 && !crate::gamemode::is_app_not_game(&self.exe)),
             spans: self.spans.clone(),
         }
     }

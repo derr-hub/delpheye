@@ -305,7 +305,9 @@ fn path(app: &AppHandle) -> Option<std::path::PathBuf> {
 }
 
 pub fn load(app: &AppHandle) -> Vec<Report> {
-    path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let all: Vec<Report> = path(app).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // Sessions recorded before 1.2.1 for programs that are not games (a browser, a messenger) are not shown.
+    all.into_iter().filter(|r| !crate::gamemode::is_app_not_game(&r.name)).collect()
 }
 
 fn save(app: &AppHandle, r: &Report) {
@@ -343,6 +345,9 @@ fn game_in_front(fps_seen: bool) -> Option<(u32, String)> {
         return None;
     }
     let name = crate::processes::peek(|s| s.iter().find(|x| x.pid == pid).map(|x| x.name.clone()))?;
+    if crate::gamemode::is_app_not_game(&name) {
+        return None;
+    }
     (crate::timeline::is_game(pid) || (fps_seen && crate::gamemode::full_screen())).then_some((pid, name))
 }
 

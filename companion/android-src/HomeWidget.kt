@@ -114,7 +114,7 @@ object HomeWidget {
         val word = when {
             devices.length() == 0 -> if (uk) "Під'єднай ПК" else "Connect a PC"
             level == "alarm" -> if (uk) "Тривога" else "Alarm"
-            level == "check" -> if (uk) "Перевір" else "Check"
+            level == "check" -> if (uk) "Увага" else "Check"
             else -> if (uk) "Спокійно" else "Calm"
         }
         v.setTextViewText(R.id.w_word, word)

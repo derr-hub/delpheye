@@ -102,7 +102,7 @@ function fakeAnswer(url: string, body: any): unknown {
           { kind: "night", title: "Як спав ПК", big: "10 год 37 хв", from: now - 12 * 3600, to: now, periods: [{ from: now - 11 * 3600, to: now - 25 * 60, state: "hibernate", words: "глибокий сон (гібернація)" }] },
           { kind: "events", title: "Що сталося", big: 3, risky: 0, items: [{ title: "Новий пристрій: Galaxy-S23", level: "warn", at: now - 7200 }, { title: "Оновлено Discord", level: "info", at: now - 5000 }, { title: "Нова служба: GoogleUpdater", level: "info", at: now - 3000 }] },
           { kind: "crash", title: "Збій", app: "SilverPalaceLauncherGlobal", times: 2, cause: "Падає в драйвері відеокарти Intel (igd10umt64xe.DLL, версія 32.0.101.9175).", certainty: "exact", advice: ["Онови драйвер відеокарти з сайту виробника."] },
-          { kind: "watch", title: "Дім уночі", big: "10 год 37 хв", text: "Мережу ніхто не стеріг, поки ПК не працював." },
+          { kind: "watch", title: "Дім без нагляду", big: "10 год 37 хв", text: "Мережу ніхто не стеріг, поки ПК не працював." },
           { kind: "todo", title: "Варто зробити", items: [{ text: "Диск C: майже повний (73 ГБ вільно)", choice: { label: "Що видалити?", ask: "Що видалити, щоб звільнити місце?" } }] },
         ],
       };

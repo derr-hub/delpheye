@@ -12,6 +12,9 @@ object Link {
     /** Seals a request: `{"id":…,"wire":{…}}`, or `{"error":…}`. */
     @JvmStatic external fun request(pc: String, me: String, path: String, body: String): String
 
+    /** The PC's clock (ms), after it refused a request as too far from its own time. */
+    @JvmStatic external fun clock(pcNow: Long)
+
     /** Opens the PC's answer to request `id`: its body, or `{"error":…}`. */
     @JvmStatic external fun answer(id: Long, wire: String): String
 }

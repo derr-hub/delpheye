@@ -395,7 +395,7 @@ export function NetworkView() {
             <li>{L("Підміна роутера (так підслуховують мережу) — стежу.", "A swapped router (how networks are eavesdropped) — watching.")}</li>
             <li>{L("Роутер, інтернет і DNS — щохвилини, кожна мережа окремо.", "Router, internet and DNS — every minute, each network on its own.")}</li>
             <li className={h.canary && h.canaryPorts.length ? "" : "warn"}>{L("Пастка для сканерів", "Scanner trap")} — {h.canary && h.canaryPorts.length ? L(`працює (порти ${h.canaryPorts.join(", ")})`, `on (ports ${h.canaryPorts.join(", ")})`) : L("вимкнена", "off")}.</li>
-            <li className={h.upnp?.length ? "warn" : ""}>{L("Двері в інтернет через UPnP", "Doors to the internet via UPnP")} — {h.upnp === null ? L("у роутері вимкнено (добре)", "off in the router (good)") : h.upnp.length ? L(`відчинено: ${h.upnp.length}`, `open: ${h.upnp.length}`) : L("жодних", "none")}.</li>
+            <li className={h.upnp?.length ? "warn" : ""}>{L("Двері в інтернет через UPnP", "Doors to the internet via UPnP")} — {h.upnp === null ? L("роутер не відповів — відчинених не видно", "the router did not answer — none visible") : h.upnp.length ? L(`відчинено: ${h.upnp.length}`, `open: ${h.upnp.length}`) : L("жодних", "none")}.</li>
             <li className={h.signins ? "" : "warn"}>{L("Підбір пароля до ПК", "Password guessing on the PC")} — {h.signins ? L("стежу", "watching") : L("видно лише з правами адміністратора на ПК", "seen only with administrator rights on the PC")}.</li>
             <li>{L("Чужі — тривога щоразу, як з'являться; гості — коли скінчиться їхній час.", "Strangers — an alarm every time they show up; guests — when their time runs out.")}</li>
           </ul>

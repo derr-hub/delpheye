@@ -449,7 +449,20 @@ function keepNode(id: string, p: Partial<Node>) {
   set({ nodes });
 }
 
+/** Devices being asked now: a second check of the same one (the app coming back to front) waits its turn. */
+const asking = new Set<string>();
+
 export async function refresh(n: Node) {
+  if (asking.has(n.id)) return;
+  asking.add(n.id);
+  try {
+    await refreshOnce(n);
+  } finally {
+    asking.delete(n.id);
+  }
+}
+
+async function refreshOnce(n: Node) {
   const hosts = [n.host, ...(n.hosts ?? []).filter((h) => h !== n.host)];
   let last = "";
   for (const host of hosts) {
@@ -476,7 +489,11 @@ export async function refresh(n: Node) {
   }
   const m = (misses[n.id] = (misses[n.id] ?? 0) + 1);
   due[n.id] = Date.now() + BACKOFF[Math.min(m - 1, BACKOFF.length - 1)] * 1000;
-  patch(n.id, { lost: true, forgotten: last.includes("not-paired") });
+  // One slow answer (a PC busy with a game, Wi-Fi waking with the phone) is not "not answering": the second
+  // miss in a row is. A refused pairing is said at once.
+  const seenBefore = !!state.live[n.id]?.status && !state.live[n.id]?.lost;
+  if (m >= 2 || !seenBefore || last.includes("not-paired")) patch(n.id, { lost: true, forgotten: last.includes("not-paired") });
+  else due[n.id] = Date.now() + 3000;
   // Several misses: look through the network (at most once in 2 minutes) for where it went.
   if (m >= 3 && !last.includes("not-paired") && Date.now() - lastLook > 120_000) {
     lastLook = Date.now();
@@ -702,7 +719,7 @@ function pushWidget() {
   const all = state.home?.devices ?? [];
   const unsortedNow = all.filter((d) => !d.trust && !d.thisPc && d.online).sort((a, b) => b.firstSeen - a.firstSeen);
   const kid = (state.home?.groups ?? []).find((g) => /дит|kid|child|діт|син|доч/i.test(g.name));
-  const home = { online: all.filter((d) => d.online).length, strangers: all.filter((d) => d.trust === "stranger" && d.online).length, fresh: unsortedNow.slice(0, 1).map((d) => ({ mac: d.mac, name: d.name || d.maker || d.ip, ip: d.ip })), unsorted: unsortedNow.length };
+  const home = { online: all.filter((d) => d.online).length, strangers: all.filter((d) => d.trust === "stranger" && d.online).length, guests: all.filter((d) => d.trust === "guest" && d.online).length, mine: all.filter((d) => (d.trust === "mine" || d.trust === "family" || d.thisPc) && d.online).length, fresh: unsortedNow.slice(0, 1).map((d) => ({ mac: d.mac, name: d.name || d.maker || d.ip, ip: d.ip })), unsorted: unsortedNow.length };
   const child = kid ? { id: kid.id, name: kid.name, off: !!kid.wifiOff, until: kid.offUntil ?? null, devices: kid.macs.length } : null;
   const picture = { at: Date.now(), level: v.level, online: devices.filter((d) => d.state === "active").length, devices, alerts, home, child, role: state.role, main: mainPc(state)?.id ?? null, uk: L("1", "") === "1" };
   invoke("widget", { picture }).catch(() => {});
@@ -785,7 +802,9 @@ async function checkUpdate() {
   let best: State["update"] = null;
   for (const n of state.nodes.filter((x) => x.kind !== "linux")) {
     const h = await hello(n.host, n.port).catch(() => null);
-    if (h?.version && newer(h.version, best?.version ?? mine)) best = { version: h.version, url: `http://${n.host}:${n.port}/DelphEye-Companion.apk`, pc: n.name };
+    // The phone app the PC carries has its own version (1.2 and later say it); an older PC only its own.
+    const offered = h?.phoneApp;
+    if (offered && newer(offered, best?.version ?? mine)) best = { version: offered, url: `http://${n.host}:${n.port}/DelphEye-Companion.apk`, pc: n.name };
   }
   set({ update: best });
 }

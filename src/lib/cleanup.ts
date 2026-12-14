@@ -114,6 +114,26 @@ export function selectedBytes(report: ScanReport, selected: Set<string>): number
   return sum;
 }
 
+/** Everything risk-free that this run may delete: what a scan ticks by itself. */
+export function safeSelection(report: ScanReport): Set<string> {
+  const selected = new Set<string>();
+  for (const c of report.categories)
+    if (c.risk === "safe" && !c.running)
+      for (const t of c.targets) if (isSelectable(report, t)) selected.add(targetKey(c.id, t.id));
+  return selected;
+}
+
+/** How much a safe clean-up frees, whatever is ticked on the full page now (Simple mode's figure). */
+export const safeBytes = (report: ScanReport) => selectedBytes(report, safeSelection(report));
+
+/** The safe clean-up (Simple mode): ticks exactly the risk-free part, then cleans. */
+export async function cleanSafe() {
+  const report = useCleanup.getState().report;
+  if (!report) return;
+  useCleanup.setState({ selected: safeSelection(report) });
+  await clean();
+}
+
 /** Scans for removable files. Nothing is deleted. */
 export async function scan() {
   const before = useCleanup.getState();

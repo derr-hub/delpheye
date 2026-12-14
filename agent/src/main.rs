@@ -323,7 +323,7 @@ fn handle(a: &Agent, mut stream: TcpStream, peer: SocketAddr) {
         return;
     };
     match (method.as_str(), path.as_str()) {
-        ("GET", "/hello") => respond(&mut stream, 200, &json!({ "app": "delpheye-agent", "kind": "linux", "name": host_name(), "version": VERSION, "link": link::SPEAKS })),
+        ("GET", "/hello") => respond(&mut stream, 200, &json!({ "app": "delpheye-agent", "kind": "linux", "name": host_name(), "version": VERSION, "link": link::SPEAKS, "now": now_ms() })),
         ("POST", "/pair") if !a.saved.lock().unwrap().phones.is_empty() => respond(&mut stream, 400, &json!({ "error": "update-app" })),
         ("POST", "/pair") => {
             let mut s = a.saved.lock().unwrap();

@@ -14,9 +14,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
-import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.Tile
@@ -35,8 +33,9 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * The home-screen widgets of 2.0, each drawn as one picture (gradients, rings, lines — what plain widget views
- * cannot do) with real buttons laid over it:
+ * The home-screen widgets (redone in 1.2.2): real views — sharp text at any size, the chosen theme — with only
+ * small pictures (a load line, the Eye) and buttons. Before, each was one picture the size of the widget, which
+ * went over Android's limit, so some would not add and the rest showed one or two numbers:
  * - Device: one PC live — its load as a big number and a line, memory, temperature, the game; switch PCs;
  * - Eye: the living iris — tap and talk;
  * - Network: who is online and the newest unknown device, with "Mine / Guest / Stranger" right on it;
@@ -90,82 +89,78 @@ object Widgets2 {
     private fun style(ctx: Context): JSONObject = try { JSONObject(HomeLink.prefs(ctx).getString("widgetStyle", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
     fun uk(ctx: Context) = pic(ctx).optString("uk", if (HomeLink.uk(ctx)) "1" else "") == "1" || HomeLink.uk(ctx)
 
-    private class Look(val bgTop: Int, val bgBottom: Int, val fg: Int, val muted: Int, val accent: Int, val line: Int)
+    /** A theme: the card's background, its text colours, the buttons. */
+    private class Look(val bg: Int, val fg: Int, val muted: Int, val accent: Int, val line: Int, val btn: Int, val btnText: Int, val alpha: Int)
 
     private fun look(ctx: Context): Look {
         val s = style(ctx)
         val a = (s.optDouble("opacity", 0.94).coerceIn(0.35, 1.0) * 255).toInt()
-        fun withA(c: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
         return when (s.optString("theme", "dark")) {
-            "light" -> Look(withA(Color.parseColor("#F4F6FB")), withA(Color.parseColor("#E3E8F2")), Color.parseColor("#141821"), Color.parseColor("#5D6778"), Color.parseColor("#3B6FE0"), Color.parseColor("#D3DAE6"))
+            "light" -> Look(R.drawable.wcard_light, Color.parseColor("#141821"), Color.parseColor("#5D6778"), Color.parseColor("#3B6FE0"), Color.parseColor("#C9D2E2"), R.drawable.wbtn_light, Color.parseColor("#2448A8"), a)
             "wall" -> if (Build.VERSION.SDK_INT >= 31) {
                 val r = ctx.resources
-                Look(withA(r.getColor(android.R.color.system_accent1_800, null)), withA(r.getColor(android.R.color.system_neutral1_900, null)), r.getColor(android.R.color.system_accent1_50, null), r.getColor(android.R.color.system_accent1_200, null), r.getColor(android.R.color.system_accent1_300, null), r.getColor(android.R.color.system_accent1_700, null))
-            } else Look(withA(Color.parseColor("#1C2330")), withA(Color.parseColor("#0F1318")), Color.parseColor("#EEF2FA"), Color.parseColor("#94A0B0"), Color.parseColor("#7AA7FF"), Color.parseColor("#263040"))
-            else -> Look(withA(Color.parseColor("#1E2636")), withA(Color.parseColor("#0C0F15")), Color.parseColor("#EEF2FA"), Color.parseColor("#94A0B0"), Color.parseColor("#7AA7FF"), Color.parseColor("#2A3446"))
+                Look(R.drawable.wcard_wall, r.getColor(android.R.color.system_accent1_50, null), r.getColor(android.R.color.system_accent1_200, null), r.getColor(android.R.color.system_accent1_300, null), r.getColor(android.R.color.system_accent1_700, null), R.drawable.widget_btn2, Color.WHITE, a)
+            } else dark(a)
+            else -> dark(a)
         }
     }
 
-    /** The widget's size now, in pixels (what the launcher gives it). */
-    private fun size(ctx: Context, id: Int, w0: Int, h0: Int): Pair<Int, Int> {
+    private fun dark(a: Int) = Look(R.drawable.wcard_dark, Color.parseColor("#EEF2FA"), Color.parseColor("#94A0B0"), Color.parseColor("#7AA7FF"), Color.parseColor("#2A3446"), R.drawable.widget_btn2, Color.WHITE, a)
+
+    /** The widget's size now, in dp (what the launcher gives it). */
+    private fun sizeDp(ctx: Context, id: Int, w0: Int, h0: Int): Pair<Int, Int> {
         val o: Bundle = AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id)
-        val d = ctx.resources.displayMetrics.density
         val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, w0).takeIf { it > 0 } ?: w0
         val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, h0).takeIf { it > 0 } ?: h0
-        return Pair((min(w, 420) * d).toInt(), (min(h, 420) * d).toInt())
+        return Pair(w, h)
     }
 
-    private class Pen(val ctx: Context, val c: Canvas, val w: Float, val h: Float, val lk: Look) {
+    /**
+     * A small picture: at most [maxPx] on its long side, so a widget never comes near the ~1 MB Android lets
+     * through (a full-size picture of 1500 × 1500 px was 9 MB, and the launcher answered "could not add").
+     */
+    private fun small(ctx: Context, wDp: Float, hDp: Float, maxPx: Int, draw: (Canvas, Float, Float, Float) -> Unit): Bitmap {
         val d = ctx.resources.displayMetrics.density
-        fun sp(v: Float) = v * d
-        fun text(t: String, x: Float, y: Float, size: Float, color: Int, bold: Boolean = false, alignRight: Boolean = false, maxW: Float = w) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.color = color
-                textSize = sp(size)
-                typeface = if (bold) Typeface.create("sans-serif-medium", Typeface.BOLD) else Typeface.create("sans-serif", Typeface.NORMAL)
-                textAlign = if (alignRight) Paint.Align.RIGHT else Paint.Align.LEFT
-            }
-            var s = t
-            while (s.length > 1 && p.measureText(s) > maxW) s = s.dropLast(2) + "…"
-            c.drawText(s, x, y, p)
-        }
-        fun dot(x: Float, y: Float, r: Float, color: Int, glow: Boolean = true) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-            if (glow) p.setShadowLayer(r * 2.4f, 0f, 0f, color)
-            c.drawCircle(x, y, r, p)
-        }
-        fun line(values: List<Int>, x: Float, y: Float, lw: Float, lh: Float, color: Int, max: Float = 100f) {
-            if (values.size < 2) return
-            val path = Path()
-            values.forEachIndexed { i, v ->
-                val px = x + lw * i / (values.size - 1)
-                val py = y + lh - lh * (v.coerceAtMost(max.toInt()) / max)
-                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-            }
-            val fill = Path(path).apply { lineTo(x + lw, y + lh); lineTo(x, y + lh); close() }
-            c.drawPath(fill, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, y, 0f, y + lh, Color.argb(90, Color.red(color), Color.green(color), Color.blue(color)), Color.argb(0, 0, 0, 0), Shader.TileMode.CLAMP) })
-            c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeWidth = sp(2.2f); strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND })
-        }
-        fun ring(cx: Float, cy: Float, r: Float, v: Float, color: Int) {
-            val rect = RectF(cx - r, cy - r, cx + r, cy + r)
-            c.drawArc(rect, 0f, 360f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = lk.line; style = Paint.Style.STROKE; strokeWidth = sp(6f) })
-            c.drawArc(rect, -90f, 360f * v.coerceIn(0f, 1f), false, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeWidth = sp(6f); strokeCap = Paint.Cap.ROUND })
-        }
-    }
-
-    private fun canvas(ctx: Context, w: Int, h: Int, draw: Pen.() -> Unit): Bitmap {
-        val bmp = Bitmap.createBitmap(w.coerceAtLeast(50), h.coerceAtLeast(50), Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val lk = look(ctx)
-        val d = ctx.resources.displayMetrics.density
-        val r = 26 * d
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, w * 0.6f, h.toFloat(), lk.bgTop, lk.bgBottom, Shader.TileMode.CLAMP) }
-        c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, bg)
-        // A soft light in the corner, as on the app's cards.
-        c.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(w.toFloat(), 0f, w * 0.9f, Color.argb(46, Color.red(lk.accent), Color.green(lk.accent), Color.blue(lk.accent)), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
-        c.drawRoundRect(RectF(0.5f * d, 0.5f * d, w - 0.5f * d, h - 0.5f * d), r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lk.line; style = Paint.Style.STROKE; strokeWidth = d })
-        Pen(ctx, c, w.toFloat(), h.toFloat(), lk).draw()
+        val scale = min(d, maxPx / maxOf(wDp, hDp))
+        val w = (wDp * scale).toInt().coerceAtLeast(8)
+        val h = (hDp * scale).toInt().coerceAtLeast(8)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        draw(Canvas(bmp), w.toFloat(), h.toFloat(), scale)
         return bmp
+    }
+
+    /** A load line with a soft fill under it. */
+    private fun chart(ctx: Context, values: List<Int>, wDp: Int, color: Int, line: Int): Bitmap = small(ctx, wDp.toFloat(), 44f, 480) { c, w, h, s ->
+        val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = line; strokeWidth = s * 0.8f }
+        c.drawLine(0f, h - s, w, h - s, grid)
+        if (values.size < 2) return@small
+        val top = 100f
+        val path = Path()
+        values.forEachIndexed { i, v ->
+            val x = w * i / (values.size - 1)
+            val y = (h - 3 * s) - (h - 6 * s) * (v.coerceIn(0, 100) / top)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        val fill = Path(path).apply { lineTo(w, h); lineTo(0f, h); close() }
+        c.drawPath(fill, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, h, Color.argb(110, Color.red(color), Color.green(color), Color.blue(color)), Color.argb(0, 0, 0, 0), Shader.TileMode.CLAMP) })
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeWidth = 2.2f * s; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND })
+    }
+
+    /** The Eye: a glow, the iris with its fibres, the pupil, a glint. */
+    private fun iris(ctx: Context, accent: Int): Bitmap = small(ctx, 96f, 96f, 300) { c, w, h, _ ->
+        val cx = w / 2
+        val cy = h / 2
+        val r = w * 0.34f
+        c.drawCircle(cx, cy, r * 1.45f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(cx, cy, r * 1.45f, Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent)), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
+        c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(cx, cy, r, intArrayOf(Color.parseColor("#0B1020"), Color.parseColor("#3B6FE0"), Color.parseColor("#9FD2FF"), Color.parseColor("#2A3B8A")), floatArrayOf(0.28f, 0.45f, 0.75f, 1f), Shader.TileMode.CLAMP) })
+        val fib = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 255, 255, 255); strokeWidth = w / 160f }
+        for (i in 0 until 48) {
+            val a = (i * 7.5 * Math.PI / 180)
+            val o = r * (0.8f + (i % 3) * 0.06f)
+            c.drawLine(cx + (r * 0.34f * cos(a)).toFloat(), cy + (r * 0.34f * sin(a)).toFloat(), cx + (o * cos(a)).toFloat(), cy + (o * sin(a)).toFloat(), fib)
+        }
+        c.drawCircle(cx, cy, r * 0.3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#05070D") })
+        c.drawCircle(cx - r * 0.12f, cy - r * 0.14f, r * 0.08f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
     }
 
     private fun stateColor(s: String) = when (s) { "active" -> SAFE; "asleep" -> SLEEP; "off" -> Color.parseColor("#5A6677"); else -> WARN }
@@ -175,6 +170,8 @@ object Widgets2 {
         "off" -> if (uk) "вимкнений" else "off"
         else -> if (uk) "не відповідає" else "not answering"
     }
+
+    private fun clock(ms: Long) = if (ms > 0) java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms)) else ""
 
     // ───────────── intents ─────────────
 
@@ -193,105 +190,152 @@ object Widgets2 {
     }
 
     private val BTN = listOf(R.id.w_a0, R.id.w_a1, R.id.w_a2, R.id.w_a3)
+    private val STAT = listOf(Triple(R.id.w_s0, R.id.w_v0, R.id.w_l0), Triple(R.id.w_s1, R.id.w_v1, R.id.w_l1), Triple(R.id.w_s2, R.id.w_v2, R.id.w_l2))
 
-    private fun buttons(v: RemoteViews, list: List<Pair<String, PendingIntent>>) {
-        v.setViewVisibility(R.id.w_actions, if (list.isEmpty()) View.GONE else View.VISIBLE)
-        BTN.forEachIndexed { i, b ->
-            if (i < list.size) {
-                v.setViewVisibility(b, View.VISIBLE)
-                v.setTextViewText(b, list[i].first)
-                v.setOnClickPendingIntent(b, list[i].second)
-            } else v.setViewVisibility(b, View.GONE)
+    /** One widget being filled in: what each part says, in the chosen look. */
+    private class Card(val v: RemoteViews, val lk: Look) {
+        fun title(t: String, dot: Int? = null, corner: String = "") {
+            v.setTextViewText(R.id.w_title, t)
+            v.setTextColor(R.id.w_title, lk.fg)
+            v.setViewVisibility(R.id.w_dot, if (dot == null) View.GONE else View.VISIBLE)
+            if (dot != null) v.setInt(R.id.w_dot, "setColorFilter", dot)
+            v.setTextViewText(R.id.w_corner, corner)
+            v.setTextColor(R.id.w_corner, lk.muted)
+        }
+        fun sub(t: String, color: Int = lk.muted) {
+            v.setViewVisibility(R.id.w_sub, if (t.isEmpty()) View.GONE else View.VISIBLE)
+            v.setTextViewText(R.id.w_sub, t)
+            v.setTextColor(R.id.w_sub, color)
+        }
+        fun big(value: String, unit: String = "", color: Int = lk.fg, size: Float = 34f) {
+            v.setViewVisibility(R.id.w_bigrow, if (value.isEmpty()) View.GONE else View.VISIBLE)
+            v.setTextViewText(R.id.w_big, value)
+            v.setTextColor(R.id.w_big, color)
+            v.setTextViewTextSize(R.id.w_big, android.util.TypedValue.COMPLEX_UNIT_SP, size)
+            v.setTextViewText(R.id.w_unit, unit)
+            v.setTextColor(R.id.w_unit, lk.muted)
+        }
+        fun stats(list: List<Pair<String, String>>, colors: List<Int?> = emptyList()) {
+            v.setViewVisibility(R.id.w_stats, if (list.isEmpty()) View.GONE else View.VISIBLE)
+            STAT.forEachIndexed { i, (cell, value, label) ->
+                if (i < list.size) {
+                    v.setViewVisibility(cell, View.VISIBLE)
+                    v.setTextViewText(value, list[i].first)
+                    v.setTextColor(value, colors.getOrNull(i) ?: lk.fg)
+                    v.setTextViewText(label, list[i].second)
+                    v.setTextColor(label, lk.muted)
+                } else v.setViewVisibility(cell, View.GONE)
+            }
+        }
+        fun chart(b: Bitmap?) {
+            v.setViewVisibility(R.id.w_chart, if (b == null) View.GONE else View.VISIBLE)
+            if (b != null) v.setImageViewBitmap(R.id.w_chart, b)
+        }
+        fun art(b: Bitmap?) {
+            v.setViewVisibility(R.id.w_art, if (b == null) View.GONE else View.VISIBLE)
+            if (b != null) v.setImageViewBitmap(R.id.w_art, b)
+        }
+        fun buttons(list: List<Pair<String, PendingIntent>>) {
+            v.setViewVisibility(R.id.w_actions, if (list.isEmpty()) View.GONE else View.VISIBLE)
+            BTN.forEachIndexed { i, b ->
+                if (i < list.size) {
+                    v.setViewVisibility(b, View.VISIBLE)
+                    v.setTextViewText(b, list[i].first)
+                    v.setTextColor(b, lk.btnText)
+                    v.setInt(b, "setBackgroundResource", lk.btn)
+                    v.setOnClickPendingIntent(b, list[i].second)
+                } else v.setViewVisibility(b, View.GONE)
+            }
         }
     }
 
     // ───────────── the widgets ─────────────
 
     fun render(ctx: Context, kind: String, id: Int): RemoteViews {
-        val v = RemoteViews(ctx.packageName, R.layout.widget_canvas)
+        val v = RemoteViews(ctx.packageName, R.layout.widget_card)
+        val lk = look(ctx)
+        v.setImageViewResource(R.id.w_bg, lk.bg)
+        v.setInt(R.id.w_bg, "setImageAlpha", lk.alpha)
+        val card = Card(v, lk)
         val p = pic(ctx)
         val uk = uk(ctx)
         val admin = p.optString("role", "admin") == "admin"
         val devices = p.optJSONArray("devices") ?: JSONArray()
         val code = id * 10
+        val at = clock(p.optLong("at"))
+        val (wDp, hDp) = sizeDp(ctx, id, 180, 180)
+        // A low widget keeps the essentials: no line, fewer words.
+        val roomy = hDp >= 150
         v.setOnClickPendingIntent(R.id.w_root, openApp(ctx, when (kind) { "eye" -> "eye-voice"; "net", "child" -> "network"; else -> "devices" }, code))
         val btns = mutableListOf<Pair<String, PendingIntent>>()
-        val reserve = 46f
+        card.chart(null)
+        card.art(null)
+        card.stats(emptyList())
         when (kind) {
             "device" -> {
                 val idx = HomeLink.prefs(ctx).getInt("w:dev:$id", 0)
                 val dv = if (devices.length() > 0) devices.getJSONObject(idx % devices.length()) else null
-                val (pw, ph) = size(ctx, id, 180, 180)
-                val many = devices.length() > 1
-                v.setImageViewBitmap(R.id.w_img, canvas(ctx, pw, ph) {
-                    val pad = sp(16f)
-                    if (dv == null) {
-                        text(if (uk) "Під'єднай ПК у застосунку" else "Connect a PC in the app", pad, h / 2, 13f, lk.muted)
-                        return@canvas
-                    }
+                if (dv == null) {
+                    card.title("DelphEye")
+                    card.sub("")
+                    card.big("—", if (uk) "Під'єднай ПК у застосунку" else "Connect a PC in the app")
+                } else {
                     val st = dv.optString("state")
-                    dot(pad + sp(4f), pad + sp(7f), sp(4.5f), stateColor(st))
-                    text(dv.optString("name"), pad + sp(16f), pad + sp(12f), 14f, lk.fg, bold = true, maxW = w - pad * 2 - sp(16f))
-                    text(stateWord(uk, st) + (if (dv.has("game")) " · 🎮 " + dv.optString("game") else ""), pad, pad + sp(30f), 11.5f, lk.muted, maxW = w - pad * 2)
-                    val cpu = dv.optDouble("cpu", 0.0).toInt()
-                    val big = if (st == "active") "$cpu" else "—"
-                    text(big, pad, pad + sp(78f), 46f, lk.fg, bold = true)
-                    val bw = Paint().apply { textSize = sp(46f); typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }.measureText(big)
-                    text(if (uk) "% процесор" else "% CPU", pad + bw + sp(6f), pad + sp(78f), 12f, lk.muted)
-                    val hist = dv.optJSONArray("hist")
-                    val vals = (0 until (hist?.length() ?: 0)).map { hist!!.getInt(it) }
-                    val bottom = h - pad - (if (many) sp(reserve) else 0f)
-                    val lineTop = pad + sp(92f)
-                    if (bottom - lineTop > sp(24f)) line(vals, pad, lineTop, w - pad * 2, bottom - lineTop - sp(22f), lk.accent)
-                    val chips = mutableListOf("${if (uk) "пам'ять" else "mem"} ${dv.optDouble("ram", 0.0).toInt()}%")
-                    if (dv.has("temp")) chips.add("${dv.optDouble("temp").toInt()}°")
-                    if (dv.has("fps") && !dv.isNull("fps")) chips.add("${dv.optInt("fps")} FPS")
-                    text(chips.joinToString("  ·  "), pad, bottom, 12f, lk.muted)
-                })
-                if (many) btns.add((if (uk) "⟳ Інший пристрій" else "⟳ Another device") to act(ctx, code + 1, mapOf("do" to "next", "widget" to "$id")))
+                    val many = devices.length() > 1
+                    card.title(dv.optString("name"), stateColor(st), if (many) "${idx % devices.length() + 1}/${devices.length()}" else at)
+                    val game = dv.optString("game")
+                    card.sub(stateWord(uk, st) + (if (game.isNotEmpty() && st == "active") " · " + game else ""), if (st == "active") lk.muted else stateColor(st))
+                    if (st == "active") {
+                        card.big("${dv.optDouble("cpu", 0.0).toInt()}%", if (uk) "процесор" else "CPU")
+                        val hist = dv.optJSONArray("hist")
+                        val vals = (0 until (hist?.length() ?: 0)).map { hist!!.getInt(it) }
+                        if (roomy && vals.size >= 2) card.chart(chart(ctx, vals, wDp, lk.accent, lk.line))
+                        val stats = mutableListOf("${dv.optDouble("ram", 0.0).toInt()}%" to (if (uk) "пам'ять" else "memory"))
+                        val colors = mutableListOf<Int?>(if (dv.optDouble("ram", 0.0) >= 90) WARN else null)
+                        if (dv.has("temp")) {
+                            val t = dv.optDouble("temp").toInt()
+                            stats.add("$t°" to (if (uk) "темп." else "temp"))
+                            colors.add(if (t >= 90) RISK else if (t >= 80) WARN else null)
+                        }
+                        if (dv.has("fps") && !dv.isNull("fps")) {
+                            stats.add("${dv.optInt("fps")}" to "FPS")
+                            colors.add(null)
+                        }
+                        card.stats(stats, colors)
+                    } else {
+                        card.big("—", if (st == "asleep") (if (uk) "ПК спить" else "the PC sleeps") else if (st == "off") (if (uk) "ПК вимкнений" else "the PC is off") else (if (uk) "немає зв'язку" else "no link"))
+                        if (admin && dv.optJSONArray("wake")?.length() ?: 0 > 0) btns.add((if (uk) "Розбудити" else "Wake") to act(ctx, code + 2, mapOf("do" to "wake", "node" to dv.optString("id"))))
+                    }
+                    if (many) btns.add((if (uk) "Інший ПК" else "Next PC") to act(ctx, code + 1, mapOf("do" to "next", "widget" to "$id")))
+                }
             }
             "eye" -> {
-                val (pw, ph) = size(ctx, id, 180, 180)
-                v.setImageViewBitmap(R.id.w_img, canvas(ctx, pw, ph) {
-                    val r = min(w, h) * 0.28f
-                    val cx = w / 2
-                    val cy = h * 0.42f
-                    // The iris: a glow, fibres, the pupil, a glint.
-                    c.drawCircle(cx, cy, r * 1.35f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(cx, cy, r * 1.35f, Color.argb(120, Color.red(lk.accent), Color.green(lk.accent), Color.blue(lk.accent)), Color.TRANSPARENT, Shader.TileMode.CLAMP) })
-                    c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = RadialGradient(cx, cy, r, intArrayOf(Color.parseColor("#0B1020"), Color.parseColor("#3B6FE0"), Color.parseColor("#9FD2FF"), Color.parseColor("#2A3B8A")), floatArrayOf(0.28f, 0.45f, 0.75f, 1f), Shader.TileMode.CLAMP) })
-                    val fib = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 255, 255, 255); strokeWidth = sp(0.8f) }
-                    for (i in 0 until 48) {
-                        val a = (i * 7.5 * Math.PI / 180)
-                        c.drawLine(cx + (r * 0.34f * cos(a)).toFloat(), cy + (r * 0.34f * sin(a)).toFloat(), cx + (r * (0.8f + (i % 3) * 0.06f) * cos(a)).toFloat(), cy + (r * (0.8f + (i % 3) * 0.06f) * sin(a)).toFloat(), fib)
-                    }
-                    c.drawCircle(cx, cy, r * 0.3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#05070D") })
-                    c.drawCircle(cx - r * 0.12f, cy - r * 0.14f, r * 0.08f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-                    val t1 = if (uk) "Запитай Око" else "Ask the Eye"
-                    val t2 = if (uk) "торкнись — і говори" else "tap — and talk"
-                    val p1 = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sp(14f); typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); color = lk.fg; textAlign = Paint.Align.CENTER }
-                    c.drawText(t1, cx, h * 0.82f, p1)
-                    c.drawText(t2, cx, h * 0.82f + sp(16f), Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = sp(11f); color = lk.muted; textAlign = Paint.Align.CENTER })
-                })
+                card.title(if (uk) "Око" else "The Eye", null, "")
+                card.sub("")
+                card.art(iris(ctx, lk.accent))
+                card.big(if (uk) "Запитай Око" else "Ask the Eye", "", lk.fg, 15f)
+                card.stats(emptyList())
+                v.setTextViewText(R.id.w_unit, if (uk) "торкнись — і говори" else "tap — and talk")
+                if (hDp >= 150) {
+                    btns.add((if (uk) "Голосом" else "By voice") to openApp(ctx, "eye-voice", code + 1))
+                    if (wDp >= 200) btns.add((if (uk) "Текстом" else "By text") to openApp(ctx, "eye", code + 2))
+                }
             }
             "net" -> {
                 val home = p.optJSONObject("home")
                 val fresh = home?.optJSONArray("fresh")?.optJSONObject(0)
-                val (pw, ph) = size(ctx, id, 250, 120)
-                v.setImageViewBitmap(R.id.w_img, canvas(ctx, pw, ph) {
-                    val pad = sp(16f)
-                    text(if (uk) "Удома в мережі" else "Online at home", pad, pad + sp(10f), 12f, lk.muted)
-                    val n = home?.optInt("online") ?: 0
-                    text(if (home == null) "—" else "$n", pad, pad + sp(52f), 40f, lk.fg, bold = true)
-                    val strangers = home?.optInt("strangers") ?: 0
-                    val un = home?.optInt("unsorted") ?: 0
-                    val line = when {
-                        strangers > 0 -> (if (uk) "чужих: $strangers" else "strangers: $strangers") to RISK
-                        fresh != null -> ((if (uk) "новий: " else "new: ") + fresh.optString("name") + " · " + fresh.optString("ip")) to WARN
-                        un > 0 -> (if (uk) "нерозібраних: $un" else "unsorted: $un") to WARN
-                        else -> (if (uk) "усі свої ✓" else "all known ✓") to SAFE
-                    }
-                    text(line.first, pad + sp(84f), pad + sp(44f), 12.5f, line.second, maxW = w - pad * 2 - sp(84f))
-                })
+                val strangers = home?.optInt("strangers") ?: 0
+                val un = home?.optInt("unsorted") ?: 0
+                val level = if (strangers > 0) RISK else if (fresh != null || un > 0) WARN else SAFE
+                card.title(if (uk) "Мережа дому" else "Home network", if (home == null) null else level, at)
+                card.big(if (home == null) "—" else "${home.optInt("online")}", if (home == null) (if (uk) "відкрий застосунок удома" else "open the app at home") else (if (uk) "пристроїв у мережі" else "devices online"))
+                card.sub(when {
+                    home == null -> ""
+                    fresh != null -> (if (uk) "Новий: " else "New: ") + fresh.optString("name").ifEmpty { fresh.optString("ip") }
+                    strangers > 0 -> if (uk) "Є чужі пристрої" else "Strangers are online"
+                    else -> if (uk) "Усі свої" else "All known"
+                }, if (fresh != null || strangers > 0) level else lk.muted)
+                if (home != null) card.stats(listOfNotNull(if (home.has("mine")) "${home.optInt("mine")}" to (if (uk) "своїх" else "mine") else null, "$un" to (if (uk) "нових" else "new"), "$strangers" to (if (uk) "чужих" else "strangers")), listOfNotNull(if (home.has("mine")) SAFE else null, if (un > 0) WARN else lk.fg, if (strangers > 0) RISK else lk.fg))
                 if (fresh != null && admin) {
                     val mac = fresh.optString("mac")
                     btns.add((if (uk) "Моє" else "Mine") to act(ctx, code + 1, mapOf("do" to "trust", "mac" to mac, "trust" to "mine")))
@@ -301,28 +345,23 @@ object Widgets2 {
             }
             "child" -> {
                 val ch = p.optJSONObject("child")
-                val (pw, ph) = size(ctx, id, 250, 120)
-                v.setImageViewBitmap(R.id.w_img, canvas(ctx, pw, ph) {
-                    val pad = sp(16f)
-                    if (ch == null) {
-                        text(if (uk) "👧 Дитина" else "👧 Child", pad, pad + sp(14f), 14f, lk.fg, bold = true)
-                        text(if (uk) "Створи групу «Дитина» в застосунку" else "Make a “Child” group in the app", pad, pad + sp(36f), 12f, lk.muted, maxW = w - pad * 2)
-                        return@canvas
-                    }
+                if (ch == null) {
+                    card.title(if (uk) "Дитина" else "Child")
+                    card.sub("")
+                    card.big("—", if (uk) "Створи групу «Дитина» в застосунку" else "Make a “Child” group in the app", lk.fg, 22f)
+                } else {
                     val off = ch.optBoolean("off")
-                    text("👧 " + ch.optString("name"), pad, pad + sp(14f), 14f, lk.fg, bold = true, maxW = w - pad * 2)
-                    text(if (off) (if (uk) "Інтернет на паузі" else "Internet paused") else (if (uk) "Інтернет є" else "Online"), pad, pad + sp(46f), 22f, if (off) WARN else SAFE, bold = true)
-                    if (off && !ch.isNull("until")) {
-                        val t = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ch.optLong("until") * 1000))
-                        text((if (uk) "до " else "until ") + t, pad, pad + sp(64f), 12f, lk.muted)
-                    }
-                })
-                if (ch != null && admin) {
-                    val gid = ch.optString("id")
-                    if (ch.optBoolean("off")) btns.add((if (uk) "Повернути інтернет" else "Bring it back") to act(ctx, code + 1, mapOf("do" to "child", "id" to gid, "on" to "1")))
-                    else {
-                        btns.add((if (uk) "Пауза 1 год" else "Pause 1 h") to act(ctx, code + 1, mapOf("do" to "child", "id" to gid, "on" to "0", "minutes" to "60")))
-                        btns.add((if (uk) "До ранку" else "Till morning") to act(ctx, code + 2, mapOf("do" to "child", "id" to gid, "on" to "0", "minutes" to "morning")))
+                    card.title(ch.optString("name"), if (off) WARN else SAFE, at)
+                    val until = if (off && !ch.isNull("until") && ch.optLong("until") > 0) clock(ch.optLong("until") * 1000) else ""
+                    card.big(if (off) (if (uk) "Пауза" else "Paused") else (if (uk) "Онлайн" else "Online"), if (until.isNotEmpty()) (if (uk) "до $until" else "until $until") else if (off) "" else (if (uk) "інтернет є" else "internet on"), if (off) WARN else SAFE, 26f)
+                    card.sub(if (uk) "Інтернет дитини" else "The child's internet")
+                    if (admin) {
+                        val gid = ch.optString("id")
+                        if (off) btns.add((if (uk) "Повернути" else "Bring back") to act(ctx, code + 1, mapOf("do" to "child", "id" to gid, "on" to "1")))
+                        else {
+                            btns.add((if (uk) "Пауза 1 год" else "Pause 1 h") to act(ctx, code + 1, mapOf("do" to "child", "id" to gid, "on" to "0", "minutes" to "60")))
+                            btns.add((if (uk) "До ранку" else "Till morning") to act(ctx, code + 2, mapOf("do" to "child", "id" to gid, "on" to "0", "minutes" to "morning")))
+                        }
                     }
                 }
             }
@@ -331,28 +370,30 @@ object Widgets2 {
                 var dv: JSONObject? = null
                 for (i in 0 until devices.length()) if (devices.getJSONObject(i).optString("id") == main) dv = devices.getJSONObject(i)
                 if (dv == null && devices.length() > 0) dv = devices.getJSONObject(0)
-                val (pw, ph) = size(ctx, id, 250, 120)
                 val st = dv?.optString("state") ?: "lost"
-                v.setImageViewBitmap(R.id.w_img, canvas(ctx, pw, ph) {
-                    val pad = sp(16f)
-                    text(if (uk) "Пульт" else "Remote", pad, pad + sp(10f), 12f, lk.muted)
-                    dot(pad + sp(4f), pad + sp(30f), sp(4.5f), stateColor(st))
-                    text(dv?.optString("name") ?: "—", pad + sp(16f), pad + sp(35f), 17f, lk.fg, bold = true, maxW = w - pad * 2 - sp(16f))
-                    text(stateWord(uk, st), pad + sp(16f), pad + sp(52f), 12f, lk.muted)
-                })
+                card.title(dv?.optString("name") ?: (if (uk) "Пульт" else "Remote"), if (dv == null) null else stateColor(st), if (uk) "пульт" else "remote")
+                card.big(stateWord(uk, st).replaceFirstChar { it.uppercase() }, "", if (st == "active") lk.fg else stateColor(st), 22f)
+                card.sub("")
+                if (dv != null && st == "active") card.stats(listOfNotNull("${dv.optDouble("cpu", 0.0).toInt()}%" to (if (uk) "процесор" else "CPU"), "${dv.optDouble("ram", 0.0).toInt()}%" to (if (uk) "пам'ять" else "memory"), if (dv.has("temp")) "${dv.optDouble("temp").toInt()}°" to (if (uk) "темп." else "temp") else null))
                 if (dv != null && admin) {
                     val nid = dv.optString("id")
-                    if (st != "active") btns.add((if (uk) "⏻ Розбудити" else "⏻ Wake") to act(ctx, code + 1, mapOf("do" to "wake", "node" to nid)))
+                    if (st != "active") btns.add((if (uk) "Розбудити" else "Wake") to act(ctx, code + 1, mapOf("do" to "wake", "node" to nid)))
                     else {
-                        btns.add((if (uk) "🔒 Блок" else "🔒 Lock") to act(ctx, code + 1, mapOf("do" to "act", "node" to nid, "action" to "lock")))
-                        btns.add((if (uk) "☾ Сон" else "☾ Sleep") to act(ctx, code + 2, mapOf("do" to "act", "node" to nid, "action" to "sleep")))
-                        btns.add((if (uk) "▭ Екран" else "▭ Screen") to act(ctx, code + 3, mapOf("do" to "act", "node" to nid, "action" to "screen-off")))
+                        btns.add((if (uk) "Блок" else "Lock") to act(ctx, code + 1, mapOf("do" to "act", "node" to nid, "action" to "lock")))
+                        btns.add((if (uk) "Сон" else "Sleep") to act(ctx, code + 2, mapOf("do" to "act", "node" to nid, "action" to "sleep")))
+                        btns.add((if (uk) "Екран" else "Screen") to act(ctx, code + 3, mapOf("do" to "act", "node" to nid, "action" to "screen-off")))
                     }
-                    p.optJSONObject("child")?.let { ch -> if (!ch.optBoolean("off")) btns.add((if (uk) "👧 Пауза" else "👧 Pause") to act(ctx, code + 4, mapOf("do" to "child", "id" to ch.optString("id"), "on" to "0", "minutes" to "60"))) }
+                    if (wDp >= 250) p.optJSONObject("child")?.let { ch -> if (!ch.optBoolean("off")) btns.add((if (uk) "Дитина" else "Child") to act(ctx, code + 4, mapOf("do" to "child", "id" to ch.optString("id"), "on" to "0", "minutes" to "60"))) }
                 }
             }
         }
-        buttons(v, btns.take(4))
+        // A low widget (two rows on most home screens): the name, the main number and the buttons.
+        if (hDp < 130 && btns.isNotEmpty()) {
+            v.setViewVisibility(R.id.w_stats, View.GONE)
+            v.setViewVisibility(R.id.w_sub, View.GONE)
+        }
+        // Narrow widgets fit three buttons at most.
+        card.buttons(btns.take(if (wDp < 200) 2 else if (wDp < 280) 3 else 4))
         return v
     }
 

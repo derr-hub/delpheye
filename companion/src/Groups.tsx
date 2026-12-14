@@ -58,6 +58,7 @@ export function Groups() {
         }),
       ),
     );
+  const [removing, setRemoving] = useState<string | null>(null);
   const remove = (g: Group) => run(() => saveGroups(groups.filter((x) => x.id !== g.id)), L(`Групу «${g.name}» прибрано (пристрої лишилися).`, `Group "${g.name}" removed (its devices stay).`));
 
   const devices = h.devices.filter((d) => !d.thisPc);
@@ -115,9 +116,20 @@ export function Groups() {
                 <button className={g.quiet ? "on" : ""} disabled={busy} onClick={() => run(() => groupAct(g.id, "quiet", { on: !g.quiet }))}>
                   {g.quiet ? L("Тиша: увімк.", "Quiet: on") : L("Тиша", "Quiet")}
                 </button>
-                <button disabled={busy} onClick={() => remove(g)}>
-                  {L("Прибрати", "Remove")}
-                </button>
+                {removing === g.id ? (
+                  <>
+                    <button className="danger" disabled={busy} onClick={() => (setRemoving(null), remove(g))}>
+                      {L("Так, прибрати", "Yes, remove")}
+                    </button>
+                    <button disabled={busy} onClick={() => setRemoving(null)}>
+                      {L("Ні", "No")}
+                    </button>
+                  </>
+                ) : (
+                  <button disabled={busy} onClick={() => setRemoving(g.id)}>
+                    {L("Прибрати", "Remove")}
+                  </button>
+                )}
               </div>
               {open && (
                 <div className="chips">

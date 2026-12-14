@@ -227,7 +227,7 @@ export function Nest({ node, path, go, leave }: { node: Node; path: string[]; go
               <>
                 <Panel node={node} only="remote" />
                 <Clean node={node} />
-                <Wake node={node} />
+                {(live?.lost || !live) && <Wake node={node} />}
               </>
             ) : sec === "all" ? (
               <Panel node={node} />
@@ -555,7 +555,7 @@ function Wake({ node, big }: { node: Node; big?: boolean }) {
               }
             }}
           >
-            ⏻ {L("Розбудити комп'ютер", "Wake the computer")}
+            <Icon name="power" /> {L("Розбудити комп'ютер", "Wake the computer")}
           </button>
           {!big && <p className="muted small">{L("Спрацює, якщо ПК спить або вимкнений, але в BIOS і в налаштуваннях мережевої карти дозволено «Wake on LAN». Через Wi-Fi будять мало які ноутбуки.", "Works if the PC sleeps or is off, with Wake on LAN allowed in the BIOS and the network card's settings. Few laptops wake over Wi-Fi.")}</p>}
         </>

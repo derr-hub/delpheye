@@ -5,9 +5,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, CheckCircle2, Clock, Cpu, Gamepad2, HardDrive, Loader2, MessageCircle, Package, Rocket, ShieldCheck, Smartphone, Sparkles, Thermometer, Trash2, Wifi } from "lucide-react";
 import { go } from "../../lib/app";
 import { useMetrics } from "../../lib/metrics";
-import { useMonitor } from "../../lib/monitor";
+import { runQuick, useMonitor } from "../../lib/monitor";
 import { loadDrives, useDisk } from "../../lib/disk";
-import { clean, scan as scanClutter, selectedBytes, useCleanup } from "../../lib/cleanup";
+import { cleanSafe, safeBytes, scan as scanClutter, useCleanup } from "../../lib/cleanup";
 import { disableRecommended, load as loadStartup, recommended, setState as setStartup, useStartup } from "../../lib/startup";
 import { checkUpdates, installUpdates, useUpdates } from "../../lib/updates";
 import { scan as scanSecurity, shieldScore, useSecurity } from "../../lib/security";
@@ -18,8 +18,11 @@ import { openEye } from "../../lib/eye";
 import { ask } from "../../lib/eyeBrain";
 import { startPolling, useProcesses } from "../../lib/processes";
 import { UsbHolders } from "../../components/UsbHolders";
-import { gb, primary, quiet, useWords, Verdict } from "./Simple";
+import { plural, gb, primary, quiet, useWords, Verdict } from "./Simple";
 import type { HomeView } from "../HomeNet";
+import QRCode from "qrcode";
+import { showAll } from "../../lib/mode";
+import type { ApkOffer } from "../../lib/ipc";
 
 /**
  * Simple mode's six sections (1.2): not "one item of each page" but the answer to what a person asks —
@@ -108,8 +111,10 @@ export function SimpleOk() {
   const title = useAlertText();
   const [paused, setPaused] = useState<number | null>(null);
   const [fixing, setFixing] = useState(false);
+  const quick = useMonitor((s) => s.quick);
   useEffect(() => {
     loadDrives();
+    if (!quick) void runQuick();
     if (!sec.report && sec.phase !== "scanning") void scanSecurity();
     if (!st.report && !st.loading) void loadStartup();
     if (up.phase === "idle" && !up.checkedAt) void checkUpdates();
@@ -121,11 +126,20 @@ export function SimpleOk() {
   const day = Date.now() / 1000 - 86_400;
   const week = Date.now() / 1000 - 7 * 86_400;
   const crashes = alerts.filter((a) => a.kind === "crash" && a.at > week);
+  // Windows' own record too (sudden shutdowns, blue screens, hardware errors, the card's driver resets), as
+  // "Monitoring → Stability" counts them: the same answer on both pages.
+  const systemEvents = (quick?.checks ?? [])
+    .filter((c) => ["bluescreens", "shutdowns", "hardware-errors", "gpu-resets"].includes(c.id))
+    .flatMap((c) => ((c.values as { events?: { at: string; kind: string; code?: string | null }[] } | null)?.events ?? []).map((e) => ({ ...e, check: c.id })))
+    .filter((e) => Date.parse(e.at) / 1000 > week && !(e.kind === "whea" && e.code === "corrected"));
+  const shutdowns = systemEvents.filter((e) => e.check === "shutdowns").length;
+  const blue = systemEvents.filter((e) => e.check === "bluescreens").length;
+  const crashTotal = crashes.length + systemEvents.length;
   const low = drives.find((d) => d.available / Math.max(1, d.total) < 0.1);
   const score = sec.report ? shieldScore(sec.report) : null;
   const slow = st.report ? recommended(st.report) : [];
   const updates = up.list.filter((p) => !p.ownUpdater);
-  const junk = cl.report ? selectedBytes(cl.report, cl.selected) : 0;
+  const junk = cl.report ? safeBytes(cl.report) : 0;
 
   const rows: { id: string; icon: ReactNode; tone: Tone; title: string; text: string; fix?: { label: string; run: () => void } }[] = [
     {
@@ -165,17 +179,23 @@ export function SimpleOk() {
       icon: <Rocket size={16} />,
       tone: !st.report ? "busy" : slow.length ? "warn" : "ok",
       title: w("Старт Windows", "Windows start"),
-      text: !st.report ? w("Дивлюся…", "Looking…") : slow.length ? w(`${slow.length} зайвих програм гальмують старт`, `${slow.length} needless programs slow the start`) : w("Нічого зайвого", "Nothing extra"),
+      text: !st.report ? w("Дивлюся…", "Looking…") : slow.length ? w(`Старт гальму${slow.length === 1 ? "є" : "ють"}: ${slow.length} ${plural(slow.length, "зайва програма", "зайві програми", "зайвих програм")}`, `${slow.length} needless program${slow.length === 1 ? "" : "s"} slow the start`) : w("Нічого зайвого", "Nothing extra"),
       fix: slow.length ? { label: w("Прибрати", "Remove"), run: () => void disableRecommended(slow) } : undefined,
     },
     {
       id: "crashes",
       icon: <AlertTriangle size={16} />,
-      tone: crashes.length >= 3 ? "bad" : crashes.length ? "warn" : "ok",
+      tone: !quick && !crashes.length ? "busy" : crashTotal >= 3 || blue > 0 ? "bad" : crashTotal ? "warn" : "ok",
       title: w("Збої", "Crashes"),
-      text: crashes.length ? w(`За тиждень: ${crashes.length}. Останній — ${title(crashes[0])}`, `This week: ${crashes.length}. The latest — ${title(crashes[0])}`) : w("За тиждень жодного", "None this week"),
-      fix: crashes.length ? { label: w("Чому?", "Why?"), run: () => (openEye(), void ask(w("Чому були збої цього тижня?", "Why were there crashes this week?"))) } : undefined,
+      text: crashTotal
+        ? w(
+            `За тиждень: ${[shutdowns ? `раптових вимкнень ${shutdowns}` : "", blue ? `синіх екранів ${blue}` : "", systemEvents.length - shutdowns - blue > 0 ? `апаратних ${systemEvents.length - shutdowns - blue}` : "", crashes.length ? `вильотів програм ${crashes.length}` : ""].filter(Boolean).join(", ")}`,
+            `This week: ${[shutdowns ? `sudden shutdowns ${shutdowns}` : "", blue ? `blue screens ${blue}` : "", systemEvents.length - shutdowns - blue > 0 ? `hardware ${systemEvents.length - shutdowns - blue}` : "", crashes.length ? `program crashes ${crashes.length}` : ""].filter(Boolean).join(", ")}`,
+          )
+        : w("За тиждень жодного", "None this week"),
+      fix: crashTotal ? { label: w("Чому?", "Why?"), run: () => (openEye(), void ask(w("Чому були збої цього тижня?", "Why were there crashes this week?"))) } : undefined,
     },
+
   ];
   const bad = rows.filter((r) => r.tone === "warn" || r.tone === "bad");
   const busy = rows.some((r) => r.tone === "busy");
@@ -184,7 +204,7 @@ export function SimpleOk() {
   const fixAll = async () => {
     setFixing(true);
     try {
-      if (junk > 0) await clean();
+      if (junk > 0) await cleanSafe();
       if (slow.length) await disableRecommended(slow);
       if (updates.length) await installUpdates(updates.map((p) => p.id));
     } finally {
@@ -341,7 +361,7 @@ export function SimpleSpeed() {
               <li key={e.id} className="flex items-center gap-3 text-[0.8125rem]">
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${e.impact === "high" ? "bg-risk" : e.impact === "medium" ? "bg-warn" : "bg-safe"}`} />
                 <span className="min-w-0 flex-1 truncate">{e.name}</span>
-                <span className="text-[0.6875rem] text-muted">{e.bootDelayMs ? `+${(e.bootDelayMs / 1000).toFixed(1)} ${w("с", "s")}` : e.impact === "high" ? w("сильно", "a lot") : e.impact === "medium" ? w("помітно", "noticeably") : w("трохи", "a little")}</span>
+                <span className="text-[0.6875rem] text-muted">{e.bootDelayMs ? `+${gb((e.bootDelayMs / 1000) * 1024 ** 3)} ${w("с", "s")}` : e.impact === "high" ? w("сильно", "a lot") : e.impact === "medium" ? w("помітно", "noticeably") : w("трохи", "a little")}</span>
                 <button className="rounded-md px-2 py-1 text-[0.6875rem] text-muted hover:bg-raised hover:text-fg" onClick={() => void setStartup(e.id, "off")}>
                   {w("Вимкнути", "Turn off")}
                 </button>
@@ -353,7 +373,7 @@ export function SimpleSpeed() {
         <Card icon={<Thermometer size={16} />} title={w("Температура", "Temperature")} hint={w("Вище 90° процесор сам себе гальмує", "Above 90° the processor slows itself")}>
           <div className="flex items-end gap-3">
             <span className={`num font-display text-[2.5rem] font-semibold ${hot ? "text-risk" : (temp ?? 0) >= 80 ? "text-warn" : ""}`}>{temp ? `${Math.round(temp)}°` : "—"}</span>
-            <span className="pb-2 text-[0.8125rem] text-muted">{hot ? w("гаряче — перевір кулер і пил", "hot — check the cooler and dust") : (temp ?? 0) >= 80 ? w("тепло, але ще нормально", "warm, still fine") : w("прохолодно", "cool")}</span>
+            <span className="pb-2 text-[0.8125rem] text-muted">{hot ? w("гаряче — перевір кулер і пил", "hot — check the cooler and dust") : (temp ?? 0) >= 80 ? w("тепло, але ще нормально", "warm, still fine") : (temp ?? 0) >= 60 ? w("нормально", "normal") : w("прохолодно", "cool")}</span>
           </div>
           <Bar used={Math.min(1, (temp ?? 0) / 100)} warn={0.85} />
         </Card>
@@ -397,7 +417,7 @@ export function SimpleSpace() {
     if (!space.advice && !space.loading) void loadSpace();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const junk = cl.report ? selectedBytes(cl.report, cl.selected) : 0;
+  const junk = cl.report ? safeBytes(cl.report) : 0;
   const low = drives.find((d) => d.available / Math.max(1, d.total) < 0.1);
   const a = space.advice;
   return (
@@ -407,7 +427,7 @@ export function SimpleSpace() {
         title={low ? w(`На ${low.mount.replace(/\\$/, "")} мало місця`, `${low.mount.replace(/\\$/, "")} is low on space`) : w("Місця вистачає", "There is enough space")}
         text={junk > 50 * 1024 ** 2 ? w(`Безпечно звільнити можна ${gb(junk)} ГБ — тимчасові файли й кеші, нічого твого.`, `${gb(junk)} GB can go safely — temporary files and caches, nothing of yours.`) : w("Сміття майже немає. Нижче — що займає найбільше.", "There is hardly any clutter. Below — what takes the most.")}
       >
-        <button className={primary} disabled={junk < 50 * 1024 ** 2 || cl.phase === "cleaning"} onClick={() => void clean()} data-testid="space-clean">
+        <button className={primary} disabled={junk < 50 * 1024 ** 2 || cl.phase === "cleaning"} onClick={() => void cleanSafe()} data-testid="space-clean">
           {cl.phase === "cleaning" ? <Loader2 size={15} className="inline animate-spin" /> : <Trash2 size={15} className="mr-1.5 inline" />}
           {w(`Звільнити ${gb(junk)} ГБ`, `Free ${gb(junk)} GB`)}
         </button>
@@ -535,7 +555,7 @@ export function SimpleProtect() {
             })}
           </ul>
         </Card>
-        <Card icon={<AlertTriangle size={16} />} title={w("Що зупинено останнім часом", "What was stopped lately")} action={<button className={quiet} onClick={() => go("watcher")}>{w("Усі події", "All events")}</button>}>
+        <Card icon={<AlertTriangle size={16} />} title={w("Що помітив захист останнім часом", "What the protection noticed lately")} action={<button className={quiet} onClick={() => go("watcher")}>{w("Усі події", "All events")}</button>}>
           {threats.length ? (
             <ul className="grid gap-1.5">
               {threats.map((a) => (
@@ -646,7 +666,7 @@ export function SimplePrograms() {
               {crashing.map((p) => (
                 <li key={p.key} className="flex items-center gap-2 text-[0.8125rem]">
                   <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                  <span className="text-[0.6875rem] text-muted">{w(`${p.crashes} раз(и)`, `${p.crashes} time(s)`)}</span>
+                  <span className="text-[0.6875rem] text-muted">{w(`${p.crashes} ${plural(p.crashes, "раз", "рази", "разів")}`, `${p.crashes} time${p.crashes === 1 ? "" : "s"}`)}</span>
                   <button className="rounded-md px-2 py-1 text-[0.6875rem] text-accent hover:bg-accent/10" onClick={() => (openEye(), void ask(w(`Чому вилітає ${p.name}?`, `Why does ${p.name} crash?`)))}>
                     {w("Чому?", "Why?")}
                   </button>
@@ -718,7 +738,7 @@ export function SimpleHome() {
     <div className="grid gap-4">
       <Verdict
         tone={strangers.length ? "bad" : unsorted.length ? "warn" : view ? "ok" : "busy"}
-        title={strangers.length ? w(`Чужі в мережі: ${strangers.length}`, `Strangers on the network: ${strangers.length}`) : w(`Удома ${online.length} пристроїв`, `${online.length} devices at home`)}
+        title={strangers.length ? w(`Чужі в мережі: ${strangers.length}`, `Strangers on the network: ${strangers.length}`) : w(`Удома ${online.length} ${plural(online.length, "пристрій", "пристрої", "пристроїв")}`, `${online.length} device${online.length === 1 ? "" : "s"} at home`)}
         text={unsorted.length ? w(`Не розібрано: ${unsorted.length}. Скажи, що твоє, — і DelphEye знатиме, за чим стежити.`, `Not sorted: ${unsorted.length}. Say what is yours — and DelphEye knows what to watch.`) : w("Усі пристрої відомі. Про нових DelphEye скаже сам.", "Every device is known. DelphEye tells about new ones itself.")}
       >
         <button className={primary} onClick={() => go("home")}>
@@ -762,6 +782,82 @@ export function SimpleHome() {
         </Card>
       </div>
       <Ask qs={[w("Хто зараз удома?", "Who is home now?"), w("Чи немає чужих у мережі?", "Any strangers on the network?")]} />
+    </div>
+  );
+}
+
+// ───────────── The app (1.2.2): the phone app for one more phone, without hunting for it ─────────────
+
+const RELEASE_APK = "https://github.com/derr-hub/delpheye/releases/latest/download/DelphEye-Companion.apk";
+
+/** "App": a QR and a link to the phone app, straight from this PC over the home network, or from the internet. */
+export function SimpleApp() {
+  const w = useWords();
+  const [offer, setOffer] = useState<ApkOffer | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [qr, setQr] = useState<{ home: string; web: string } | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  useEffect(() => {
+    invoke<ApkOffer>("companion_download")
+      .then(setOffer)
+      .catch(() => setFailed(true));
+  }, []);
+  const home = offer?.available ? offer.urls[0] : undefined;
+  useEffect(() => {
+    const svg = (text: string) => QRCode.toString(text, { type: "svg", margin: 1, color: { dark: "#0f1216", light: "#ffffff" } });
+    Promise.all([home ? svg(home) : Promise.resolve(""), svg(RELEASE_APK)])
+      .then(([h, web]) => setQr({ home: h, web }))
+      .catch(() => setQr(null));
+  }, [home]);
+  const copy = (url: string) => void navigator.clipboard.writeText(url).then(() => (setCopied(url), setTimeout(() => setCopied(null), 1600)));
+  const Code = ({ svg }: { svg?: string }) =>
+    svg ? <div className="h-[11rem] w-[11rem] shrink-0 overflow-hidden rounded-xl bg-white p-1.5 [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="flex h-[11rem] w-[11rem] shrink-0 items-center justify-center rounded-xl bg-raised"><Loader2 size={18} className="animate-spin text-muted" /></div>;
+  const Link = ({ url }: { url: string }) => (
+    <div className="flex items-center gap-2">
+      <span className="num min-w-0 flex-1 select-text truncate rounded-lg bg-raised/70 px-2.5 py-1.5 text-[0.75rem]">{url}</span>
+      <button className={quiet} onClick={() => copy(url)}>{copied === url ? w("Скопійовано", "Copied") : w("Копіювати", "Copy")}</button>
+    </div>
+  );
+  return (
+    <div className="grid gap-4">
+      <Verdict
+        tone="ok"
+        title={w("Застосунок DelphEye на телефон", "The DelphEye app for your phone")}
+        text={w("Наведи камеру телефона на QR-код — і завантаження почнеться. Підійде для нового телефона, для другого в родині чи щоб поставити застосунок заново.", "Point the phone's camera at the QR code and the download starts. For a new phone, a second one in the family, or to install the app again.")}
+      >
+        <button className={quiet} onClick={() => showAll("phone")}>{w("Під'єднати телефон", "Pair a phone")}</button>
+      </Verdict>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card icon={<Wifi size={16} />} title={w("З цього ПК, через домашню мережу", "From this PC, over the home network")} hint={offer?.available ? w(`Без інтернету, ${offer.mb.toLocaleString("uk-UA")} МБ. Телефон має бути в тій самій мережі.`, `No internet needed, ${offer.mb} MB. The phone must be on the same network.`) : undefined}>
+          {failed || (offer && !offer.available) ? (
+            <p className="text-[0.8125rem] text-muted">{failed ? w("Домашні двері DelphEye зараз закриті — спробуй посилання з інтернету праворуч.", "DelphEye's home door is closed now — try the internet link instead.") : w("У цій збірці немає файла застосунку — скористайся посиланням з інтернету.", "This build has no app file — use the internet link.")}</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-4">
+              <Code svg={qr?.home} />
+              <div className="grid min-w-[12rem] flex-1 grid-cols-[minmax(0,1fr)] gap-2 text-[0.8125rem]">
+                <p className="text-muted">{w("Або відкрий на телефоні:", "Or open on the phone:")}</p>
+                {home && <Link url={home} />}
+              </div>
+            </div>
+          )}
+        </Card>
+        <Card icon={<Smartphone size={16} />} title={w("З інтернету", "From the internet")} hint={w("Остання версія з GitHub — працює з будь-якої мережі.", "The latest version from GitHub — works from any network.")}>
+          <div className="flex flex-wrap items-center gap-4">
+            <Code svg={qr?.web} />
+            <div className="grid min-w-[12rem] flex-1 grid-cols-[minmax(0,1fr)] gap-2 text-[0.8125rem]">
+              <p className="text-muted">{w("Посилання:", "The link:")}</p>
+              <Link url={RELEASE_APK} />
+            </div>
+          </div>
+        </Card>
+        <Card icon={<CheckCircle2 size={16} />} title={w("Як поставити", "How to install")} wide>
+          <ol className="grid list-decimal gap-1.5 pl-5 text-[0.8125rem] leading-relaxed">
+            <li>{w("Відкрий завантажений файл DelphEye-Companion.apk.", "Open the downloaded DelphEye-Companion.apk file.")}</li>
+            <li>{w("Якщо Android питає — дозволь встановлення з цього джерела (браузера чи «Файлів»).", "If Android asks, allow installing from this source (the browser or Files).")}</li>
+            <li>{w("Відкрий застосунок і під'єднай його до цього ПК: «Під'єднати телефон» вгорі покаже код.", "Open the app and pair it with this PC: “Pair a phone” above shows the code.")}</li>
+          </ol>
+        </Card>
+      </div>
     </div>
   );
 }

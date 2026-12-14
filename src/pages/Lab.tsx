@@ -213,13 +213,13 @@ export function Lab() {
               <div className="flex items-center gap-1 text-[0.6875rem] text-muted">
                 <ArrowDown size={12} /> {t("lab.net.down")}
               </div>
-              <div className="num mt-0.5 text-[1rem] font-semibold">{fmt.bytes(m.netRx)}/s</div>
+              <div className="num mt-0.5 text-[1rem] font-semibold">{fmt.bytes(m.netRx)}{t("units.perSec")}</div>
             </div>
             <div className="rounded-lg bg-raised/50 px-3 py-2">
               <div className="flex items-center gap-1 text-[0.6875rem] text-muted">
                 <ArrowUp size={12} /> {t("lab.net.up")}
               </div>
-              <div className="num mt-0.5 text-[1rem] font-semibold">{fmt.bytes(m.netTx)}/s</div>
+              <div className="num mt-0.5 text-[1rem] font-semibold">{fmt.bytes(m.netTx)}{t("units.perSec")}</div>
             </div>
           </div>
         </Answer>

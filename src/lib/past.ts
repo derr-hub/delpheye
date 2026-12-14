@@ -56,7 +56,7 @@ export function when(text: string, now = nowS()): { from: number; to: number } |
     if (/вранці|зранку|утром|morning/u.test(s)) return { from: base + 6 * 3600, to: base + 12 * 3600 };
     if (/вдень|днем|днём|afternoon/u.test(s)) return { from: base + 12 * 3600, to: base + 18 * 3600 };
     if (/ввечері|увечері|вечером|evening|tonight/u.test(s)) return { from: base + 18 * 3600, to: base + 24 * 3600 };
-    if (/вночі|ночью|night/u.test(s)) return { from: base, to: base + 6 * 3600 };
+    if (/вночі|уночі|ночью|night/u.test(s)) return { from: base, to: base + 6 * 3600 };
     return { from: base, to: base + DAY };
   };
   const midnight = Math.floor(new Date(new Date().toDateString()).getTime() / 1000);
@@ -65,6 +65,11 @@ export function when(text: string, now = nowS()): { from: number; to: number } |
   if (/сьогодні|сегодня|today/u.test(s)) {
     const p = part(midnight);
     return { from: p.from, to: Math.min(now, p.to) };
+  }
+  // "What happened at night?" with no day named: the last night, 22:00 to 7:00 (not the whole day).
+  if (/вночі|уночі|ночью|ночь|за ніч|night/u.test(s)) {
+    const start = now - midnight < 7 * 3600 ? midnight - 2 * 3600 : midnight - 2 * 3600 + (now - midnight >= 22 * 3600 ? DAY : 0);
+    return { from: start, to: Math.min(now, start + 9 * 3600) };
   }
   if (/тиждень|неділ|недел|week/u.test(s)) return { from: now - 7 * DAY, to: now };
   return null;
@@ -75,12 +80,15 @@ export function when(text: string, now = nowS()): { from: number; to: number } |
 const temp = (r: Reading) => r.cpuTempMax ?? r.cpuTemp;
 
 /** Why it was hot (or that it was not), over a stretch of time; the last three hours when none is named. */
-export async function heatStory(range?: { from: number; to: number } | null): Promise<Story> {
+export async function heatStory(range?: { from: number; to: number; at?: number } | null): Promise<Story> {
   const now = nowS();
   const { from, to } = range ?? { from: now - 3 * 3600, to: now };
   const rs = (await readings(from, to, 60)).filter((r) => temp(r) !== null);
+  const at = range?.at;
   if (!rs.length) return { tone: "info", sentence: t("heat.none", { from: moment(from), to: time(to) }), facts: [] };
-  const peak = rs.reduce((a, b) => ((temp(b) ?? 0) > (temp(a) ?? 0) ? b : a));
+  // About one alert: the reading at its moment (the hottest within two minutes of it), not the day's peak.
+  const close = at !== undefined ? rs.filter((r) => Math.abs(r.t - at) <= 120) : [];
+  const peak = (close.length ? close : rs).reduce((a, b) => ((temp(b) ?? 0) > (temp(a) ?? 0) ? b : a));
   const top = Math.round(temp(peak) ?? 0);
   const hotMin = rs.filter((r) => r.hot > 0).length;
   // Who ran during the hot minutes: the most frequent busiest program near the peak.
@@ -119,7 +127,7 @@ const PROBLEM = ["appcrash", "hang", "crash"] as const;
 const norm = (s: string) => s.toLowerCase().replace(/\.exe$/, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** The latest crash or hang matching a name (a program or a game title), or the latest of any when no name. */
-async function findProblem(hint: string, now: number): Promise<{ e: TimelineEvent; title: string } | null> {
+async function findProblem(hint: string, now: number, id?: string): Promise<{ e: TimelineEvent; title: string } | null> {
   const recent = (await events(now - 14 * DAY, now)).filter((e) => (PROBLEM as readonly string[]).includes(e.kind));
   if (!recent.length) return null;
   const runs = await invoke<Run[]>("timeline_runs", { from: now - 14 * DAY, to: now }).catch(() => [] as Run[]);
@@ -138,16 +146,17 @@ async function findProblem(hint: string, now: number): Promise<{ e: TimelineEven
   const isGame = (e: TimelineEvent) => e.kind !== "crash" && runs.some((r) => r.name.toLowerCase() === e.name.toLowerCase() && r.game);
   // "The game crashed" without a name: only programs the time machine knows as games.
   const pool = words.length ? recent.filter(fits) : game ? recent.filter(isGame) : recent;
-  const e = pool[pool.length - 1];
+  // A row's own "Why?" asks about that very event, not the latest one like it.
+  const e = (id !== undefined && recent.find((x) => x.id === id)) || pool[pool.length - 1];
   return e ? { e, title: label(e) } : null;
 }
 
 const CONDITION_WORDS: Record<string, string> = { hot: "cond.hot", ram: "cond.ram", commit: "cond.ram", gpu: "cond.gpu", samePlace: "cond.samePlace", chain: "cond.chain", together: "cond.together", afterWake: "cond.afterWake", onBattery: "cond.onBattery", normal: "cond.normal", hour: "cond.hour", program: "cond.program" };
 
 /** Why a program, a game or Windows went down, in words, with the facts behind it. */
-export async function crashStory(hint = ""): Promise<Story> {
+export async function crashStory(hint = "", id?: string): Promise<Story> {
   const now = nowS();
-  const found = await findProblem(hint, now);
+  const found = await findProblem(hint, now, id);
   const gameAsked = norm(hint).split(" ").some((w) => /^(гра|гру|гри|грі|ігри|ігор|игра|игру|игры|игр|game|games)$/u.test(w)) && !norm(hint).split(" ").some((w) => w.length >= 3 && !/^(гра|гру|гри|грі|ігри|ігор|игра|игру|игры|игр|game|games)$/u.test(w));
   if (!found) return { tone: "ok", sentence: hint.trim() && !gameAsked ? t("crash.noneNamed", { name: hint.trim() }) : gameAsked ? t("crash.noGames") : t("crash.none"), facts: [] };
   const { e, title } = found;

@@ -105,7 +105,7 @@ fn is_bytes(k: &str) -> bool {
 }
 fn is_time(k: &str) -> bool {
     let k = k.to_lowercase();
-    k == "at" || k.ends_with("_at") || k.ends_with("at") && k.len() <= 8 && (k.starts_with("last") || k.starts_with("seen") || k.starts_with("start") || k.starts_with("end")) || k == "since" || k == "seen" || k == "start" || k == "end"
+    ["modified", "created", "accessed", "changed", "lastused", "last_used", "installed", "when", "time"].contains(&k.as_str()) || k == "at" || k.ends_with("_at") || k.ends_with("at") && k.len() <= 8 && (k.starts_with("last") || k.starts_with("seen") || k.starts_with("start") || k.starts_with("end")) || k == "since" || k == "seen" || k == "start" || k == "end"
 }
 
 /// Any skill's JSON as lines a person or a small model can read: nested names joined with "›", bytes as
@@ -177,6 +177,33 @@ fn scalar(key: &str, v: &Value) -> String {
         Value::String(s) => s.chars().take(160).collect(),
         _ => String::new(),
     }
+}
+
+/// The common reader's lines for a person rather than a model: field names in words, times in the person's
+/// language ("616 MB, modified 3 days ago" → "616 МБ, змінено 3 дні тому").
+pub fn people(text: &str, uk: bool) -> String {
+    if !uk {
+        return text.replace("_", " ");
+    }
+    const WORDS: [(&str, &str); 22] = [
+        ("bytes ", "розмір "), ("size ", "розмір "), ("modified ", "змінено "), ("created ", "створено "), ("accessed ", "відкривали "),
+        ("free ", "вільно "), ("total ", "усього "), ("used ", "зайнято "), ("available ", "доступно "), ("count ", "кількість "),
+        ("cpu ", "процесор "), ("memory ", "пам'ять "), ("version ", "версія "), ("publisher ", "видавець "), ("installed ", "встановлено "),
+        ("temp ", "температура "), ("online ", "у мережі "), ("level ", "рівень "), ("kind ", "вид "), ("since ", "з "),
+        ("reclaimable ", "можна звільнити "), ("at ", "коли "),
+    ];
+    text.lines()
+        .map(|line| {
+            let mut l = line.to_string();
+            for (en, ua) in WORDS {
+                l = l.replace(&format!(": {en}"), &format!(": {ua}")).replace(&format!(", {en}"), &format!(", {ua}"));
+            }
+            l.replace(" GB", " ГБ").replace(" MB", " МБ").replace(" KB", " КБ").replace(" min ago", " хв тому").replace(" h ago", " год тому").replace(" days ago", " дн. тому")
+                .replace(": yes", ": так").replace(": no", ": ні").replace(", yes", ", так").replace(", no", ", ні").replace(": none", ": немає").replace("… and ", "… і ще ").replace(" more", "")
+                .replace("in the future", "щойно")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub fn ago(unix: f64) -> String {
@@ -387,7 +414,7 @@ fn by_words(ctx: &Ctx, question: &str, on: &dyn Fn(&Step)) -> Step {
             // A list of sentences reads as a list; anything else through the common reader.
             let facts = match body.as_array() {
                 Some(a) if a.iter().all(Value::is_string) => a.iter().filter_map(Value::as_str).map(|x| format!("- {x}")).collect::<Vec<_>>().join("\n"),
-                _ => digest(&body),
+                _ => people(&digest(&body), ctx.uk),
             };
             parts.push(format!("### {}\n{}{}", title(ctx, s.name), say.map(|x| format!("**{x}**\n\n")).unwrap_or_default(), facts.lines().take(14).map(|l| if l.starts_with("- ") { l.to_string() } else { format!("- {l}") }).collect::<Vec<_>>().join("\n")));
             evidence.push(s.name.to_string());
@@ -519,6 +546,14 @@ mod tests {
         let d = digest(&v);
         assert!(d.contains("- C:: free 41.2 GB, total 476.8 GB") || d.contains("- C:: total 476.8 GB, free 41.2 GB"), "{d}");
         assert!(d.contains("cpu: 14") && d.contains("hot: no"), "{d}");
+    }
+
+    #[test]
+    fn people_read_fields_in_words() {
+        let v = json!({ "files": [{ "path": "C:\\a.avi", "bytes": 646_000_000u64, "modified": crate::timeline::now() - 3 * 86_400 }] });
+        let p = people(&digest(&v), true);
+        assert!(p.contains("розмір 616 МБ") && p.contains("змінено 3 дн. тому"), "{p}");
+        assert!(!p.contains("bytes") && !p.contains("modified"), "{p}");
     }
 
     #[test]

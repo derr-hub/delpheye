@@ -192,11 +192,11 @@ export function Island() {
                 <dd className="num flex gap-3">
                   <span className="flex items-center gap-1">
                     <ArrowDown size={11} className="text-safe" />
-                    {fmt.bytes(current?.netRx ?? 0)}/s
+                    {fmt.bytes(current?.netRx ?? 0)}{t("units.perSec")}
                   </span>
                   <span className="flex items-center gap-1">
                     <ArrowUp size={11} className="text-accent" />
-                    {fmt.bytes(current?.netTx ?? 0)}/s
+                    {fmt.bytes(current?.netTx ?? 0)}{t("units.perSec")}
                   </span>
                 </dd>
                 <dt className="text-muted">{t("island.processes")}</dt>

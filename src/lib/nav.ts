@@ -33,7 +33,7 @@ export const SIMPLE_TOP: Page[] = ["overview"];
 export const SIMPLE_GROUPS: NavGroup[] = [
   { id: "pc", pages: ["monitoring", "disk", "programs"] },
   { id: "protect", pages: ["security"] },
-  { id: "home", pages: ["home"] },
+  { id: "home", pages: ["home", "phone"] },
 ];
 export const SIMPLE_BOTTOM: Page[] = ["widgets", "journal", "modules"];
 

@@ -166,3 +166,38 @@ mod tests {
         assert_eq!(folder_of(PathBuf::from(r"C:\Nowhere\Foo")), PathBuf::from(r"C:\Nowhere\Foo"));
     }
 }
+
+/// Names of the Start menu's shortcuts and folders (for everyone and for this user): programs that came as a part
+/// of another one, or were unpacked by hand, are there even when "Apps & features" does not list them.
+pub fn start_menu_names() -> Vec<String> {
+    let mut roots = Vec::new();
+    if let Ok(p) = std::env::var("ProgramData") {
+        roots.push(PathBuf::from(p).join(r"Microsoft\Windows\Start Menu\Programs"));
+    }
+    if let Ok(p) = std::env::var("APPDATA") {
+        roots.push(PathBuf::from(p).join(r"Microsoft\Windows\Start Menu\Programs"));
+    }
+    let mut out = Vec::new();
+    let mut stack: Vec<(PathBuf, u32)> = roots.into_iter().map(|r| (r, 0)).collect();
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(list) = std::fs::read_dir(&dir) else { continue };
+        for e in list.flatten() {
+            let p = e.path();
+            let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if stem.to_lowercase().starts_with("uninstall") || stem.is_empty() {
+                continue;
+            }
+            if p.is_dir() {
+                if depth < 3 {
+                    stack.push((p, depth + 1));
+                }
+                out.push(stem);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk") || x.eq_ignore_ascii_case("url")) {
+                out.push(stem);
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}

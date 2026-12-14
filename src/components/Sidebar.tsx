@@ -192,7 +192,8 @@ export function Sidebar({ page, onChange }: { page: Page; onChange: (p: Page) =>
   // Ctrl+K (or Cmd+K) finds any section by name, from anywhere in DelphEye.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      // By the key's place, not its letter: Ctrl+K works with the Ukrainian layout too (there the key gives «л»).
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyK" || e.key.toLowerCase() === "k")) {
         e.preventDefault();
         openSearch(!useNav.getState().search);
       }

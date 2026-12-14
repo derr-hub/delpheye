@@ -85,6 +85,7 @@ export function Conversation({ chat, back, ask }: { chat: Chat; back: () => void
   const [thinking, setThinking] = useState(false);
   // A talk by voice: the Eye answers aloud and listens again, until it is turned off or nothing is said.
   const [talking, setTalking] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const talkingRef = useRef(false);
   talkingRef.current = talking;
   const end = useRef<HTMLDivElement>(null);
@@ -109,7 +110,7 @@ export function Conversation({ chat, back, ask }: { chat: Chat; back: () => void
     try {
       if (chat.kind === "eye" && pc) {
         setThinking(true);
-        const r = await call<{ text: string; via: string; plans?: Msg["plan"][] }>(pc, "/ask", { question: t, nodes: nodesForEye() }, 90_000);
+        const r = await call<{ text: string; via: string; plans?: Msg["plan"][] }>(pc, "/ask", { question: t, nodes: nodesForEye() }, 120_000);
         add(chat.id, [{ id: mid(), at: now(), who: "them", text: r.text, plain: r.via === "rules" }, ...(r.plans ?? []).map((plan) => ({ id: mid(), at: now(), who: "them" as const, text: "", plan }))]);
         if (talkingRef.current) {
           setThinking(false);
@@ -126,7 +127,8 @@ export function Conversation({ chat, back, ask }: { chat: Chat; back: () => void
         await call(pc, "/message/send", { to: chat.name, text: t });
       }
     } catch (e) {
-      replace(chat.id, id, { failed: true });
+      // "no-answer": the question did reach the PC, only the answer is late.
+      if (!String(e).includes("no-answer")) replace(chat.id, id, { failed: true });
       if (chat.kind === "eye") add(chat.id, [{ id: mid(), at: now(), who: "event", text: why(e), level: "warn" }]);
     } finally {
       setThinking(false);
@@ -239,12 +241,30 @@ export function Conversation({ chat, back, ask }: { chat: Chat; back: () => void
             <Icon name="camera" />
           </button>
         )}
+        {/* Clearing the talk: a bin, asked once more — never an "✕" that looks like closing. */}
         {list.length > 0 && (
-          <button className="icon-btn" onClick={() => clear(chat.id)} aria-label={L("Очистити історію", "Clear the history")}>
-            <Icon name="close" />
+          <button className={`icon-btn ${clearing ? "on" : ""}`} onClick={() => setClearing(!clearing)} aria-label={L("Очистити історію", "Clear the history")}>
+            <Icon name="trash" />
           </button>
         )}
       </div>
+      {clearing && (
+        <div className="confirm clear-ask">
+          <p>{L("Стерти всю цю розмову? Повернути її не вийде.", "Erase this whole conversation? It cannot be brought back.")}</p>
+          <div className="actions">
+            <button
+              className="primary danger"
+              onClick={() => {
+                clear(chat.id);
+                setClearing(false);
+              }}
+            >
+              {L("Стерти", "Erase")}
+            </button>
+            <button onClick={() => setClearing(false)}>{L("Ні", "No")}</button>
+          </div>
+        </div>
+      )}
 
       <div className="bubbles">
         {chat.kind === "eye" && list.length < 2 && (

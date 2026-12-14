@@ -97,6 +97,11 @@ pub fn check() -> Exposure {
     let public = !public_networks.is_empty();
     let mut open: Vec<Open> = Vec::new();
     for (port, name, exe, windows) in crate::network::exposed_listeners() {
+        // DelphEye's own doors: the scanner trap (fake Telnet, VNC, FTP) and the phone's door. They are the
+        // protection itself, not a hole in it; counting them made "Network" score 0.
+        if name.eq_ignore_ascii_case("delpheye.exe") || name.eq_ignore_ascii_case("delpheye") {
+            continue;
+        }
         let windows = windows || SYSTEM.contains(&name.to_lowercase().as_str());
         let (service, risk) = judge(port, windows, public);
         // A known service keeps its own row; other ports group under their program.

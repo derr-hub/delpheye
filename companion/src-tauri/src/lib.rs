@@ -314,6 +314,9 @@ async fn raw(app: &tauri::AppHandle, url: String, body: Option<Value>, timeout: 
                 let v: Value = serde_json::from_str(r["body"].as_str().unwrap_or("")).unwrap_or(Value::Null);
                 return if status >= 400 { Err(v["error"].as_str().unwrap_or("failed").to_string()) } else { Ok(v) };
             }
+            // It reached the PC and the answer did not come in time: sending the same sealed request again
+            // would only be refused as "replayed" (and an action would be asked for twice).
+            Err(e) if e.contains("[sent]") => return Err("no-answer".into()),
             Err(e) => e,
         }
     };
@@ -340,8 +343,23 @@ async fn raw(app: &tauri::AppHandle, url: String, body: Option<Value>, timeout: 
     .map_err(|e| e.to_string())?
 }
 
+/// How far the PC's clock is from this phone's (ms). The secure link refuses a request more than two minutes
+/// off the PC's own time ("stale"): a phone or a PC with a wrong clock lost the link altogether. Learnt from
+/// the PC's "/hello" when it says "stale"; the time check itself stays (it is what stops a replayed request).
+static SKEW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) + SKEW.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Asks the device its time and remembers the difference; true when it told it.
+async fn learn_clock(app: &tauri::AppHandle, base: &str) -> bool {
+    let before = now_ms() - SKEW.load(std::sync::atomic::Ordering::Relaxed);
+    let Ok(hello) = raw(app, format!("{base}/hello"), None, 4000).await else { return false };
+    let Some(theirs) = hello["now"].as_i64() else { return false };
+    let after = now_ms() - SKEW.load(std::sync::atomic::Ordering::Relaxed);
+    SKEW.store(theirs - (before + after) / 2, std::sync::atomic::Ordering::Relaxed);
+    true
 }
 
 /// The keys of this phone and of the PC, for a request over the secure link.
@@ -371,8 +389,18 @@ async fn call(app: tauri::AppHandle, url: String, body: Option<Value>, timeout: 
     let me = link::Keys::from_private(&link::unb64(&sec.me)?)?;
     let pc = link::unb64(&sec.pc)?;
     let (base, path) = split_url(&url);
-    let (wire, pending) = link::request(&me, &pc, &path, &body.unwrap_or(Value::Null), now_ms())?;
-    let answer = raw(&app, format!("{base}/v1/link"), Some(wire), timeout).await?;
+    let body = body.unwrap_or(Value::Null);
+    let (wire, pending) = link::request(&me, &pc, &path, &body, now_ms())?;
+    let answer = match raw(&app, format!("{base}/v1/link"), Some(wire), timeout).await {
+        // The clocks differ: learn by how much, then once more (a new request, so not a replay).
+        Err(e) if e == "stale" && learn_clock(&app, &base).await => {
+            let (wire, pending) = link::request(&me, &pc, &path, &body, now_ms())?;
+            let answer = raw(&app, format!("{base}/v1/link"), Some(wire), timeout).await?;
+            let (status, body) = pending.answer(&answer)?;
+            return if status >= 400 { Err(body["error"].as_str().unwrap_or("failed").to_string()) } else { Ok(body) };
+        }
+        other => other?,
+    };
     let (status, body) = pending.answer(&answer)?;
     if status >= 400 {
         return Err(body["error"].as_str().unwrap_or("failed").to_string());
@@ -390,7 +418,10 @@ async fn call_relay(app: tauri::AppHandle, centre: String, secure: Secure, to: S
     // The inner request, for the device; the outer one, for the centre, carrying it.
     let (inner, pending) = link::request(&me, &member, &path, &body.unwrap_or(Value::Null), now_ms())?;
     let (outer, outer_pending) = link::request(&me, &link::unb64(&secure.pc)?, "/relay", &serde_json::json!({ "to": to, "wire": inner }), now_ms())?;
-    let answer = raw(&app, format!("{centre}/v1/link"), Some(outer), timeout).await?;
+    let answer = match raw(&app, format!("{centre}/v1/link"), Some(outer), timeout).await {
+        Err(e) if e == "stale" && learn_clock(&app, &centre).await => return Err("stale-retry".into()),
+        other => other?,
+    };
     let (status, carried) = outer_pending.answer(&answer)?;
     if status >= 400 {
         return Err(carried["error"].as_str().unwrap_or("failed").to_string());
@@ -469,6 +500,13 @@ mod jni_link {
             Ok(json!({ "id": id, "wire": wire }))
         })();
         out(&mut env, made.unwrap_or_else(|e| json!({ "error": e })))
+    }
+
+    /// `Link.clock(pcNow)`: the PC's time (from its "/hello"), when it refused a request as "stale".
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_delpheye_companion_Link_clock<'a>(_: JNIEnv<'a>, _: JClass<'a>, pc_now: i64) {
+        let mine = super::now_ms() - super::SKEW.load(Ordering::Relaxed);
+        super::SKEW.store(pc_now - mine, Ordering::Relaxed);
     }
 
     /// `Link.answer(id, wire)` → the PC's answer body, or `{"error":…}`.

@@ -74,13 +74,17 @@ const UNITS: Record<string, string> = {
 const LEVEL_ICON: Record<Level, LucideIcon> = { ok: CheckCircle2, warn: AlertTriangle, bad: XCircle, unknown: HelpCircle };
 const LEVEL_TONE: Record<Level, string> = { ok: "text-safe", warn: "text-warn", bad: "text-risk", unknown: "text-muted" };
 
+/** The same units in Ukrainian: one language on a page, not "19,4 GB" beside "ГГц". */
+const UNITS_UK: Record<string, string> = { Fan: "об/хв", Clock: "МГц", Power: "Вт", Voltage: "В", Current: "А", Data: "ГБ", SmallData: "МБ", Energy: "мВт·год", Throughput: "Б/с", Frequency: "Гц" };
+
 function useNumber() {
   const { i18n } = useTranslation();
-  const locale = i18n.language.startsWith("uk") ? "uk-UA" : "en-US";
+  const uk = i18n.language.startsWith("uk");
+  const locale = uk ? "uk-UA" : "en-US";
   return (value: number, type: string) => {
     const digits = type === "Voltage" || type === "Current" ? 2 : type === "Power" || type === "Data" ? 1 : 0;
     const text = new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
-    return `${text} ${UNITS[type] ?? ""}`.trim();
+    return `${text} ${(uk && UNITS_UK[type]) || UNITS[type] || ""}`.trim();
   };
 }
 
@@ -298,8 +302,8 @@ function BatteryCard({ hw }: { hw: Hardware }) {
         <span className="text-muted">%</span>
       </div>
       <div className="space-y-1.5">
-        <Reading label={t("monitor.wear")} value={wear !== null ? num(wear, "Power").replace(" W", " %") : null} hint={t("monitor.wearHint")} />
-        <Reading label={t("monitor.capacity")} value={full ? `${num(full.value, "Energy").replace(" mWh", "")}${design ? ` / ${num(design.value, "Energy")}` : ""}` : null} />
+        <Reading label={t("monitor.wear")} value={wear !== null ? num(wear, "Level") : null} hint={t("monitor.wearHint")} />
+        <Reading label={t("monitor.capacity")} value={full ? `${num(full.value, "Energy").replace(/ (mWh|мВт·год)$/, "")}${design ? ` / ${num(design.value, "Energy")}` : ""}` : null} />
         <Reading
           label={watts === null || Math.abs(watts) < 0.05 ? t("monitor.rate") : watts > 0 ? t("monitor.charging") : t("monitor.discharge")}
           value={watts !== null ? num(Math.abs(watts), "Power") : null}
@@ -799,6 +803,7 @@ function Tile({ label, value, bad }: { label: string; value: string; bad?: boole
 }
 
 function StressCard() {
+  const num = useNumber();
   const { t } = useTranslation();
   const { stress } = useMonitor();
   useEffect(() => {
@@ -843,7 +848,7 @@ function StressCard() {
               {o?.ram && <Tile label={t("monitor.stress.ramErrors")} value={String(last.ramErrors)} bad={last.ramErrors > 0} />}
               {withGpu && <Tile label={t("monitor.gpuLoad")} value={last.gpuLoad !== null ? `${Math.round(last.gpuLoad)} %` : "—"} />}
               <Tile label={t("monitor.gpuTemp")} value={last.gpuTemp !== null ? `${Math.round(last.gpuTemp)} °C` : "—"} />
-              {withGpu && <Tile label={t("monitor.vram")} value={last.gpuMem !== null ? `${(last.gpuMem / 1024).toFixed(1)} GB` : "—"} />}
+              {withGpu && <Tile label={t("monitor.vram")} value={last.gpuMem !== null ? num(last.gpuMem / 1024, "Data") : "—"} />}
               {withGpu && <Tile label={t("monitor.power")} value={last.gpuPower !== null ? `${Math.round(last.gpuPower)} W` : "—"} />}
               {withGpu && <Tile label={t("monitor.stress.gpuErrors")} value={String(last.gpuErrors)} bad={last.gpuErrors > 0} />}
             </div>

@@ -22,6 +22,12 @@ export function PulseRing() {
     const homeHot = s.homeAlerts.filter((a) => now - a.at < 3600 && a.event !== "forecast");
     parts.push({ id: "net", name: L("Мережа", "Network"), state: strangers || homeHot.some((a) => a.level === "risk") ? "risk" : homeHot.some((a) => a.level === "warn") ? "warn" : "ok", centre: false });
   }
+  // The words and the ring agree: "something to check" (a new device, an older alert) is never an all-green ring.
+  if ((v.level === "check" || v.level === "alarm") && !parts.some((p) => p.state === "warn" || p.state === "risk")) {
+    const tone = v.level === "alarm" ? "risk" : "warn";
+    const net = parts.find((p) => p.id === "net");
+    for (const p of net ? [net] : parts.filter((x) => x.state === "ok")) p.state = tone;
+  }
   const online = s.nodes.filter((n) => s.live[n.id] && !s.live[n.id].lost).length;
   const R = 52;
   const C = 2 * Math.PI * R;
@@ -48,7 +54,7 @@ export function PulseRing() {
         ))}
       </svg>
       <div className="pulse-mid">
-        <b>{v.level === "alarm" ? L("Тривога", "Alarm") : v.level === "check" ? L("Перевір", "Check") : L("Спокійно", "Calm")}</b>
+        <b>{v.level === "alarm" ? L("Тривога", "Alarm") : v.level === "check" ? L("Увага", "Check") : L("Спокійно", "Calm")}</b>
         <small>
           {online}/{s.nodes.length} {L("на зв'язку", "online")}
         </small>

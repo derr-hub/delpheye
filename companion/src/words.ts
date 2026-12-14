@@ -19,7 +19,13 @@ export const clock = (unix: number) => {
   return d.toDateString() === new Date().toDateString() ? L(`сьогодні о ${time}`, `today at ${time}`) : `${d.toLocaleDateString(locale(), { day: "numeric", month: "long" })} ${L("о", "at")} ${time}`;
 };
 
-export const gb = (b: number) => `${(b / 1024 ** 3).toLocaleString(locale(), { maximumFractionDigits: b < 10 * 1024 ** 3 ? 1 : 0 })} ${L("ГБ", "GB")}`;
+/** A size in the unit that fits it: "0 ГБ" said nothing about a 40 MB folder. */
+export const gb = (b: number) =>
+  b >= 1024 ** 3 * 0.95
+    ? `${(b / 1024 ** 3).toLocaleString(locale(), { maximumFractionDigits: b < 10 * 1024 ** 3 ? 1 : 0 })} ${L("ГБ", "GB")}`
+    : b >= 1024 ** 2
+      ? `${Math.round(b / 1024 ** 2).toLocaleString(locale())} ${L("МБ", "MB")}`
+      : `${Math.max(1, Math.round(b / 1024)).toLocaleString(locale())} ${L("КБ", "KB")}`;
 export const rate = (b: number) => (b >= 1024 ** 2 ? `${(b / 1024 ** 2).toLocaleString(locale(), { maximumFractionDigits: 1 })} ${L("МБ/с", "MB/s")}` : `${Math.round(b / 1024)} ${L("КБ/с", "KB/s")}`);
 export const mb = (b: number) => (b >= 1024 ** 3 ? gb(b) : `${Math.round(b / 1024 ** 2)} ${L("МБ", "MB")}`);
 export const times = (n: number) => (!uk() ? `${n} ${n === 1 ? "time" : "times"}` : `${n} ${n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "рази" : n % 10 === 1 && n % 100 !== 11 ? "раз" : "разів"}`);

@@ -251,6 +251,29 @@ pub fn pausable(reason: &str, cmd: &str) -> bool {
     }
 }
 
+/// Terminals, editors and assistants a person types commands into: a script or a shell started from one of them
+/// is the person's own work, not worth a "unusual start" note (it filled the journal with powershell and cmd).
+const CONSOLES: [&str; 14] = [
+    "windowsterminal.exe", "openconsole.exe", "code.exe", "cursor.exe", "claude.exe", "devenv.exe", "idea64.exe", "pycharm64.exe",
+    "rider64.exe", "wezterm-gui.exe", "alacritty.exe", "mintty.exe", "git-bash.exe", "windsurf.exe",
+];
+
+/// Whether a process was started, at any depth, from a terminal or an editor.
+pub fn from_console(pid: u32, sys: &System) -> bool {
+    let mut at = sysinfo::Pid::from_u32(pid);
+    for _ in 0..16 {
+        let Some(p) = sys.process(at) else { return false };
+        if CONSOLES.contains(&p.name().to_string_lossy().to_lowercase().as_str()) {
+            return true;
+        }
+        match p.parent() {
+            Some(parent) if parent != at => at = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// Whether a process is DelphEye itself or one of its own (the WebView that draws its window, the watchdog,
 /// helpers): the guard never pauses those, whatever they do.
 pub fn ours(pid: u32, sys: &System) -> bool {
@@ -510,7 +533,7 @@ pub fn start(app: AppHandle) {
                         tell(&app, if severity == Severity::High { "risk" } else { "warn" },
                             (format!("Підозрілий запуск: {name}"), format!("{}. Якщо це не ти — відкрий «Захист».", short(&cmd, 90))),
                             (format!("Suspicious start: {name}"), format!("{}. If it was not you — open Protection.", short(&cmd, 90))));
-                    } else if severity == Severity::Medium && crate::settings::on(&app.state::<Journal>(), "shield_lolbin") && told.insert(format!("lol|{name}|{reason}")) {
+                    } else if severity == Severity::Medium && !from_console(pid, s) && crate::settings::on(&app.state::<Journal>(), "shield_lolbin") && told.insert(format!("lol|{name}|{reason}")) {
                         // The script and system-tool watch (1.0): a medium start is only told, once per program and way.
                         tell(&app, "warn",
                             (format!("Незвичний запуск: {name}"), format!("Системний інструмент чи скрипт запущено так, як іноді роблять атаки ({}). Якщо це не ти — глянь «Захист».", short(&cmd, 80))),

@@ -191,7 +191,9 @@ impl Machine {
             return Self { installed, broken: Vec::new(), services: Vec::new(), running_paths: Vec::new(), running_names: Vec::new(), registry: false };
         }
         let (installed, broken) = installed::from_registry();
-        let (running_paths, running_names) = running();
+        let (running_paths, mut running_names) = running();
+        // A program installed as part of another (pgAdmin with PostgreSQL) has a Start-menu shortcut, not an entry.
+        running_names.extend(installed::start_menu_names());
         Self { installed, broken, services: installed::service_folders(), running_paths, running_names, registry: true }
     }
 

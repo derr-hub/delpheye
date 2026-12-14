@@ -36,17 +36,44 @@ object HomeLink {
         val pcKey = node.optString("key")
         val me = node.optString("me")
         if (pcKey.isNotEmpty() && me.isNotEmpty()) {
-            return try {
+            fun once(): JSONObject? {
                 val sealed = JSONObject(Link.request(pcKey, me, path, body.toString()))
                 if (sealed.has("error")) return null
                 val wire = post(ctx, "$base/v1/link", sealed.getJSONObject("wire").toString(), timeout) ?: return null
                 val opened = JSONObject(Link.answer(sealed.getLong("id"), wire.toString()))
-                if (opened.has("error")) null else opened
+                return if (opened.has("error")) null else opened
+            }
+            return try {
+                once() ?: run {
+                    // No answer: if the PC's clock is far from the phone's, the link refuses ("stale") — learn
+                    // the PC's time from its open "/hello" and try once more.
+                    val now = hello(ctx, base)?.optLong("now", 0L) ?: 0L
+                    if (now > 0 && Math.abs(now - System.currentTimeMillis()) > 60_000) {
+                        Link.clock(now)
+                        once()
+                    } else null
+                }
             } catch (e: Throwable) {
                 null
             }
         }
         return post(ctx, "$base$path", JSONObject(body.toString()).put("token", node.optString("token")).toString(), timeout)
+    }
+
+    /** The device's open "/hello" (its name, version and clock); null when it does not answer. */
+    private fun hello(ctx: Context, base: String): JSONObject? = try {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        @Suppress("DEPRECATION")
+        val wifi = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+        val u = URL("$base/hello")
+        val c = (wifi?.openConnection(u) ?: u.openConnection()) as HttpURLConnection
+        c.connectTimeout = 3000
+        c.readTimeout = 3000
+        val text = if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else null
+        c.disconnect()
+        text?.let { JSONObject(it) }
+    } catch (e: Exception) {
+        null
     }
 
     /** A POST pinned to Wi-Fi when there is one (the home network is there, not on mobile data). */

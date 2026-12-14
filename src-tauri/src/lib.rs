@@ -301,6 +301,7 @@ pub fn run() {
             companion::companion_start,
             companion::companion_state,
             companion::companion_apk,
+            companion::companion_download,
             companion::companion_check,
             companion::companion_firewall_allow,
             companion::companion_stop,

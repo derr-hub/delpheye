@@ -117,6 +117,7 @@ function Settings({ close }: { close: () => void }) {
     <>
       <div className="overlay" onClick={close} />
       <div className="drawer" role="dialog" aria-label={L("Налаштування", "Settings")}>
+        <div className="drawer-body">
         <div className="grab" />
         <h2>{L("Налаштування", "Settings")}</h2>
         <p className="group-title">{L("Мова", "Language")}</p>
@@ -226,6 +227,7 @@ function Settings({ close }: { close: () => void }) {
         <p className="group-title">{L("Про застосунок", "About the app")}</p>
         <p className="muted small">DelphEye Companion · {L("пристроїв", "devices")}: {s.nodes.length} · {L("сімейних телефонів", "family phones")}: {s.phones.length}</p>
         <button onClick={close}>{L("Готово", "Done")}</button>
+        </div>
       </div>
     </>
   );
@@ -301,7 +303,8 @@ export function App() {
           if (a === "eye-voice") {
             setEye(true);
             void speakToEye().then((q) => q && setSpoken(q)).catch(() => {});
-          } else if (a === "network") go("network");
+          } else if (a === "eye") setEye(true);
+          else if (a === "network") go("network");
           else if (a === "devices") go("devices");
           else if (a === "stories") go("home");
         })

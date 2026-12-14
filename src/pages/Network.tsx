@@ -107,14 +107,14 @@ function Connection() {
               <ArrowDown size={12} className="text-accent" />
               {t("overview.download")}
             </div>
-            <div className="num text-[1.125rem]">{fmt.bytes(current?.netRx ?? 0)}/s</div>
+            <div className="num text-[1.125rem]">{fmt.bytes(current?.netRx ?? 0)}{t("units.perSec")}</div>
           </div>
           <div>
             <div className="flex items-center justify-end gap-1 text-[0.6875rem] text-muted">
               <ArrowUp size={12} className="text-safe" />
               {t("overview.upload")}
             </div>
-            <div className="num text-[1.125rem]">{fmt.bytes(current?.netTx ?? 0)}/s</div>
+            <div className="num text-[1.125rem]">{fmt.bytes(current?.netTx ?? 0)}{t("units.perSec")}</div>
           </div>
         </div>
       </div>
@@ -326,6 +326,7 @@ function Apps() {
   const { t } = useTranslation();
   const snap = useNetwork((s) => s.snapshot);
   const apps = useCalmApps(snap?.apps);
+  const [allApps, setAllApps] = useState(false);
   if (!snap) return null;
   return (
     <section>
@@ -349,13 +350,19 @@ function Apps() {
           <span className="text-right">↑ {t("network.sends")}</span>
           <span />
         </div>
-        <div className="max-h-[28.75rem] overflow-y-auto">
-          {apps.map((app) => (
+        {/* No scroll inside the page's scroll (the mouse wheel got caught here): the first ten, then all on request. */}
+        <div>
+          {(allApps ? apps : apps.slice(0, 10)).map((app) => (
             <motion.div key={app.pid} layout="position" transition={{ type: "spring", stiffness: 260, damping: 32 }}>
               <AppRow app={app} />
             </motion.div>
           ))}
         </div>
+        {apps.length > 10 && (
+          <button onClick={() => setAllApps(!allApps)} className="w-full border-t border-line/60 py-2.5 text-[0.75rem] text-accent hover:bg-raised/40">
+            {allApps ? t("network.fewerApps") : t("network.allApps", { count: apps.length })}
+          </button>
+        )}
       </div>
     </section>
   );
@@ -418,19 +425,20 @@ function AdapterCard({ a }: { a: Adapter }) {
             <dd className="num">{bits(a.speed, t)}</dd>
           </>
         )}
-        {a.ipv4.length > 0 && (
+        {/* A switched-off adapter keeps its old addresses in Windows: they mean nothing now. */}
+        {a.up && a.ipv4.length > 0 && (
           <>
             <dt className="text-muted">IPv4</dt>
             <dd className="num select-text">{a.ipv4.join(", ")}</dd>
           </>
         )}
-        {a.gateways.length > 0 && (
+        {a.up && a.gateways.length > 0 && (
           <>
             <dt className="text-muted">{t("network.router")}</dt>
             <dd className="num select-text">{a.gateways.filter((g) => !g.includes(":")).join(", ") || a.gateways[0]}</dd>
           </>
         )}
-        {a.dns.length > 0 && (
+        {a.up && a.dns.length > 0 && (
           <>
             <dt className="text-muted">DNS</dt>
             <dd className="num select-text">

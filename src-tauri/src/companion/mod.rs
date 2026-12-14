@@ -306,6 +306,15 @@ fn read_request(stream: &mut TcpStream) -> Option<(String, String, Value)> {
 
 const APK: &str = "DelphEye-Companion.apk";
 
+/// The version of the phone app that comes with this DelphEye (it has its own numbers): the phone compares its
+/// own with this one, not with DelphEye's, to know whether an update is waiting.
+fn phone_app_version() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        serde_json::from_str::<Value>(include_str!("../../../companion/src-tauri/tauri.conf.json")).ok().and_then(|v| v["version"].as_str().map(str::to_string)).unwrap_or_default()
+    })
+}
+
 /// The phone app installed next to DelphEye, if it is there.
 fn apk_path() -> Option<std::path::PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.join(APK)).filter(|p| p.is_file())
@@ -416,7 +425,7 @@ fn handle(app: &AppHandle, shared: &Arc<Mutex<Shared>>, mut stream: TcpStream, p
             let _ = app.emit("phone:reached", peer.ip().to_string());
             door::html(&mut stream, &door::check_page(uk));
         }
-        ("GET", "/hello") => respond(&mut stream, 200, &json!({ "app": "delpheye", "version": env!("CARGO_PKG_VERSION"), "name": sysinfo::System::host_name().unwrap_or_default(), "link": link::SPEAKS })),
+        ("GET", "/hello") => respond(&mut stream, 200, &json!({ "app": "delpheye", "version": env!("CARGO_PKG_VERSION"), "name": sysinfo::System::host_name().unwrap_or_default(), "link": link::SPEAKS, "now": now_ms(), "phoneApp": if apk_path().is_some() { phone_app_version() } else { "" } })),
         ("POST", "/v1/link") => {
             let answer = link_request(app, shared, &body, peer);
             respond(&mut stream, if answer.get("error").is_some() { 400 } else { 200 }, &answer);
@@ -1128,7 +1137,22 @@ pub fn start(app: &AppHandle) {
     }
     if listen(app, &state).is_ok() {
         crate::errlog::write("companion", "listening for the paired phone");
+        return;
     }
+    // The port was busy (the previous DelphEye still closing, a restart after an update): the phone would
+    // never be answered until pairing was opened by hand. Try again for a while.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_secs(5));
+            let state = app.state::<CompanionState>();
+            if state.shared.lock().unwrap().phones.is_empty() || listen(&app, &state).is_ok() {
+                crate::errlog::write("companion", "listening for the paired phone (after a retry)");
+                return;
+            }
+        }
+        crate::errlog::write("companion", "the phone's port stays busy");
+    });
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -1164,6 +1188,18 @@ pub fn companion_apk(app: AppHandle, state: State<'_, CompanionState>) -> Result
     let Some(path) = apk_path() else { return Ok(ApkOffer { available: false, mb: 0.0, urls: Vec::new(), pages, code }) };
     let mb = path.metadata().map(|m| (m.len() as f64 / 1_048_576.0 * 10.0).round() / 10.0).unwrap_or(0.0);
     Ok(ApkOffer { available: true, mb, urls: addresses.into_iter().map(|a| format!("http://{a}:{port}/{APK}")).collect(), pages, code })
+}
+
+/// Just the app, for one more phone (Simple mode's "App" section): its download addresses on the home network,
+/// without opening pairing. The door is opened, as a download needs it.
+#[tauri::command]
+pub fn companion_download(app: AppHandle, state: State<'_, CompanionState>) -> Result<ApkOffer, String> {
+    listen(&app, &state)?;
+    let port = PORT();
+    let addresses = local_addresses();
+    let Some(path) = apk_path() else { return Ok(ApkOffer { available: false, mb: 0.0, urls: Vec::new(), pages: Vec::new(), code: String::new() }) };
+    let mb = path.metadata().map(|m| (m.len() as f64 / 1_048_576.0 * 10.0).round() / 10.0).unwrap_or(0.0);
+    Ok(ApkOffer { available: true, mb, urls: addresses.into_iter().map(|a| format!("http://{a}:{port}/{APK}")).collect(), pages: Vec::new(), code: String::new() })
 }
 
 #[derive(Serialize, Clone, Debug)]

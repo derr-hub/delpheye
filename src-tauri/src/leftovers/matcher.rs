@@ -111,12 +111,25 @@ fn within(inner: &str, outer: &str) -> bool {
 pub struct Owners {
     names: Vec<String>,
     paths: Vec<String>,
+    /// The first word of every program's name ("zen" of "Zen Browser (x64 en-US)"): a folder named just that is
+    /// the program's, however short the name.
+    first_words: Vec<String>,
+}
+
+/// First words too common to say which program it is.
+const GENERIC_FIRST: &[&str] = &["the", "microsoft", "windows", "intel", "nvidia", "amd", "google", "update", "app", "tool", "tools", "driver", "visual", "sdk"];
+
+fn first_word(name: &str) -> Option<String> {
+    let w = name.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty())?;
+    let w = norm(w);
+    (w.chars().count() >= 3 && !GENERIC_FIRST.contains(&w.as_str())).then_some(w)
 }
 
 impl Owners {
     pub fn new(installed: &[Installed], folders: &[std::path::PathBuf], running_names: &[String]) -> Self {
         let mut owners = Self::default();
         for program in installed {
+            owners.first_words.extend(first_word(&program.name));
             owners.names.push(norm(&program.name));
             owners.names.push(publisher_norm(&program.publisher));
             for path in &program.paths {
@@ -127,6 +140,9 @@ impl Owners {
             owners.add_path(folder);
         }
         owners.names.extend(running_names.iter().map(|name| norm(name)));
+        owners.first_words.extend(running_names.iter().filter_map(|n| first_word(n)));
+        owners.first_words.sort_unstable();
+        owners.first_words.dedup();
         owners.names.retain(|name| !name.is_empty());
         owners.names.sort_unstable();
         owners.names.dedup();
@@ -149,7 +165,7 @@ impl Owners {
             return true;
         }
         let name = path.file_name().map(|n| norm(&n.to_string_lossy())).unwrap_or_default();
-        self.names.iter().any(|known| names_agree(&name, known))
+        self.first_words.contains(&name) || self.names.iter().any(|known| names_agree(&name, known))
     }
 }
 
@@ -170,9 +186,11 @@ mod tests {
                 program("Telegram Desktop 5.2", "Telegram FZ-LLC", &[r"C:\Users\me\AppData\Roaming\Telegram Desktop"]),
                 program("7-Zip 24.08 (x64)", "Igor Pavlov", &[r"C:\Program Files\7-Zip"]),
                 program("Bad entry", "", &[r"C:\"]),
+                program("Zen Browser (x64 en-US)", "Mozilla", &[r"C:\Program Files\Zen Browser"]),
             ],
             &[PathBuf::from(r"C:\Program Files\Vendor\Service")],
-            &["discord.exe".to_string()],
+            // Running programs and Start-menu shortcuts ("pgAdmin 4" comes with PostgreSQL, not on its own).
+            &["discord.exe".to_string(), "pgAdmin 4".to_string()],
         )
     }
 
@@ -188,6 +206,8 @@ mod tests {
             r"C:\Program Files\Vendor",
             r"C:\Users\me\AppData\Roaming\discord",
             r"C:\Users\me\AppData\Roaming\Telegram",
+            r"C:\Users\me\AppData\Roaming\zen",
+            r"C:\Users\me\AppData\Roaming\pgadmin4",
         ];
         for path in owned {
             assert!(owners.owns(Path::new(path)), "{path} should be owned");

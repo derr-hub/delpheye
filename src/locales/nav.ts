@@ -20,7 +20,7 @@ export const uk = {
     lab: "Відповіді",
     widgets: "Віджети",
     // Simple mode's six sections (1.2): the questions a person asks.
-    simple: { overview: "Чи все ок", monitoring: "Швидкість", disk: "Місце", security: "Безпека", programs: "Програми", home: "Дім і телефон" },
+    simple: { overview: "Чи все ок", monitoring: "Швидкість", disk: "Місце", security: "Безпека", programs: "Програми", home: "Дім і телефон", phone: "Додаток" },
   },
 };
 
@@ -44,6 +44,6 @@ export const en: typeof uk = {
     journal: "Journal",
     lab: "Answers",
     widgets: "Widgets",
-    simple: { overview: "Is all OK", monitoring: "Speed", disk: "Space", security: "Safety", programs: "Programs", home: "Home & phone" },
+    simple: { overview: "Is all OK", monitoring: "Speed", disk: "Space", security: "Safety", programs: "Programs", home: "Home & phone", phone: "App" },
   },
 };

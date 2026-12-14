@@ -97,6 +97,7 @@ export interface Commands {
   companion_check: { args: None; result: PhoneCheck };
   companion_firewall_allow: { args: None; result: null };
   companion_apk: { args: None; result: ApkOffer };
+  companion_download: { args: None; result: ApkOffer };
   startup_set: { args: { id: string; target: string }; result: unknown };
   startup_revert: { args: { ids: string[] }; result: { reverted: number; failed: string[] } };
   gamemode_set: { args: { on: boolean }; result: unknown };

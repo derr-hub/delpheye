@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
 import { CircleAlert, CircleCheck, Info, Lock, LockOpen, ShieldAlert, Wifi as WifiIcon } from "lucide-react";
 import { Ring } from "../../components/ui";
+import { useEffect } from "react";
+import { refreshNetwork, useNetwork } from "../../lib/network";
 import { BAND_COLORS, LEVEL_COLOR, nameOf, percent, signalLevel, useWifi, type Analysis, type Bss } from "../../lib/wifi";
 
 /** Four bars, filled by signal level. */
@@ -19,18 +21,28 @@ export function Bars({ rssi, size = 16 }: { rssi: number; size?: number }) {
 
 const CONGESTION_STEPS = ["free", "moderate", "busy", "crowded"] as const;
 
+/** The PC reaches the network by cable now (then "not on Wi-Fi" is no problem at all). */
+export function useWired(): boolean {
+  const adapters = useNetwork((s) => s.snapshot?.adapters);
+  useEffect(() => {
+    if (!adapters) void refreshNetwork();
+  }, [adapters]);
+  return (adapters ?? []).some((a) => a.kind === "ethernet" && a.up && a.ipv4.length > 0 && a.gateways.length > 0);
+}
+
 function Hero() {
   const { t } = useTranslation();
   const snap = useWifi((s) => s.snap)!;
   const link = useWifi((s) => s.link) ?? snap.link;
   const own = snap.analysis?.own;
   const bss = snap.networks.find((b) => b.connected);
+  const wired = useWired();
   if (!link || !own || !bss)
     return (
       <div className="rounded-card border border-line bg-surface p-6 text-center" data-testid="wifi-not-connected">
         <WifiIcon size={28} className="mx-auto text-muted" />
-        <h2 className="mt-3 font-display text-[1.0625rem] font-semibold">{t("wifi.simple.notConnected")}</h2>
-        <p className="mt-1 text-[0.8125rem] text-muted">{t("wifi.simple.notConnectedText", { count: snap.networks.length })}</p>
+        <h2 className="mt-3 font-display text-[1.0625rem] font-semibold">{wired ? t("wifi.simple.wired") : t("wifi.simple.notConnected")}</h2>
+        <p className="mt-1 text-[0.8125rem] text-muted">{t(wired ? "wifi.simple.wiredText" : "wifi.simple.notConnectedText", { count: snap.networks.length })}</p>
       </div>
     );
   const rssi = link.rssi || own.rssi;
@@ -88,7 +100,9 @@ const ADVICE_TONE = { ok: "text-safe", info: "text-accent", warn: "text-warn", r
 export function AdviceList({ analysis }: { analysis: Analysis }) {
   const { t } = useTranslation();
   const order = { risk: 0, warn: 1, info: 2, ok: 3 };
-  const items = [...analysis.advice].sort((a, b) => order[a.level] - order[b.level]);
+  const wired = useWired();
+  // On a cable, "connect to your Wi-Fi" is not advice: the hero already says the PC is wired.
+  const items = [...analysis.advice].filter((a) => !(wired && a.id === "not-connected")).sort((a, b) => order[a.level] - order[b.level]);
   return (
     <div className="grid gap-2" data-testid="wifi-advice">
       {items.map((a) => {
