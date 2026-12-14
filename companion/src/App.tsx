@@ -101,8 +101,16 @@ function WidgetSettings() {
   );
 }
 
-function Settings({ close }: { close: () => void }) {
+function Settings({ open, close }: { open: boolean; close: () => void }) {
   const s = useHub();
+  // Shown a frame after it is placed, so the slide always runs (also the first time).
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!open) return setShown(false);
+    let b = 0;
+    const a = requestAnimationFrame(() => (b = requestAnimationFrame(() => setShown(true))));
+    return () => (cancelAnimationFrame(a), cancelAnimationFrame(b));
+  }, [open]);
   const [t, setT] = useState<Theme>(theme());
   const [wall, setWall] = useState(wallpaperColours());
   const [vc, setVc] = useState<Voice>(voice());
@@ -115,8 +123,8 @@ function Settings({ close }: { close: () => void }) {
   };
   return (
     <>
-      <div className="overlay" onClick={close} />
-      <div className="drawer" role="dialog" aria-label={L("Налаштування", "Settings")}>
+      <div className={`overlay drawer-overlay ${shown ? "open" : ""}`} onClick={close} />
+      <div className={`drawer ${shown ? "open" : ""}`} role="dialog" aria-label={L("Налаштування", "Settings")} aria-hidden={!shown} inert={!shown}>
         <div className="drawer-body">
         <div className="grab" />
         <h2>{L("Налаштування", "Settings")}</h2>
@@ -237,6 +245,16 @@ function Settings({ close }: { close: () => void }) {
  * DelphEye on the phone: the home's PCs, servers and network in one place — how each is now, what happened,
  * what is coming, the messenger with the Eye and the family. Everything over the home network.
  */
+/** Runs `f` once the launch animation is over (at once if there is none). */
+function afterLaunch(f: () => void) {
+  const w = window as unknown as { __launchDone?: boolean };
+  if (w.__launchDone || !document.getElementById("launch")) return void f();
+  let done = false;
+  const once = () => !done && ((done = true), f());
+  window.addEventListener("launch:done", once, { once: true });
+  window.setTimeout(once, 7000);
+}
+
 export function App() {
   const s = useHub();
   useChats();
@@ -249,6 +267,12 @@ export function App() {
   const [slide, setSlide] = useState<"" | "left" | "right">("");
   const [chat, setChat] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  // The settings drawer is built once, in a quiet moment after the launch, and then only slides: building it
+  // at the tap made the opening stutter.
+  const [keepSettings, setKeepSettings] = useState(false);
+  useEffect(() => {
+    afterLaunch(() => window.setTimeout(() => setKeepSettings(true), 1500));
+  }, []);
   const [finding, setFinding] = useState(false);
   const [eye, setEye] = useState(false);
   const [listening, setListening] = useState(false);
@@ -316,11 +340,14 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Newer Android asks before an app may reach devices on the home network: asked once, at launch.
+  // Newer Android asks before an app may reach devices on the home network: asked once, at launch — after
+  // the launch animation, like the first look at the home: work started under it made it stutter.
   useEffect(() => {
-    invoke("wifi_permission", { what: "nearby" })
-      .catch(() => {})
-      .finally(() => setReady(true));
+    afterLaunch(() =>
+      invoke("wifi_permission", { what: "nearby" })
+        .catch(() => {})
+        .finally(() => setReady(true)),
+    );
   }, []);
   useEffect(() => {
     if (ready) start();
@@ -370,7 +397,7 @@ export function App() {
             <Measure />
           </details>
         </div>
-        {settings && <Settings close={() => setSettings(false)} />}
+        {(settings || keepSettings) && <Settings open={settings} close={() => setSettings(false)} />}
       </main>
     );
 
@@ -513,7 +540,7 @@ export function App() {
       <Sheet open={eye} close={() => setEye(false)} tall>
         {eyeChat && <Conversation chat={eyeChat} back={() => window.history.back()} ask={spoken} />}
       </Sheet>
-      {settings && <Settings close={() => setSettings(false)} />}
+      {(settings || keepSettings) && <Settings open={settings} close={() => setSettings(false)} />}
     </main>
   );
 }

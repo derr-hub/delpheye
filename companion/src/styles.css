@@ -848,3 +848,16 @@ body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: 
 /* The last message stays above the typing box, not under it. */
 .bubbles { padding-bottom: 16px; scroll-padding-bottom: 120px; }
 form.compose { margin-top: 8px; }
+
+/* 1.2.2 smoothness */
+/* The settings drawer stays built and only slides (no build at the tap). */
+.drawer { animation: none; transform: translateY(105%); visibility: hidden; transition: transform 0.36s var(--ease), visibility 0s linear 0.36s; will-change: transform; }
+.drawer.open { transform: none; visibility: visible; transition: transform 0.36s var(--ease), visibility 0s; }
+.overlay.drawer-overlay { animation: none; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
+.overlay.drawer-overlay.open { opacity: 1; pointer-events: auto; }
+/* Android's WebView blurs what lies under a frosted panel again on every frame of a scroll or a move: there
+   the panels are solid (the look stays, the frame time drops). */
+.lite nav.bottom, .lite .chat-head, .lite form.compose, .lite .search, .lite .peek { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.lite nav.bottom, .lite .chat-head, .lite form.compose { background: var(--surface); }
+.lite .search { background: var(--bg); }
+.lite .peek { background: rgba(0, 0, 0, 0.82); }

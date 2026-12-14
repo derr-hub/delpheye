@@ -19,6 +19,9 @@ function Root() {
   return <App key={n} />;
 }
 
+// Android: the lighter drawing (no live blur under panels), see styles.css ".lite".
+if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add("lite");
+
 // A light tap felt on every button (2.0): the app answers the finger, not only the eye.
 document.addEventListener("click", (e) => {
   if ((e.target as HTMLElement).closest("button, .ltile, .tile-big")) haptic(6);
@@ -36,8 +39,17 @@ const launch = document.getElementById("launch");
 if (launch) {
   const start = (window as unknown as { __launchStart?: number }).__launchStart ?? 0;
   const slow = (window as unknown as { __launchSlow?: number }).__launchSlow ?? 1;
-  const wait = Math.max(0, 1700 * slow - (performance.now() - start));
-  window.setTimeout(() => {
+  // Fly when the Eye says it has opened (its own clock, see index.html); never later than 4 s, so a phone
+  // that cannot draw it at all is not kept waiting.
+  const w = window as unknown as { __launchReady?: boolean };
+  const go = (f: () => void) => {
+    if (w.__launchReady) return void requestAnimationFrame(f);
+    let done = false;
+    const once = () => !done && ((done = true), requestAnimationFrame(f));
+    window.addEventListener("launch:ready", once, { once: true });
+    window.setTimeout(once, Math.max(0, 4000 * slow - (performance.now() - start)));
+  };
+  go(() => {
     const eye = document.getElementById("launch-eye");
     const mark = document.querySelector(".logo.eye-mark");
     document.documentElement.classList.add("arrive");
@@ -66,6 +78,11 @@ if (launch) {
       (window as unknown as { __launchStop?: () => void }).__launchStop?.();
       launch.remove();
     }, 900);
+    // The heavier start (asking the PCs, permissions) waits until the tiles have risen.
+    window.setTimeout(() => {
+      (window as unknown as { __launchDone?: boolean }).__launchDone = true;
+      window.dispatchEvent(new Event("launch:done"));
+    }, 1300);
     window.setTimeout(() => document.documentElement.classList.remove("arrive"), 2200);
-  }, wait);
+  });
 }

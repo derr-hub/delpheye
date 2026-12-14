@@ -43,7 +43,7 @@
     <script>
       // The drawing runs in its own thread when the phone can (OffscreenCanvas in a worker): the app's code
       // loading at the same moment no longer makes it stutter. Otherwise the same drawing runs here.
-      function eyeDraw(cv, S, dpr, slow, reduced, isGone) {
+      function eyeDraw(cv, S, dpr, slow, reduced, isGone, ready) {
         cv.width = S * dpr;
         cv.height = S * dpr;
         var g = cv.getContext("2d");
@@ -54,11 +54,20 @@
         var fibres = [];
         for (var i = 0; i < 260; i++) fibres.push({ a: rnd() * TAU, len: 0.55 + rnd() * 0.45, bend: (rnd() - 0.5) * 0.5, ph: rnd() * TAU, sp: 0.5 + rnd() * 1.5, c: Math.floor(rnd() * 3), d: rnd() * 0.35 });
         var LEVELS = 8;
-        var t0 = performance.now();
+        // The animation's own clock: it moves by at most one frame (1/30 s) per frame drawn, and only once
+        // frames come steadily. A phone busy starting the app then slows the opening for a moment instead of
+        // skipping it (the lids "popped" open).
+        var vt = 0, last = 0, steady = 0, told = false;
         function ease(x) { x = Math.max(0, Math.min(1, x)); return 1 - Math.pow(1 - x, 3); }
         function inout(x) { x = Math.max(0, Math.min(1, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
         function draw(now) {
-          var t = reduced ? 3 : (now - t0) / 1000 / slow;
+          var dt = last ? now - last : 0;
+          last = now;
+          if (steady < 3) { if (dt > 0 && dt < 40) steady++; else steady = 0; }
+          else vt += Math.min(dt, 33);
+          var t = reduced ? 3 : vt / 1000 / slow;
+          // The Eye is awake: the app may fly it to its place.
+          if (!told && t >= 1.7) { told = true; if (ready) ready(); }
           var cx = S / 2, cy = S / 2, R = S * 0.42;
           g.setTransform(dpr, 0, 0, dpr, 0, 0);
           g.clearRect(0, 0, S, S);
@@ -155,12 +164,15 @@
         var slow = /[?&]slow/.test(location.search) ? 4 : 1;
         window.__launchSlow = slow;
         window.__launchStart = performance.now();
-        setTimeout(function () { if (word) word.classList.add("on"); }, reduced ? 0 : 1000 * slow);
+        setTimeout(function () { if (word) word.classList.add("on"); }, reduced ? 0 : 1050 * slow);
+        // The Eye has opened: the app (main.tsx) flies it to the header now, not after a fixed time.
+        function awake() { window.__launchReady = true; window.dispatchEvent(new Event("launch:ready")); }
         var worker = null;
         try {
           if (cv.transferControlToOffscreen && window.Worker) {
-            var src = eyeDraw.toString() + ";var gone=false;onmessage=function(e){if(e.data==='gone'){gone=true;return;}var d=e.data;eyeDraw(d.cv,d.S,d.dpr,d.slow,d.reduced,function(){return gone;});};";
+            var src = eyeDraw.toString() + ";var gone=false;onmessage=function(e){if(e.data==='gone'){gone=true;return;}var d=e.data;eyeDraw(d.cv,d.S,d.dpr,d.slow,d.reduced,function(){return gone;},function(){postMessage('ready');});};";
             worker = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+            worker.onmessage = function (e) { if (e.data === "ready") awake(); };
             var off = cv.transferControlToOffscreen();
             worker.postMessage({ cv: off, S: S, dpr: dpr, slow: slow, reduced: reduced }, [off]);
           }
@@ -168,7 +180,7 @@
           worker = null;
         }
         window.__launchStop = function () { if (worker) { worker.postMessage("gone"); setTimeout(function () { worker.terminate(); }, 200); } };
-        if (!worker) eyeDraw(cv, S, dpr, slow, reduced, function () { return !!window.__launchGone; });
+        if (!worker) eyeDraw(cv, S, dpr, slow, reduced, function () { return !!window.__launchGone; }, awake);
       })();
     </script>
     <div id="root"></div>

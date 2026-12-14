@@ -41,9 +41,14 @@ export function LivingEye({ size = 40, mood = "calm", still = false, className =
     const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
     io.observe(el);
 
+    // About 24 frames a second (30 in a blink): the Eye moves slowly, and at 60 three of them on screen kept
+    // the app's thread busy enough to make screen changes and the settings drawer stutter.
+    let lastDraw = -1e9;
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
-      if (!visible) return;
+      if (!visible || document.hidden) return;
+      if (now - lastDraw < (lid > 0 ? 30 : 41)) return;
+      lastDraw = now;
       const t = still ? 0 : now / 1000;
       // Colours ease towards the mood.
       const want = COLOURS[moodRef.current];
@@ -90,19 +95,25 @@ export function LivingEye({ size = 40, mood = "calm", still = false, className =
       // Fibres of light from the pupil out.
       g.globalCompositeOperation = "lighter";
       g.lineCap = "round";
+      g.lineWidth = Math.max(0.5, S / (big ? 260 : 90));
+      // The fibres in six batches (colour × bright or dim): six strokes a frame instead of one per fibre.
+      const paths: Path2D[] = [];
       for (const f of fibres) {
         const a = f.a + (still ? 0 : Math.sin(t * f.sp + f.ph) * 0.025);
         const r0 = pr * 1.02;
         const r1 = R * (0.62 + f.len * 0.36);
         const rm = (r0 + r1) / 2;
-        const c = cur[f.c].map(Math.round).join(",");
-        g.strokeStyle = `rgba(${c},${0.28 + f.len * 0.32})`;
-        g.lineWidth = Math.max(0.5, S / (big ? 260 : 90));
-        g.beginPath();
-        g.moveTo(px + Math.cos(a) * r0, py + Math.sin(a) * r0);
-        g.quadraticCurveTo(cx + gaze.x * R * 0.5 + Math.cos(a + f.bend * 0.3) * rm, cy + gaze.y * R * 0.5 + Math.sin(a + f.bend * 0.3) * rm, cx + Math.cos(a + f.bend * 0.12) * r1, cy + Math.sin(a + f.bend * 0.12) * r1);
-        g.stroke();
+        const key = f.c * 2 + (f.len > 0.78 ? 1 : 0);
+        const p = (paths[key] ??= new Path2D());
+        p.moveTo(px + Math.cos(a) * r0, py + Math.sin(a) * r0);
+        p.quadraticCurveTo(cx + gaze.x * R * 0.5 + Math.cos(a + f.bend * 0.3) * rm, cy + gaze.y * R * 0.5 + Math.sin(a + f.bend * 0.3) * rm, cx + Math.cos(a + f.bend * 0.12) * r1, cy + Math.sin(a + f.bend * 0.12) * r1);
       }
+      paths.forEach((p, key) => {
+        if (!p) return;
+        const c = cur[key >> 1].map(Math.round).join(",");
+        g.strokeStyle = `rgba(${c},${key & 1 ? 0.56 : 0.43})`;
+        g.stroke(p);
+      });
       // The limbal ring: a soft edge of the iris.
       g.globalCompositeOperation = "source-over";
       const ring = g.createRadialGradient(cx, cy, R * 0.86, cx, cy, R * 1.02);
