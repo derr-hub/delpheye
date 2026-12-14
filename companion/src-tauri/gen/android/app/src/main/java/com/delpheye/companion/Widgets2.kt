@@ -130,15 +130,15 @@ object Widgets2 {
     }
 
     /** A load line with a soft fill under it. */
-    private fun chart(ctx: Context, values: List<Int>, wDp: Int, color: Int, line: Int): Bitmap = small(ctx, wDp.toFloat(), 44f, 480) { c, w, h, s ->
+    private fun chart(ctx: Context, values: List<Int>, wDp: Int, color: Int, line: Int): Bitmap = small(ctx, wDp.toFloat(), 34f, 480) { c, w, h, s ->
         val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = line; strokeWidth = s * 0.8f }
         c.drawLine(0f, h - s, w, h - s, grid)
         if (values.size < 2) return@small
-        val top = 100f
+        val top = maxOf(25f, values.maxOrNull()?.toFloat() ?: 0f) * 1.15f
         val path = Path()
         values.forEachIndexed { i, v ->
             val x = w * i / (values.size - 1)
-            val y = (h - 3 * s) - (h - 6 * s) * (v.coerceIn(0, 100) / top)
+            val y = (h - 3 * s) - (h - 6 * s) * (v.coerceIn(0, 100) / top.coerceAtMost(100f))
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         val fill = Path(path).apply { lineTo(w, h); lineTo(0f, h); close() }
@@ -171,6 +171,24 @@ object Widgets2 {
         else -> if (uk) "не відповідає" else "not answering"
     }
 
+    private fun gb(b: Double, uk: Boolean): String {
+        val g = b / 1_073_741_824.0
+        val s = if (g >= 100) "%.0f".format(g) else "%.1f".format(g)
+        return (if (uk) s.replace('.', ',') else s) + if (uk) " ГБ" else " GB"
+    }
+    private fun rate(b: Double, uk: Boolean): String = when {
+        b >= 1_048_576 -> "%.1f".format(b / 1_048_576).let { if (uk) it.replace('.', ',') else it } + if (uk) " МБ/с" else " MB/s"
+        else -> "%.0f".format(maxOf(0.0, b / 1024)) + if (uk) " КБ/с" else " KB/s"
+    }
+    private fun span(sec: Long, uk: Boolean): String {
+        val d = sec / 86_400; val h = (sec % 86_400) / 3600; val m = (sec % 3600) / 60
+        return when {
+            d > 0 -> if (uk) "$d д $h год" else "${d}d ${h}h"
+            h > 0 -> if (uk) "$h год $m хв" else "${h}h ${m}m"
+            else -> if (uk) "$m хв" else "${m} min"
+        }
+    }
+
     private fun clock(ms: Long) = if (ms > 0) java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms)) else ""
 
     // ───────────── intents ─────────────
@@ -190,6 +208,13 @@ object Widgets2 {
     }
 
     private val BTN = listOf(R.id.w_a0, R.id.w_a1, R.id.w_a2, R.id.w_a3)
+    private val ROWS = listOf(
+        arrayOf(R.id.w_r0, R.id.w_rd0, R.id.w_rl0, R.id.w_rr0), arrayOf(R.id.w_r1, R.id.w_rd1, R.id.w_rl1, R.id.w_rr1), arrayOf(R.id.w_r2, R.id.w_rd2, R.id.w_rl2, R.id.w_rr2),
+        arrayOf(R.id.w_r3, R.id.w_rd3, R.id.w_rl3, R.id.w_rr3), arrayOf(R.id.w_r4, R.id.w_rd4, R.id.w_rl4, R.id.w_rr4))
+
+    /** One line of detail: a coloured dot (or none), what, and its value on the right. */
+    class Row(val left: String, val right: String = "", val dot: Int? = null, val rightColor: Int? = null)
+
     private val STAT = listOf(Triple(R.id.w_s0, R.id.w_v0, R.id.w_l0), Triple(R.id.w_s1, R.id.w_v1, R.id.w_l1), Triple(R.id.w_s2, R.id.w_v2, R.id.w_l2))
 
     /** One widget being filled in: what each part says, in the chosen look. */
@@ -225,6 +250,22 @@ object Widgets2 {
                     v.setTextViewText(label, list[i].second)
                     v.setTextColor(label, lk.muted)
                 } else v.setViewVisibility(cell, View.GONE)
+            }
+        }
+        fun rows(list: List<Row>, max: Int) {
+            val shown = list.take(max.coerceIn(0, 5))
+            v.setViewVisibility(R.id.w_rows, if (shown.isEmpty()) View.GONE else View.VISIBLE)
+            ROWS.forEachIndexed { i, (row, dot, left, right) ->
+                if (i < shown.size) {
+                    val r = shown[i]
+                    v.setViewVisibility(row, View.VISIBLE)
+                    v.setViewVisibility(dot, if (r.dot == null) View.GONE else View.VISIBLE)
+                    if (r.dot != null) v.setInt(dot, "setColorFilter", r.dot)
+                    v.setTextViewText(left, r.left)
+                    v.setTextColor(left, lk.fg)
+                    v.setTextViewText(right, r.right)
+                    v.setTextColor(right, r.rightColor ?: lk.muted)
+                } else v.setViewVisibility(row, View.GONE)
             }
         }
         fun chart(b: Bitmap?) {
@@ -271,6 +312,9 @@ object Widgets2 {
         card.chart(null)
         card.art(null)
         card.stats(emptyList())
+        card.rows(emptyList(), 0)
+        // How many lines of detail fit under the essentials (header, the big number, its stats, buttons).
+        fun room(used: Int) = ((hDp - 26 - used) / 22).coerceIn(0, 5)
         when (kind) {
             "device" -> {
                 val idx = HomeLink.prefs(ctx).getInt("w:dev:$id", 0)
@@ -284,38 +328,56 @@ object Widgets2 {
                     val many = devices.length() > 1
                     card.title(dv.optString("name"), stateColor(st), if (many) "${idx % devices.length() + 1}/${devices.length()}" else at)
                     val game = dv.optString("game")
-                    card.sub(stateWord(uk, st) + (if (game.isNotEmpty() && st == "active") " · " + game else ""), if (st == "active") lk.muted else stateColor(st))
+                    val fps = if (dv.has("fps") && !dv.isNull("fps")) dv.optInt("fps") else null
+                    card.sub(stateWord(uk, st) + (if (st == "active" && dv.has("uptime")) (if (uk) " · " else " · ") + span(dv.optLong("uptime"), uk) else ""), if (st == "active") lk.muted else stateColor(st))
+                    if (many) btns.add((if (uk) "Інший ПК" else "Next PC") to act(ctx, code + 1, mapOf("do" to "next", "widget" to "$id")))
                     if (st == "active") {
-                        card.big("${dv.optDouble("cpu", 0.0).toInt()}%", if (uk) "процесор" else "CPU")
-                        val hist = dv.optJSONArray("hist")
-                        val vals = (0 until (hist?.length() ?: 0)).map { hist!!.getInt(it) }
-                        if (roomy && vals.size >= 2) card.chart(chart(ctx, vals, wDp, lk.accent, lk.line))
-                        val stats = mutableListOf("${dv.optDouble("ram", 0.0).toInt()}%" to (if (uk) "пам'ять" else "memory"))
-                        val colors = mutableListOf<Int?>(if (dv.optDouble("ram", 0.0) >= 90) WARN else null)
+                        val cpu = dv.optDouble("cpu", 0.0).toInt()
+                        card.big("$cpu%", if (uk) "процесор" else "CPU", if (cpu >= 90) WARN else lk.fg)
+                        val ram = dv.optDouble("ram", 0.0).toInt()
+                        val stats = mutableListOf("$ram%" to (if (uk) "пам'ять" else "memory"))
+                        val colors = mutableListOf<Int?>(if (ram >= 90) WARN else null)
                         if (dv.has("temp")) {
                             val t = dv.optDouble("temp").toInt()
-                            stats.add("$t°" to (if (uk) "темп." else "temp"))
+                            stats.add("$t°" to (if (uk) "процесор" else "CPU temp"))
                             colors.add(if (t >= 90) RISK else if (t >= 80) WARN else null)
                         }
-                        if (dv.has("fps") && !dv.isNull("fps")) {
-                            stats.add("${dv.optInt("fps")}" to "FPS")
+                        if (fps != null) { stats.add("$fps" to "FPS"); colors.add(null) }
+                        else if (dv.has("gpu")) {
+                            stats.add("${dv.optDouble("gpu").toInt()}%" to (if (uk) "відеокарта" else "GPU"))
                             colors.add(null)
                         }
                         card.stats(stats, colors)
+                        // The lines: what is happening on it, as many as the height holds.
+                        val rows = mutableListOf<Row>()
+                        if (game.isNotEmpty()) rows.add(Row((if (uk) "Гра: " else "Game: ") + game, fps?.let { "$it FPS" } ?: "", SAFE))
+                        dv.optJSONObject("top")?.let { if (it.optInt("cpu") >= 3 && game.isEmpty()) rows.add(Row((if (uk) "Навантажує: " else "Busiest: ") + it.optString("name"), "${it.optInt("cpu")}%")) }
+                        if (dv.has("diskTotal") && dv.optDouble("diskTotal") > 0) {
+                            val free = dv.optDouble("diskFree"); val total = dv.optDouble("diskTotal")
+                            rows.add(Row(if (uk) "Диск" else "Disk", (if (uk) "вільно " else "free ") + gb(free, uk) + (if (uk) " з " else " of ") + gb(total, uk), null, if (free / total < 0.1) WARN else null))
+                        }
+                        if (dv.has("netRx")) rows.add(Row(if (uk) "Мережа" else "Network", "↓ " + rate(dv.optDouble("netRx"), uk) + "  ↑ " + rate(dv.optDouble("netTx", 0.0), uk)))
+                        if (dv.has("gpuTemp")) rows.add(Row(if (uk) "Відеокарта" else "Graphics card", "${dv.optDouble("gpu", 0.0).toInt()}% · ${dv.optDouble("gpuTemp").toInt()}°"))
+                        dv.optJSONObject("battery")?.let { b -> rows.add(Row(if (uk) "Батарея" else "Battery", "${b.optInt("percent")}%" + if (b.optBoolean("charging")) (if (uk) " · заряджається" else " · charging") else if (b.optBoolean("plugged")) (if (uk) " · від мережі" else " · plugged in") else "", null, if (b.optInt("percent") <= 15 && !b.optBoolean("plugged")) WARN else null)) }
+                        val hist = dv.optJSONArray("hist")
+                        val vals = (0 until (hist?.length() ?: 0)).map { hist!!.getInt(it) }
+                        val withChart = hDp >= 230 && vals.size >= 2
+                        if (withChart) card.chart(chart(ctx, vals, wDp, lk.accent, lk.line))
+                        card.rows(rows, room(18 + 16 + 44 + 40 + (if (withChart) 40 else 0) + (if (btns.isNotEmpty()) 42 else 0)))
                     } else {
                         card.big("—", if (st == "asleep") (if (uk) "ПК спить" else "the PC sleeps") else if (st == "off") (if (uk) "ПК вимкнений" else "the PC is off") else (if (uk) "немає зв'язку" else "no link"))
-                        if (admin && dv.optJSONArray("wake")?.length() ?: 0 > 0) btns.add((if (uk) "Розбудити" else "Wake") to act(ctx, code + 2, mapOf("do" to "wake", "node" to dv.optString("id"))))
+                        if (admin && (dv.optJSONArray("wake")?.length() ?: 0) > 0) btns.add(0, (if (uk) "Розбудити" else "Wake") to act(ctx, code + 2, mapOf("do" to "wake", "node" to dv.optString("id"))))
                     }
-                    if (many) btns.add((if (uk) "Інший ПК" else "Next PC") to act(ctx, code + 1, mapOf("do" to "next", "widget" to "$id")))
                 }
             }
             "eye" -> {
                 card.title(if (uk) "Око" else "The Eye", null, "")
-                card.sub("")
                 card.art(iris(ctx, lk.accent))
-                card.big(if (uk) "Запитай Око" else "Ask the Eye", "", lk.fg, 15f)
+                card.big(if (uk) "Запитай Око" else "Ask the Eye", "", lk.fg, 16f)
                 card.stats(emptyList())
-                v.setTextViewText(R.id.w_unit, if (uk) "торкнись — і говори" else "tap — and talk")
+                // The hint under the name, on its own line (beside it, it broke into "торкн-ись").
+                v.setTextViewText(R.id.w_unit, "")
+                card.sub(if (uk) "торкнись — і говори" else "tap — and talk")
                 if (hDp >= 150) {
                     btns.add((if (uk) "Голосом" else "By voice") to openApp(ctx, "eye-voice", code + 1))
                     if (wDp >= 200) btns.add((if (uk) "Текстом" else "By text") to openApp(ctx, "eye", code + 2))
@@ -326,29 +388,47 @@ object Widgets2 {
                 val fresh = home?.optJSONArray("fresh")?.optJSONObject(0)
                 val strangers = home?.optInt("strangers") ?: 0
                 val un = home?.optInt("unsorted") ?: 0
-                val level = if (strangers > 0) RISK else if (fresh != null || un > 0) WARN else SAFE
+                val level = if (strangers > 0) RISK else if (fresh != null) WARN else SAFE
                 card.title(if (uk) "Мережа дому" else "Home network", if (home == null) null else level, at)
-                card.big(if (home == null) "—" else "${home.optInt("online")}", if (home == null) (if (uk) "відкрий застосунок удома" else "open the app at home") else (if (uk) "пристроїв у мережі" else "devices online"))
+                card.big(if (home == null) "—" else "${home.optInt("online")}", if (home == null) (if (uk) "відкрий застосунок удома" else "open the app at home") else (if (uk) "у мережі зараз" else "online now"))
                 card.sub(when {
                     home == null -> ""
-                    fresh != null -> (if (uk) "Новий: " else "New: ") + fresh.optString("name").ifEmpty { fresh.optString("ip") }
-                    strangers > 0 -> if (uk) "Є чужі пристрої" else "Strangers are online"
-                    else -> if (uk) "Усі свої" else "All known"
-                }, if (fresh != null || strangers > 0) level else lk.muted)
-                if (home != null) card.stats(listOfNotNull(if (home.has("mine")) "${home.optInt("mine")}" to (if (uk) "своїх" else "mine") else null, "$un" to (if (uk) "нових" else "new"), "$strangers" to (if (uk) "чужих" else "strangers")), listOfNotNull(if (home.has("mine")) SAFE else null, if (un > 0) WARN else lk.fg, if (strangers > 0) RISK else lk.fg))
+                    strangers > 0 -> if (uk) "Чужі в мережі: $strangers" else "Strangers online: $strangers"
+                    fresh != null -> (if (uk) "Новий: " else "New: ") + fresh.optString("name").ifEmpty { fresh.optString("ip") } + (if (uk) " — чий він?" else " — whose is it?")
+                    else -> if (uk) "Усі пристрої свої" else "All devices known"
+                }, if (fresh != null || strangers > 0) level else SAFE)
+                if (home != null) card.stats(listOf("${home.optInt("mine", 0)}" to (if (uk) "своїх" else "mine"), "${home.optInt("guests", 0)}" to (if (uk) "гостей" else "guests"), "$un" to (if (uk) "нових" else "new"), ).let { l -> if (strangers > 0) listOf(l[0], l[2], "$strangers" to (if (uk) "чужих" else "strangers")) else l }, listOf(SAFE, null, if (un > 0) WARN else null).let { c -> if (strangers > 0) listOf(SAFE, if (un > 0) WARN else null, RISK) else c })
                 if (fresh != null && admin) {
                     val mac = fresh.optString("mac")
                     btns.add((if (uk) "Моє" else "Mine") to act(ctx, code + 1, mapOf("do" to "trust", "mac" to mac, "trust" to "mine")))
                     btns.add((if (uk) "Гість" else "Guest") to act(ctx, code + 2, mapOf("do" to "trust", "mac" to mac, "trust" to "guest")))
                     btns.add((if (uk) "Чуже" else "Stranger") to act(ctx, code + 3, mapOf("do" to "trust", "mac" to mac, "trust" to "stranger")))
                 }
+                // Who is online: the new and strangers first, then the home's own.
+                val list = home?.optJSONArray("list")
+                val rows = (0 until (list?.length() ?: 0)).mapNotNull { list!!.optJSONObject(it) }.map { d ->
+                    val t = d.optString("t")
+                    val tag = when {
+                        d.optBoolean("pc") -> if (uk) "цей ПК" else "this PC"
+                        d.optBoolean("router") -> if (uk) "роутер" else "router"
+                        t == "new" -> if (uk) "новий" else "new"
+                        t == "stranger" -> if (uk) "чужий" else "stranger"
+                        t == "guest" -> if (uk) "гість" else "guest"
+                        else -> d.optString("ip")
+                    }
+                    Row(d.optString("name").ifEmpty { d.optString("ip") }, tag, when (t) { "new" -> WARN; "stranger" -> RISK; "guest" -> SLEEP; else -> SAFE }, when (t) { "new" -> WARN; "stranger" -> RISK; else -> null })
+                }
+                card.rows(rows, room(18 + 16 + 44 + 40 + (if (btns.isNotEmpty()) 42 else 0)))
             }
             "child" -> {
                 val ch = p.optJSONObject("child")
                 if (ch == null) {
                     card.title(if (uk) "Дитина" else "Child")
                     card.sub("")
-                    card.big("—", if (uk) "Створи групу «Дитина» в застосунку" else "Make a “Child” group in the app", lk.fg, 22f)
+                    card.big("", "")
+                    card.sub(if (uk) "Створи групу «Дитина» — і звідси можна буде ставити паузу інтернету." else "Make a “Child” group — then the internet can be paused from here.")
+                    v.setInt(R.id.w_sub, "setMaxLines", 3)
+                    btns.add((if (uk) "Створити групу" else "Make a group") to openApp(ctx, "network", code + 1))
                 } else {
                     val off = ch.optBoolean("off")
                     card.title(ch.optString("name"), if (off) WARN else SAFE, at)

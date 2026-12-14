@@ -106,10 +106,8 @@
         <ImageView
             android:id="@+id/w_chart"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:layout_marginTop="4dp"
-            android:minHeight="0dp"
+            android:layout_height="34dp"
+            android:layout_marginTop="6dp"
             android:scaleType="fitXY"
             android:visibility="gone"
             android:contentDescription="@null" />
@@ -132,6 +130,41 @@
             <LinearLayout android:id="@+id/w_s2" style="@style/WidgetStat">
                 <TextView android:id="@+id/w_v2" style="@style/WidgetStatValue" />
                 <TextView android:id="@+id/w_l2" style="@style/WidgetStatLabel" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Lines of detail (a disk, the network, devices at home): as many as the widget's height holds. -->
+        <LinearLayout
+            android:id="@+id/w_rows"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical">
+            <LinearLayout android:id="@+id/w_r0" style="@style/WidgetRow">
+                <ImageView android:id="@+id/w_rd0" style="@style/WidgetRowDot" android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                <TextView android:id="@+id/w_rl0" style="@style/WidgetRowLeft" />
+                <TextView android:id="@+id/w_rr0" style="@style/WidgetRowRight" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_r1" style="@style/WidgetRow">
+                <ImageView android:id="@+id/w_rd1" style="@style/WidgetRowDot" android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                <TextView android:id="@+id/w_rl1" style="@style/WidgetRowLeft" />
+                <TextView android:id="@+id/w_rr1" style="@style/WidgetRowRight" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_r2" style="@style/WidgetRow">
+                <ImageView android:id="@+id/w_rd2" style="@style/WidgetRowDot" android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                <TextView android:id="@+id/w_rl2" style="@style/WidgetRowLeft" />
+                <TextView android:id="@+id/w_rr2" style="@style/WidgetRowRight" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_r3" style="@style/WidgetRow">
+                <ImageView android:id="@+id/w_rd3" style="@style/WidgetRowDot" android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                <TextView android:id="@+id/w_rl3" style="@style/WidgetRowLeft" />
+                <TextView android:id="@+id/w_rr3" style="@style/WidgetRowRight" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/w_r4" style="@style/WidgetRow">
+                <ImageView android:id="@+id/w_rd4" style="@style/WidgetRowDot" android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                <TextView android:id="@+id/w_rl4" style="@style/WidgetRowLeft" />
+                <TextView android:id="@+id/w_rr4" style="@style/WidgetRowRight" />
             </LinearLayout>
         </LinearLayout>
 

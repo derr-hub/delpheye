@@ -131,6 +131,12 @@ object HomeLink {
                 online++
                 d.put("state", "active").put("cpu", st.optDouble("cpu", 0.0)).put("ram", st.optDouble("ram", 0.0))
                 if (st.has("cpuTemp") && !st.isNull("cpuTemp")) d.put("temp", st.optDouble("cpuTemp"))
+                // The device widget's details (1.2.2): the card, the disk, the network, how long it runs, the busiest.
+                for (k in listOf("gpu", "gpuTemp", "diskFree", "diskTotal", "netRx", "netTx", "uptime")) if (st.has(k) && !st.isNull(k)) d.put(k, st.opt(k))
+                st.optJSONObject("battery")?.let { d.put("battery", it) }
+                st.optJSONArray("busy")?.optJSONObject(0)?.let { d.put("top", JSONObject().put("name", it.optString("name").removeSuffix(".exe")).put("cpu", it.optDouble("cpu", 0.0).toInt())) }
+                st.optJSONObject("game")?.let { if (it.optString("name").isNotEmpty()) d.put("game", it.optString("name")) }
+                if (st.has("fps") && !st.isNull("fps")) d.put("fps", st.optInt("fps"))
                 val last = st.optJSONObject("lastAlert")
                 if (last != null && System.currentTimeMillis() / 1000 - last.optLong("at") < 3600) {
                     if (last.optString("level") == "risk") worst = "alarm" else if (last.optString("level") == "warn" && worst == "calm") worst = "check"
@@ -157,7 +163,7 @@ object HomeLink {
             for (j in 0 until before.length()) {
                 val b = before.getJSONObject(j)
                 if (b.optString("name") != d.optString("name")) continue
-                for (k in listOf("id", "wake", "game")) if (b.has(k) && !d.has(k)) d.put(k, b.get(k))
+                for (k in listOf("id", "wake")) if (b.has(k) && !d.has(k)) d.put(k, b.get(k))
                 val h = b.optJSONArray("hist") ?: JSONArray()
                 if (d.has("cpu")) h.put(d.optDouble("cpu").toInt())
                 while (h.length() > 30) h.remove(0)

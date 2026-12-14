@@ -692,6 +692,23 @@ export async function refreshPresence() {
   }
 }
 
+/** What the device widget shows besides the load (1.2.2): the card, the disk, the network, how long it runs. */
+function widgetExtras(st: Record<string, any> | null | undefined): Record<string, unknown> {
+  if (!st) return {};
+  const x: Record<string, unknown> = {};
+  for (const k of ["gpu", "gpuTemp", "diskFree", "diskTotal", "netRx", "netTx", "uptime"]) if (typeof st[k] === "number") x[k] = st[k];
+  if (st.battery && typeof st.battery.percent === "number") x.battery = st.battery;
+  const top = Array.isArray(st.busy) ? st.busy[0] : null;
+  if (top?.name) x.top = { name: String(top.name).replace(/\.exe$/i, ""), cpu: Math.round(top.cpu ?? 0) };
+  // A Linux server tells its disks one by one: the fullest stands for all.
+  if (x.diskFree === undefined && Array.isArray(st.disks) && st.disks.length) {
+    const d = [...st.disks].sort((a, b) => b.used / Math.max(1, b.total) - a.used / Math.max(1, a.total))[0];
+    x.diskFree = d.total - d.used;
+    x.diskTotal = d.total;
+  }
+  return x;
+}
+
 /** The picture for the home-screen widgets, while the app is open and sees the home. */
 let widgetAt = 0;
 const cpuHist: Record<string, number[]> = {};
@@ -708,7 +725,7 @@ function pushWidget() {
       h.push(Math.round(st.cpu));
       if (h.length > 30) h.shift();
     }
-    return { id: n.id, name: n.name, kind: n.kind, state: !l ? "lost" : !l.lost ? "active" : power === "asleep" ? "asleep" : power === "off" ? "off" : "lost", cpu: st?.cpu ?? 0, ram: st?.ram ?? 0, ...(st?.cpuTemp ? { temp: st.cpuTemp } : {}), ...(st?.game?.name ? { game: st.game.name, fps: st.fps ?? null } : {}), hist: cpuHist[n.id] ?? [], wake: wakeOf(n.id) };
+    return { id: n.id, name: n.name, kind: n.kind, state: !l ? "lost" : !l.lost ? "active" : power === "asleep" ? "asleep" : power === "off" ? "off" : "lost", cpu: st?.cpu ?? 0, ram: st?.ram ?? 0, ...(st?.cpuTemp ? { temp: st.cpuTemp } : {}), ...(st?.game?.name ? { game: st.game.name, fps: st.fps ?? null } : {}), hist: cpuHist[n.id] ?? [], wake: wakeOf(n.id), ...widgetExtras(st) };
   });
   const alerts = [...Object.entries(state.live).flatMap(([id, l]) => l.alerts.map((a) => ({ a, node: state.nodes.find((n) => n.id === id)?.name ?? "" }))), ...state.homeAlerts.map((a) => ({ a, node: L("Дім", "Home") }))]
     .filter(({ a }) => !a.quiet && a.kind !== "message")
@@ -717,9 +734,18 @@ function pushWidget() {
     .map(({ a, node }) => ({ title: titleOf(a), node, at: a.at, level: a.level }));
   // For the network, child and remote widgets (2.0): the home's newest unsorted device, the child's group, who I am.
   const all = state.home?.devices ?? [];
-  const unsortedNow = all.filter((d) => !d.trust && !d.thisPc && d.online).sort((a, b) => b.firstSeen - a.firstSeen);
+  // Sorted as the app shows them: the router and devices marked trusted are the home's own, not "new".
+  const own = (d: Device) => d.trust === "mine" || d.trust === "family" || d.trusted || d.thisPc || d.gateway;
+  const unsortedNow = all.filter((d) => !d.trust && !own(d) && d.online).sort((a, b) => b.firstSeen - a.firstSeen);
+  const tOf = (d: Device) => (d.trust === "stranger" ? "stranger" : d.trust === "guest" ? "guest" : own(d) ? "mine" : "new");
+  const order = { new: 0, stranger: 1, guest: 2, mine: 3 } as const;
+  const list = all
+    .filter((d) => d.online)
+    .sort((a, b) => order[tOf(a)] - order[tOf(b)] || Number(b.thisPc) - Number(a.thisPc) || (a.name || a.ip).localeCompare(b.name || b.ip))
+    .slice(0, 6)
+    .map((d) => ({ name: d.name || d.maker || d.ip, ip: d.ip, t: tOf(d), pc: d.thisPc, router: d.gateway }));
   const kid = (state.home?.groups ?? []).find((g) => /дит|kid|child|діт|син|доч/i.test(g.name));
-  const home = { online: all.filter((d) => d.online).length, strangers: all.filter((d) => d.trust === "stranger" && d.online).length, guests: all.filter((d) => d.trust === "guest" && d.online).length, mine: all.filter((d) => (d.trust === "mine" || d.trust === "family" || d.thisPc) && d.online).length, fresh: unsortedNow.slice(0, 1).map((d) => ({ mac: d.mac, name: d.name || d.maker || d.ip, ip: d.ip })), unsorted: unsortedNow.length };
+  const home = { online: all.filter((d) => d.online).length, strangers: all.filter((d) => d.trust === "stranger" && d.online).length, guests: all.filter((d) => d.trust === "guest" && d.online).length, mine: all.filter((d) => own(d) && d.online).length, list, fresh: unsortedNow.slice(0, 1).map((d) => ({ mac: d.mac, name: d.name || d.maker || d.ip, ip: d.ip })), unsorted: unsortedNow.length };
   const child = kid ? { id: kid.id, name: kid.name, off: !!kid.wifiOff, until: kid.offUntil ?? null, devices: kid.macs.length } : null;
   const picture = { at: Date.now(), level: v.level, online: devices.filter((d) => d.state === "active").length, devices, alerts, home, child, role: state.role, main: mainPc(state)?.id ?? null, uk: L("1", "") === "1" };
   invoke("widget", { picture }).catch(() => {});
